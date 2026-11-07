@@ -95,7 +95,7 @@ final class OutreachReportViewLogTest extends TestCase
         $_SERVER['REMOTE_ADDR'] = '203.0.113.9';
         foreach ([$t1, $t1, $t1, $t2] as $t) $this->svc->report($t, true);
 
-        $rows = array_values(array_filter($this->svc->reportViewers(['name' => 'Salma', 'user_id' => 1, 'all' => true]), fn ($r) => in_array($r['company'], ['RV Many', 'RV Once'], true)));
+        $rows = array_values(array_filter($this->svc->reportViewers(['name' => 'Salma']), fn ($r) => in_array($r['company'], ['RV Many', 'RV Once'], true)));
         $this->assertCount(2, $rows);
         $this->assertSame('RV Many', $rows[0]['company']);
         $this->assertSame(3, $rows[0]['views']);

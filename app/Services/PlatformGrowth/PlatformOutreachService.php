@@ -2022,6 +2022,31 @@ class PlatformOutreachService
         return $l;
     }
 
+    /**
+     * فتحات صفحة التقرير المسجّلة في visitor_logs (قبل ما سجل الأجهزة يبدأ، أو بالتوازي)، الأحدث أولًا.
+     * @return array<int,array{created_at:string,ip:string,ua:string,country:string,city:string,auth:bool}>
+     */
+    public function historicOpens(string $token, ?string $before = null, int $limit = 15): array
+    {
+        if ($token === '') {
+            return [];
+        }
+        try {
+            $sql = 'SELECT created_at, ip_address, user_agent, country, city, is_authenticated FROM visitor_logs WHERE page_url IN (?, ?)' . ($before ? ' AND created_at < ?' : '') . ' ORDER BY id DESC LIMIT ' . max(1, min(50, $limit));
+            $args = ['/p/r/' . $token, '/p/r/' . $token . '/'];
+            if ($before) {
+                $args[] = $before;
+            }
+            $out = [];
+            foreach ($this->q($sql, $args)->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $out[] = ['created_at' => (string) $r['created_at'], 'ip' => (string) $r['ip_address'], 'ua' => (string) $r['user_agent'], 'country' => (string) ($r['country'] ?? ''), 'city' => (string) ($r['city'] ?? ''), 'auth' => !empty($r['is_authenticated'])];
+            }
+            return $out;
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
     /** رسالة متابعة قصيرة (من غير لينك) لشركة فتحت التقرير: بتسأل وتعرض خطوة مجانية، مش بتعيد عرض التقرير */
     public static function viewerMessage(string $lang, string $company, string $sender): string
     {
@@ -2046,7 +2071,7 @@ class PlatformOutreachService
         $me = (int) ($staff['user_id'] ?? 0);
         $mine = $me > 0 && empty($staff['all']) ? ' AND (desk_action IS NULL OR desk_user_id=' . $me . ')' : '';
         $limit = max(1, min(200, $limit));
-        $rows = $this->q("SELECT id, company, phone, country, language, report_views, report_viewed_at, report_last_at, desk_action, desk_by, desk_at, status
+        $rows = $this->q("SELECT id, token, company, phone, country, language, report_views, report_viewed_at, report_last_at, desk_action, desk_by, desk_at, status
             FROM platform_leads WHERE report_viewed_at IS NOT NULL AND status<>'unsubscribed' AND phone IS NOT NULL AND phone<>''{$mine}
             ORDER BY COALESCE(report_views,0) DESC, report_last_at DESC LIMIT {$limit}")->fetchAll(PDO::FETCH_ASSOC);
         $sender = !empty($staff['name']) ? (string) $staff['name'] : '';
@@ -2057,6 +2082,15 @@ class PlatformOutreachService
                 $last = $this->q('SELECT detail, device, country, city, net, created_at FROM platform_report_views WHERE lead_id=? AND counted=1 ORDER BY id DESC LIMIT 1', [(int) $r['id']])->fetch(PDO::FETCH_ASSOC) ?: [];
             } catch (Throwable $e) {
                 // سجل الأجهزة لسه ماتعملش
+            }
+            if (!$last) {
+                // فتحة أقدم من سجل الأجهزة: من سجل زوار الموقع
+                foreach ($this->historicOpens((string) $r['token'], null, 5) as $h) {
+                    if (!$h['auth']) {
+                        $last = ['detail' => self::deviceDetail($h['ua']), 'country' => $h['country'], 'city' => $h['city'], 'net' => null];
+                        break;
+                    }
+                }
             }
             $lang = in_array($r['language'], OutreachNeeds::LANGS, true) ? $r['language'] : 'en';
             $company = OutreachAudit::cleanName((string) $r['company']);
@@ -3469,7 +3503,7 @@ class PlatformOutreachService
      */
     public function leadTimeline(int $leadId): array
     {
-        $l = $this->q('SELECT id, report_viewed_at, report_last_at, report_views, whatsapp_at, signup_user_id FROM platform_leads WHERE id=?', [$leadId])->fetch(PDO::FETCH_ASSOC);
+        $l = $this->q('SELECT id, token, report_viewed_at, report_last_at, report_views, whatsapp_at, signup_user_id FROM platform_leads WHERE id=?', [$leadId])->fetch(PDO::FETCH_ASSOC);
         if (!$l) {
             return [];
         }
@@ -3505,6 +3539,23 @@ class PlatformOutreachService
                 $ev[] = ['at' => $v['created_at'], 'icon' => '👀', 'text' => ((int) $v['counted'] ? 'فتح التقرير' : 'فتح التقرير بعد الإرسال بثواني (معاينة، مش محسوب)')
                     . ' · ' . ($v['detail'] ?: $v['device']) . ($where !== '' ? ' · ' . $where : '') . ($v['isp'] ? ' · ' . $v['isp'] : '') . ($netLbl !== '' ? ' (' . $netLbl . ')' : '')
                     . ' · IP ' . ($v['ip'] ?: '؟') . ' · جهاز ' . $v['ip_hash'], 'by' => null];
+            }
+            // فتحات أقدم من سجل الأجهزة: بنجيبها من سجل زوار الموقع (نفس صفحة التقرير، بالـ IP والجهاز والمكان)
+            $minAt = $this->q('SELECT MIN(created_at) FROM platform_report_views WHERE lead_id=?', [$leadId])->fetchColumn() ?: null;
+            $budget = 5; // عدد عمليات البحث الجغرافي في المرة الواحدة (الخدمة المجانية محدودة، والنتيجة بتتكاش 24 ساعة)
+            foreach ($this->historicOpens((string) $l['token'], $minAt) as $h) {
+                $logged = true;
+                $g = ['country' => $h['country'], 'city' => $h['city'], 'isp' => null, 'mobile' => false, 'hosting' => false];
+                $net = '';
+                if ($budget > 0 && $h['ip'] !== '' && class_exists('GeoIPService')) {
+                    $budget--;
+                    $g = GeoIPService::lookup($h['ip']) + $g;
+                    $net = !empty($g['hosting']) ? 'hosting' : (!empty($g['mobile']) ? 'mobile' : 'fixed');
+                }
+                $netLbl = ['hosting' => 'سيرفر أو VPN (غالبًا مش إنسان)', 'mobile' => 'شبكة موبايل', 'fixed' => 'إنترنت منزل أو شركة'][$net] ?? '';
+                $where = trim(((string) ($g['city'] ?: $h['city']) !== '' ? ($g['city'] ?: $h['city']) . '، ' : '') . (string) ($g['country'] ?: $h['country']), '، ');
+                $ev[] = ['at' => $h['created_at'], 'icon' => '👀', 'text' => 'فتح التقرير' . ($h['auth'] ? ' (من حساب مسجّل: غالبًا فريقنا)' : '') . ' · ' . self::deviceDetail($h['ua']) . ($where !== '' ? ' · ' . $where : '')
+                    . (!empty($g['isp']) ? ' · ' . $g['isp'] : '') . ($netLbl !== '' ? ' (' . $netLbl . ')' : '') . ' · IP ' . ($h['ip'] ?: '؟'), 'by' => null];
             }
         } catch (Throwable $e) {
             // الجدول لسه مااتعملش: نكمل بالقديم

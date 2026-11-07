@@ -73,7 +73,7 @@ final class OutreachPersonalizedMessageTest extends TestCase
         $this->assertSame($r['message'], $again['message']);
 
         // وبتظهر في قايمة المكتب بدل القالب
-        $rows = $this->svc->deskLeads(['country' => 'EG', 'view' => 'all', 'q' => 'Blue Hole Divers'], ['name' => 'Salma', 'user_id' => 1, 'all' => true])['rows'];
+        $rows = $this->svc->deskLeads(['country' => 'EG', 'view' => 'all', 'q' => 'Blue Hole Divers'], ['name' => 'Salma'])['rows'];
         $this->assertCount(1, $rows);
         $this->assertTrue($rows[0]['custom']);
         $this->assertSame($r['message'], $rows[0]['message']);
@@ -86,7 +86,7 @@ final class OutreachPersonalizedMessageTest extends TestCase
         $this->assertFalse($short['ok']);
         $down = $this->svc->deskPersonalize($id, ['name' => 'Salma'], false, fn () => ['success' => false, 'error' => 'quota']);
         $this->assertFalse($down['ok']);
-        $rows = $this->svc->deskLeads(['country' => 'EG', 'view' => 'all', 'q' => 'Blue Hole Divers'], ['name' => 'Salma', 'user_id' => 1, 'all' => true])['rows'];
+        $rows = $this->svc->deskLeads(['country' => 'EG', 'view' => 'all', 'q' => 'Blue Hole Divers'], ['name' => 'Salma'])['rows'];
         $this->assertFalse($rows[0]['custom']);
         $this->assertNotSame('', $rows[0]['message']);
     }
