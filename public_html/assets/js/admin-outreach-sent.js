@@ -47,6 +47,7 @@
             <div class="dk-actions">${ACTIONS.map(([k, l]) => `<button class="dk-btn ${x.result === k ? 'on' : ''}" data-sn-act="${k}">${l}</button>`).join('')}</div>
             <select class="dk-reason" data-sn-reason ${x.result === 'not_interested' ? '' : 'hidden'}><option value="">سبب الرفض…</option>${reasonOpts}</select>
             <input class="dk-note" data-sn-note placeholder="ملاحظة" maxlength="500" value="${esc(x.note || '')}">
+            <button class="dk-btn primary" data-sn-asst="${x.lead_id}">🤖 اسألي المساعد عن الشركة دي (ارفعي سكرين ردّهم)</button>
             <label class="dk-followup-l">📅 موعد متابعة مخصّص (اختياري)<input type="datetime-local" data-sn-followup value="${x.followup_at ? esc(String(x.followup_at).replace(' ', 'T').slice(0, 16)) : ''}"></label></div>`;
     };
     const sortTh = (key, label) => `<th class="dk-sortable" data-sort="${key}">${label}${sortKey === key ? (sortDir === 1 ? ' ▲' : ' ▼') : ''}</th>`;
@@ -107,8 +108,66 @@
         openRow = id; render();
         toast('اتسجّل ✅');
     };
+    // المساعد الذكي لشركة واحدة: سكرين ردّها (أو كلامها) -> ملخص + ردّ مقترح، والتسجيل على الشركة بعد مراجعة الموظفة
+    const asst = { el: null, id: 0, label: '', context: '', history: [], result: null, pasted: null };
+    const asstRender = () => {
+        const r = asst.result;
+        const thread = asst.history.length ? `<div class="dk-asst-thread">${asst.history.map(t => `<div class="dk-asst-msg ${t.role}">${t.role === 'assistant' ? '🤖 ' : '🙋 '}${esc(t.text)}</div>`).join('')}</div>` : '';
+        asst.el.innerHTML = `<div class="dk-modal-box"><button class="dk-btn" data-a-close>✕ إغلاق</button>
+            <h2>🤖 المساعد الذكي</h2><p class="dk-b">📌 عن شركة: ${esc(asst.label)}</p>
+            <p class="dk-muted">ارفعي (أو الصقي Ctrl+V) سكرين ردّ الشركة على واتساب، والمساعد يقراه ويقترح الردّ بنفس لغتهم. هو بيقترح بس، إنتِ اللي بتبعتي وبتسجّلي.</p>
+            ${thread}
+            <div class="dk-comp"><textarea class="dk-msgbox" data-a-msg rows="3" placeholder="اكتبي اللي قالوه، أو سيبيها فاضية لو هترفعي سكرين بس"></textarea>
+            <label class="dk-btn">📷 رفع سكرين الشات<input type="file" accept="image/*" hidden data-a-img></label><span class="dk-muted" data-a-imgname></span>
+            <button class="dk-btn primary" data-a-send>📨 ابعتي للمساعد</button></div>
+            <p class="dk-cam-msg" data-a-status hidden></p>
+            ${r ? `<div class="dk-comp dk-asst-result"><div class="dk-line"><span class="dk-label">📝 ملخص</span>${esc(r.summary || '—')}</div>
+                <div class="dk-label">💬 الردّ المقترح</div><textarea class="dk-msgbox" rows="5" readonly data-a-reply>${esc(r.suggested_reply || '')}</textarea>
+                <div class="dk-actions"><button class="dk-btn primary" data-a-copy>📋 نسخ الردّ</button>
+                <button class="dk-btn" data-a-log="replied">📌 سجّلي «ردّوا» بالملخص</button><button class="dk-btn" data-a-log="interested">🔥 سجّلي «مهتمين»</button></div></div>` : ''}</div>`;
+    };
+    const openAsst = async id => {
+        const x = findItem(id); if (!x) return;
+        if (!asst.el) {
+            asst.el = document.createElement('div'); asst.el.className = 'dk-modal'; asst.el.dir = 'rtl'; document.body.appendChild(asst.el);
+            const status = (m, bad) => { const el = asst.el.querySelector('[data-a-status]'); if (!el) return; el.textContent = m; el.hidden = !m; el.classList.toggle('bad', !!bad); };
+            asst.el.addEventListener('change', e => { if (e.target.dataset.aImg !== undefined) { asst.pasted = null; const n = asst.el.querySelector('[data-a-imgname]'); if (n) n.textContent = e.target.files[0] ? '📎 ' + e.target.files[0].name : ''; } });
+            asst.el.addEventListener('paste', e => {
+                const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/')); if (!it) return;
+                asst.pasted = it.getAsFile(); const n = asst.el.querySelector('[data-a-imgname]'); if (n) n.textContent = '📎 صورة ملصوقة'; e.preventDefault();
+            });
+            asst.el.addEventListener('click', async e => {
+                const t = e.target.closest('button'); if (!t) return;
+                if (t.dataset.aClose !== undefined) { asst.el.hidden = true; return; }
+                if (t.dataset.aCopy !== undefined) { const v = asst.el.querySelector('[data-a-reply]').value; try { await navigator.clipboard.writeText(v); toast('اتنسخ الردّ ✅'); } catch (err) { asst.el.querySelector('[data-a-reply]').select(); toast('اتحدد النص: انسخيه بإيدك', true); } return; }
+                if (t.dataset.aLog) {
+                    t.disabled = true;
+                    try { await mark(asst.id, t.dataset.aLog, (asst.result?.summary || '').slice(0, 500), '', ''); asst.el.hidden = true; } catch (err) { status(err.message, true); } finally { t.disabled = false; }
+                    return;
+                }
+                if (t.dataset.aSend !== undefined) {
+                    const msg = asst.el.querySelector('[data-a-msg]').value, file = asst.pasted || asst.el.querySelector('[data-a-img]').files?.[0];
+                    if (!msg.trim() && !file) { status('اكتبي حاجة أو ارفعي سكرين الأول', true); return; }
+                    t.disabled = true; status('⏳ المساعد بيقرا…');
+                    const fd = new FormData(); fd.append('message', msg); fd.append('csrf_token', csrf); fd.append('lead_id', asst.id); fd.append('lead_context', asst.context); if (file) fd.append('image', file, file.name || 'screen.png');
+                    try {
+                        const resp = await fetch('/api/admin/outreach-desk/assistant', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf } });
+                        const r = await resp.json().catch(() => null);
+                        if (!r?.success) throw new Error(r?.error || 'المساعد مقدرش يرد');
+                        asst.history.push({ role: 'user', text: msg.trim() || '[سكرين مرفق]' }, { role: 'assistant', text: r.data.suggested_reply || '' });
+                        asst.result = r.data; asst.pasted = null; asstRender();
+                    } catch (err) { status(err.message, true); } finally { t.disabled = false; }
+                }
+            });
+        }
+        asst.id = id; asst.label = x.company + ' · ' + (x.phone_intl || x.phone); asst.result = null; asst.history = []; asst.pasted = null;
+        asst.context = ['الاسم: ' + x.company, x.country ? 'البلد: ' + x.country : '', x.note ? 'آخر ملاحظة: ' + x.note : '', x.result_label ? 'آخر نتيجة: ' + x.result_label : '', 'اتبعتلها واتساب برسالة فيها لينك تقرير مجاني عن موقعها'].filter(Boolean).join('\n');
+        asstRender(); asst.el.hidden = false;
+        try { const r = await api('/api/admin/outreach-desk/leads/' + id + '/assistant-history'); if (asst.id === id && (r.history || []).length) { asst.history = r.history.map(h => ({ role: h.role, text: h.text })); asstRender(); } } catch (err) { /* من غير سجل قديم */ }
+    };
     const bind = () => {
         root.addEventListener('click', async e => {
+            const ab = e.target.closest('[data-sn-asst]'); if (ab) return openAsst(Number(ab.dataset.snAsst));
             const th = e.target.closest('[data-sort]');
             if (th) { if (sortKey === th.dataset.sort) sortDir = -sortDir; else { sortKey = th.dataset.sort; sortDir = -1; } return render(); }
             const t = e.target.closest('button'); if (!t) return;
