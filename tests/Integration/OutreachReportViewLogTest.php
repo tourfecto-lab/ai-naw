@@ -32,6 +32,7 @@ final class OutreachReportViewLogTest extends TestCase
     {
         $this->db->query("DELETE FROM platform_report_views WHERE lead_id IN (SELECT id FROM platform_leads WHERE source = 'phpunit-rv')");
         $this->db->query("DELETE FROM platform_leads WHERE source = 'phpunit-rv'");
+        $this->db->query("DELETE FROM visitor_logs WHERE visitor_id LIKE 'phpunit-rv%'");
     }
 
     private function lead(string $deskAt): array
@@ -104,5 +105,44 @@ final class OutreachReportViewLogTest extends TestCase
         $this->assertStringNotContainsString('http', $rows[0]['message'], 'رسالة المتابعة من غير لينك');
         $this->assertStringStartsWith('https://wa.me/', $rows[0]['wa_url']);
         $this->assertStringContainsString('Android 14', $rows[0]['device']);
+    }
+
+    private function visit(string $token, string $ip, string $ua = 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36'): void
+    {
+        $this->db->query("INSERT INTO visitor_logs (visitor_id, page_url, ip_address, user_agent, country, city, is_authenticated) VALUES ('phpunit-rv', ?, ?, ?, 'Egypt', 'Cairo', 0)", ['/p/r/' . $token, $ip, $ua]);
+    }
+
+    public function testStaffDeviceAndGoogleScannerAreNotCountedAsCompanyOpens(): void
+    {
+        $this->assertSame('bot', PlatformOutreachService::classifyOpen('66.249.81.36', false, []));
+        $this->assertSame('staff', PlatformOutreachService::classifyOpen('1.2.3.4', true, []));
+        $this->assertSame('staff', PlatformOutreachService::classifyOpen('9.9.9.9', false, ['9.9.9.9' => true]));
+        $this->assertSame('real', PlatformOutreachService::classifyOpen('8.8.4.4', false, ['9.9.9.9' => true]));
+
+        [$ta, $a] = $this->lead(gmdate('Y-m-d H:i:s', time() - 7200));
+        [$tb, $b] = $this->lead(gmdate('Y-m-d H:i:s', time() - 7200));
+        $this->db->query("UPDATE platform_leads SET company = 'RV Real', report_views = 3, report_viewed_at = NOW(), report_last_at = NOW() WHERE id = ?", [$a]);
+        $this->db->query("UPDATE platform_leads SET company = 'RV TeamOnly', report_views = 1, report_viewed_at = NOW(), report_last_at = NOW() WHERE id = ?", [$b]);
+        // نفس الـ IP (جهاز فريقنا) فتح تقرير الشركتين، وفحص جوجل فتح الأولى، وجهاز تاني حقيقي فتح الأولى
+        $this->visit($ta, '198.51.100.7');
+        $this->visit($tb, '198.51.100.7');
+        $this->visit($ta, '66.249.81.36');
+        $this->visit($ta, '102.45.193.144');
+
+        $svc = $this->svc;
+        $rows = array_values(array_filter($svc->reportViewers(['name' => 'Salma']), fn ($r) => in_array($r['company'], ['RV Real', 'RV TeamOnly'], true)));
+        $this->assertCount(1, $rows, 'الشركة اللي فتحاتها كلها من فريقنا مش بتظهر');
+        $this->assertSame('RV Real', $rows[0]['company']);
+        $this->assertSame(1, $rows[0]['views'], 'فتح حقيقي واحد بس');
+        $this->assertSame(2, $rows[0]['team_opens']);
+
+        // المنصة بتعيد حساب العدّاد من سجل الزوار مرة واحدة
+        $this->db->query("DELETE FROM system_settings WHERE setting_key = 'outreach_views_v3'");
+        $this->svc->recomputeReportViews();
+        $ra = $this->db->query('SELECT report_views FROM platform_leads WHERE id = ?', [$a])[0];
+        $rb = $this->db->query('SELECT report_views, report_viewed_at FROM platform_leads WHERE id = ?', [$b])[0];
+        $this->assertSame(1, (int) $ra['report_views']);
+        $this->assertSame(0, (int) $rb['report_views']);
+        $this->assertNull($rb['report_viewed_at']);
     }
 }

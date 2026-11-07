@@ -812,6 +812,32 @@ class PlatformOutreachService
         return $found;
     }
 
+    /** يعيد حساب فتحات التقرير لكل شركة من سجل الزوار، من غير أجهزة فريقنا ولا فحص جوجل الآلي. بيتنفّذ مرة واحدة من scan() */
+    public function recomputeReportViews(): int
+    {
+        $n = 0;
+        try {
+            $internal = $this->internalIps();
+            foreach ($this->q("SELECT id, token FROM platform_leads WHERE report_viewed_at IS NOT NULL AND token<>''")->fetchAll(PDO::FETCH_ASSOC) as $lr) {
+                $opens = $this->historicOpens((string) $lr['token'], null, 50);
+                if (!$opens) {
+                    continue; // مفيش سجل نعتمد عليه: نسيبها زي ما هي
+                }
+                $real = array_values(array_filter($opens, static fn ($h) => self::classifyOpen($h['ip'], $h['auth'], $internal) === 'real'));
+                if (!$real) {
+                    $this->q('UPDATE platform_leads SET report_viewed_at=NULL, report_last_at=NULL, report_views=0 WHERE id=?', [(int) $lr['id']]);
+                } else {
+                    $this->q('UPDATE platform_leads SET report_viewed_at=?, report_last_at=?, report_views=? WHERE id=?', [$real[count($real) - 1]['created_at'], $real[0]['created_at'], count($real), (int) $lr['id']]);
+                }
+                $n++;
+            }
+            $this->settings->set('outreach_views_v3', date('Y-m-d H:i:s'));
+        } catch (Throwable $e) {
+            Logger::warning('Outreach views recompute failed', ['error' => $e->getMessage()]);
+        }
+        return $n;
+    }
+
     /**
      * فحص موقع كل شركة جديدة وتحديد احتياجها (المسار الأول والتاني) - من الكرون أو من زرار في الأدمن.
      * الشركة مابيتبعتلهاش لحد ما تتفحص، عشان أول رسالة تبقى عن مشكلتها هي.
@@ -846,6 +872,10 @@ class PlatformOutreachService
             $this->settings->set('outreach_views_v1', date('Y-m-d H:i:s'));
         }
         // فتحات مسجّلة من غير عدّاد (قبل فلتر الروبوتات): مش فتح حقيقي، وكانت بتتحسب «فتحت التقرير»
+        // v3: عدّاد فتحات التقرير كان بيحسب فتحات فريقنا وفحص جوجل الآلي؛ بنعيد حسابه من سجل الزوار (مرة واحدة)
+        if ($this->settings->get('outreach_views_v3', '') === '') {
+            $this->recomputeReportViews();
+        }
         if ($this->settings->get('outreach_views_v2', '') === '') {
             $this->q('UPDATE platform_leads SET report_viewed_at=NULL, report_last_at=NULL WHERE COALESCE(report_views,0)=0 AND report_viewed_at IS NOT NULL');
             $this->settings->set('outreach_views_v2', date('Y-m-d H:i:s'));
@@ -2022,6 +2052,38 @@ class PlatformOutreachService
         return $l;
     }
 
+    /** IPs فرقنا: أي جهاز دخل بحساب أدمن من 30 يوم، أو فتح تقارير أكتر من شركة (الشركة الحقيقية مش بتفتح تقرير شركة تانية) */
+    public function internalIps(): array
+    {
+        $set = [];
+        try {
+            foreach ($this->q("SELECT DISTINCT v.ip_address FROM visitor_logs v JOIN users u ON u.id = v.user_id WHERE u.role IN ('admin','super_admin') AND v.ip_address IS NOT NULL AND v.created_at > NOW() - INTERVAL 30 DAY")->fetchAll(PDO::FETCH_COLUMN) as $ip) {
+                $set[(string) $ip] = true;
+            }
+            foreach ($this->q("SELECT ip_address FROM visitor_logs WHERE page_url LIKE '/p/r/%' AND page_url NOT LIKE '/p/r/pv-%' AND ip_address IS NOT NULL AND ip_address<>'' AND created_at > NOW() - INTERVAL 60 DAY GROUP BY ip_address HAVING COUNT(DISTINCT TRIM(TRAILING '/' FROM page_url)) >= 2")->fetchAll(PDO::FETCH_COLUMN) as $ip) {
+                $set[(string) $ip] = true;
+            }
+        } catch (Throwable $e) {
+            // سجل الزوار مش متاح: مفيش تصنيف
+        }
+        return $set;
+    }
+
+    /** فحص آلي من جوجل (معاينة اللينك/أمان المتصفح): مش إنسان */
+    public static function isGoogleScanner(string $ip): bool
+    {
+        return $ip !== '' && (bool) preg_match('~^(66\.102\.|66\.249\.|64\.233\.|74\.125\.|72\.14\.|209\.85\.|142\.25[0-1]\.|172\.217\.|216\.58\.|216\.239\.|173\.194\.)~', $ip);
+    }
+
+    /** 'real' فتح حقيقي محتمل، 'staff' جهاز فريقنا، 'bot' فحص آلي */
+    public static function classifyOpen(string $ip, bool $auth, array $internal): string
+    {
+        if ($auth || ($ip !== '' && isset($internal[$ip]))) {
+            return 'staff';
+        }
+        return self::isGoogleScanner($ip) ? 'bot' : 'real';
+    }
+
     /**
      * فتحات صفحة التقرير المسجّلة في visitor_logs (قبل ما سجل الأجهزة يبدأ، أو بالتوازي)، الأحدث أولًا.
      * @return array<int,array{created_at:string,ip:string,ua:string,country:string,city:string,auth:bool}>
@@ -2075,8 +2137,15 @@ class PlatformOutreachService
             FROM platform_leads WHERE report_viewed_at IS NOT NULL AND status<>'unsubscribed' AND phone IS NOT NULL AND phone<>''{$mine}
             ORDER BY COALESCE(report_views,0) DESC, report_last_at DESC LIMIT {$limit}")->fetchAll(PDO::FETCH_ASSOC);
         $sender = !empty($staff['name']) ? (string) $staff['name'] : '';
+        $internal = $this->internalIps();
         $out = [];
         foreach ($rows as $r) {
+            // الفتحات الحقيقية بس: من غير أجهزة فريقنا ولا فحص جوجل الآلي (لو سجل الزوار فيه فتحات الشركة دي)
+            $opens = $this->historicOpens((string) $r['token'], null, 50);
+            $real = array_values(array_filter($opens, static fn ($h) => self::classifyOpen($h['ip'], $h['auth'], $internal) === 'real'));
+            if ($opens && !$real) {
+                continue; // كل فتحاتها من فريقنا أو فحص آلي: مش شركة فتحت
+            }
             $last = [];
             try {
                 $last = $this->q('SELECT detail, device, country, city, net, created_at FROM platform_report_views WHERE lead_id=? AND counted=1 ORDER BY id DESC LIMIT 1', [(int) $r['id']])->fetch(PDO::FETCH_ASSOC) ?: [];
@@ -2085,11 +2154,9 @@ class PlatformOutreachService
             }
             if (!$last) {
                 // فتحة أقدم من سجل الأجهزة: من سجل زوار الموقع
-                foreach ($this->historicOpens((string) $r['token'], null, 5) as $h) {
-                    if (!$h['auth']) {
-                        $last = ['detail' => self::deviceDetail($h['ua']), 'country' => $h['country'], 'city' => $h['city'], 'net' => null];
-                        break;
-                    }
+                if ($real) {
+                    $h = $real[0];
+                    $last = ['detail' => self::deviceDetail($h['ua']), 'country' => $h['country'], 'city' => $h['city'], 'net' => null];
                 }
             }
             $lang = in_array($r['language'], OutreachNeeds::LANGS, true) ? $r['language'] : 'en';
@@ -2098,7 +2165,8 @@ class PlatformOutreachService
             $digits = self::deskPhone((string) $r['phone'], $r['country']);
             $out[] = [
                 'id' => (int) $r['id'], 'company' => $company, 'phone' => $digits !== '' ? '+' . $digits : (string) $r['phone'],
-                'views' => (int) $r['report_views'], 'first_at' => $r['report_viewed_at'], 'last_at' => $r['report_last_at'] ?: $r['report_viewed_at'],
+                'views' => $opens ? count($real) : (int) $r['report_views'], 'team_opens' => $opens ? count($opens) - count($real) : 0,
+                'first_at' => $opens ? $real[count($real) - 1]['created_at'] : $r['report_viewed_at'], 'last_at' => $opens ? $real[0]['created_at'] : ($r['report_last_at'] ?: $r['report_viewed_at']),
                 'action' => $r['desk_action'], 'by' => $r['desk_by'], 'signed' => $r['status'] === 'signed_up',
                 'device' => (string) ($last['detail'] ?? '') !== '' ? $last['detail'] : (string) ($last['device'] ?? ''),
                 'where' => trim(((string) ($last['city'] ?? '') !== '' ? $last['city'] . '، ' : '') . (string) ($last['country'] ?? ''), '، '),
@@ -2163,10 +2231,12 @@ class PlatformOutreachService
         }
         if ($record) {
             // أول 90 ثانية بعد تسجيل الإرسال على واتساب: معاينة اللينك من جهاز المرسل أو واتساب نفسه، مش فتح من الشركة
-            $upd = $this->q('UPDATE platform_leads SET report_viewed_at=COALESCE(report_viewed_at,NOW()), report_last_at=NOW(), report_views=COALESCE(report_views,0)+1 WHERE id=? AND (desk_at IS NULL OR desk_at < NOW() - INTERVAL 90 SECOND)', [$l['id']]);
+            $ip = function_exists('get_client_ip') ? (string) get_client_ip() : (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+            // جهاز فريقنا (دخل بحساب أدمن أو فتح تقارير شركات تانية) أو فحص آلي من جوجل: بيتسجّل في السجل بس ومابيتحسبش فتح من الشركة
+            $own = self::classifyOpen($ip, false, $this->internalIps()) !== 'real';
+            $upd = $this->q('UPDATE platform_leads SET report_viewed_at=COALESCE(report_viewed_at,NOW()), report_last_at=NOW(), report_views=COALESCE(report_views,0)+1 WHERE id=? AND ? = 0 AND (desk_at IS NULL OR desk_at < NOW() - INTERVAL 90 SECOND)', [$l['id'], $own ? 1 : 0]);
             try {
                 $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
-                $ip = function_exists('get_client_ip') ? (string) get_client_ip() : (string) ($_SERVER['REMOTE_ADDR'] ?? '');
                 $this->q('INSERT INTO platform_report_views (lead_id, device, detail, ua, ip, ip_hash, counted) VALUES (?,?,?,?,?,?,?)', [(int) $l['id'], self::deviceLabel($ua), self::deviceDetail($ua), mb_substr($ua, 0, 255), mb_substr($ip, 0, 45), substr(sha1($ip . 'rv'), 0, 12), $upd->rowCount() > 0 ? 1 : 0]);
             } catch (Throwable $e) {
                 // السجل للتشخيص بس: مايوقفش فتح التقرير
@@ -3521,6 +3591,8 @@ class PlatformOutreachService
             $ev[] = ['at' => $a['created_at'], 'icon' => '💬', 'text' => ($labels[$a['action']] ?? $a['action']) . ($a['note'] ? ': ' . mb_substr((string) $a['note'], 0, 140) : ''), 'by' => $a['user_name'] ?: null];
         }
         $logged = false;
+        $internal = $this->internalIps();
+        $tag = static fn (string $ip, bool $auth): string => ['staff' => ' [جهاز فريقنا: مش فتح من الشركة]', 'bot' => ' [فحص آلي من جوجل: مش إنسان]', 'real' => ''][self::classifyOpen($ip, $auth, $internal)];
         try {
             foreach ($this->q('SELECT id, device, detail, ip, ip_hash, country, city, isp, net, counted, created_at FROM platform_report_views WHERE lead_id=? ORDER BY id DESC LIMIT 15', [$leadId])->fetchAll(PDO::FETCH_ASSOC) as $v) {
                 $logged = true;
@@ -3538,7 +3610,7 @@ class PlatformOutreachService
                 $where = trim(((string) $v['city'] !== '' ? $v['city'] . '، ' : '') . (string) $v['country'], '، ');
                 $ev[] = ['at' => $v['created_at'], 'icon' => '👀', 'text' => ((int) $v['counted'] ? 'فتح التقرير' : 'فتح التقرير بعد الإرسال بثواني (معاينة، مش محسوب)')
                     . ' · ' . ($v['detail'] ?: $v['device']) . ($where !== '' ? ' · ' . $where : '') . ($v['isp'] ? ' · ' . $v['isp'] : '') . ($netLbl !== '' ? ' (' . $netLbl . ')' : '')
-                    . ' · IP ' . ($v['ip'] ?: '؟') . ' · جهاز ' . $v['ip_hash'], 'by' => null];
+                    . ' · IP ' . ($v['ip'] ?: '؟') . ' · جهاز ' . $v['ip_hash'] . $tag((string) $v['ip'], false), 'by' => null];
             }
             // فتحات أقدم من سجل الأجهزة: بنجيبها من سجل زوار الموقع (نفس صفحة التقرير، بالـ IP والجهاز والمكان)
             $minAt = $this->q('SELECT MIN(created_at) FROM platform_report_views WHERE lead_id=?', [$leadId])->fetchColumn() ?: null;
@@ -3554,8 +3626,8 @@ class PlatformOutreachService
                 }
                 $netLbl = ['hosting' => 'سيرفر أو VPN (غالبًا مش إنسان)', 'mobile' => 'شبكة موبايل', 'fixed' => 'إنترنت منزل أو شركة'][$net] ?? '';
                 $where = trim(((string) ($g['city'] ?: $h['city']) !== '' ? ($g['city'] ?: $h['city']) . '، ' : '') . (string) ($g['country'] ?: $h['country']), '، ');
-                $ev[] = ['at' => $h['created_at'], 'icon' => '👀', 'text' => 'فتح التقرير' . ($h['auth'] ? ' (من حساب مسجّل: غالبًا فريقنا)' : '') . ' · ' . self::deviceDetail($h['ua']) . ($where !== '' ? ' · ' . $where : '')
-                    . (!empty($g['isp']) ? ' · ' . $g['isp'] : '') . ($netLbl !== '' ? ' (' . $netLbl . ')' : '') . ' · IP ' . ($h['ip'] ?: '؟'), 'by' => null];
+                $ev[] = ['at' => $h['created_at'], 'icon' => '👀', 'text' => 'فتح التقرير · ' . self::deviceDetail($h['ua']) . ($where !== '' ? ' · ' . $where : '')
+                    . (!empty($g['isp']) ? ' · ' . $g['isp'] : '') . ($netLbl !== '' ? ' (' . $netLbl . ')' : '') . ' · IP ' . ($h['ip'] ?: '؟') . $tag($h['ip'], $h['auth']), 'by' => null];
             }
         } catch (Throwable $e) {
             // الجدول لسه مااتعملش: نكمل بالقديم
