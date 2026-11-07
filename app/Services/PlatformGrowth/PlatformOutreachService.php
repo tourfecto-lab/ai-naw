@@ -4288,7 +4288,24 @@ class PlatformOutreachService
             $l = $this->q('SELECT * FROM platform_leads WHERE email=? LIMIT 1', [$email])->fetch(PDO::FETCH_ASSOC) ?: null;
         }
         if (!$l) {
-            throw new InvalidArgumentException($stats['skipped'] > 0 ? 'الشركة دي عميل حالي أو اتشالت من قاعدة الشركات: مش هنتواصل معاها' : 'تعذر حفظ الشركة');
+            // بنقول السبب الحقيقي بدل رسالة عامة
+            $cust = $this->customerKeys();
+            if (isset($cust['d:' . $host])) {
+                throw new InvalidArgumentException('الموقع ' . $host . ' مسجّل عندنا كموقع عميل في المنصة (جدول المواقع): مش بنبعتله تسويق');
+            }
+            if ($email !== '' && isset($cust['e:' . $email])) {
+                throw new InvalidArgumentException('الإيميل ' . $email . ' ده حساب مستخدم في المنصة: اختاري إيميل تاني');
+            }
+            try {
+                if (class_exists('TourismBusinessDb') && (new TourismBusinessDb())->isSuppressed($email !== '' ? $email : null, $host, $phone !== '' ? $phone : null)) {
+                    throw new InvalidArgumentException('الشركة دي (الدومين أو الإيميل أو الرقم) اتشالت من قاعدة الشركات بطلبها: ممنوع التواصل');
+                }
+            } catch (InvalidArgumentException $e) {
+                throw $e;
+            } catch (Throwable $e) {
+                // جدول الحذف مش موجود: نكمّل
+            }
+            throw new InvalidArgumentException('تعذر حفظ الشركة (مرفوضة من الاستيراد): جرّبي من غير الإيميل أو الرقم المختار');
         }
         if ($l['status'] === 'unsubscribed') {
             throw new InvalidArgumentException('الشركة دي ألغت الاشتراك: ممنوع التواصل معاها');
