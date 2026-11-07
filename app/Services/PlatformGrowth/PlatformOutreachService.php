@@ -2685,9 +2685,18 @@ class PlatformOutreachService
             $args[] = $f['country'];
         }
         if (!empty($f['q'])) {
-            $w[] = '(l.company LIKE ? OR l.phone LIKE ? OR a.note LIKE ? OR l.desk_note LIKE ?)';
-            $like = '%' . str_replace(['%', '_'], ['\%', '\_'], mb_substr((string) $f['q'], 0, 80)) . '%';
-            array_push($args, $like, $like, $like, $like);
+            $q = mb_substr(trim((string) $f['q']), 0, 80);
+            $phoneCol = "REPLACE(REPLACE(REPLACE(REPLACE(l.phone,' ',''),'-',''),'+',''),'(','')";
+            $w[] = "(l.company LIKE ? OR l.phone LIKE ? OR {$phoneCol} LIKE ? OR a.note LIKE ? OR l.desk_note LIKE ?)";
+            $like = '%' . str_replace(['%', '_'], ['\%', '\_'], $q) . '%';
+            // رقم مكتوب بأي شكل (+20 11 1446…، 0111446…): نقارن بالأرقام بس ومن غير الصفر الأول وكود الدولة
+            $digits = preg_match('/^[\d\s+\-()]{5,}$/', $q) ? (string) preg_replace('/\D+/', '', $q) : '';
+            if (strlen($digits) >= 10 && substr($digits, 0, 2) === '20') {
+                $digits = substr($digits, 2);
+            }
+            $digits = ltrim($digits, '0');
+            $phoneLike = $digits !== '' ? '%' . $digits . '%' : $like;
+            array_push($args, $like, $like, $phoneLike, $like, $like);
         }
         $rows = $this->q('SELECT a.id log_id, a.lead_id, a.user_id, a.user_name, a.created_at, a.note, l.company, l.country, l.city, l.phone, l.status, l.step email_step, l.report_viewed_at, l.token, l.desk_action, l.desk_note, l.desk_reason, l.desk_followup_at, l.desk_tag
             FROM platform_desk_actions a JOIN platform_leads l ON l.id=a.lead_id WHERE ' . implode(' AND ', $w) . ' ORDER BY a.id DESC LIMIT 2000', $args)->fetchAll(PDO::FETCH_ASSOC);

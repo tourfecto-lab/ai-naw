@@ -708,6 +708,11 @@ final class OutreachDeskTest extends TestCase
         $this->assertContains($mona, array_column($all['staff'], 'staff_id'));
         $this->assertSame([], $this->svc->deskSent(['q' => 'Sentlist', 'staff_id' => $mona], $sara, false)['staff'], 'the staff filter list is for the owner only');
         $this->assertSame(0, $this->svc->deskSent(['from' => '2020-01-01', 'to' => '2020-01-02'], $sara, false)['total']);
+        // البحث برقم مكتوب بمسافات و+20 أو بصفر أول لازم يلاقي الشركة
+        foreach (['+20 10 00000081', '0100 0000081', '+201000000081'] as $q) {
+            $r = $this->svc->deskSent(['from' => date('Y-m-d', strtotime('-3 days')), 'to' => date('Y-m-d'), 'q' => $q], $sara, true);
+            $this->assertSame(2, $r['total'], 'phone search "' . $q . '" finds the company');
+        }
     }
 
     public function testSentListCarriesThePhoneInternationalFormatLostReasonAndFollowupSoTheSentPageCanRecordAResultInline(): void
