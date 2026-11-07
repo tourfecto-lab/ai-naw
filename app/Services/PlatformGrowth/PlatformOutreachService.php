@@ -145,6 +145,7 @@ class PlatformOutreachService
             created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
             KEY idx_prv_lead (lead_id)
         ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        $this->addColumns('platform_report_views', ['ip' => 'VARCHAR(45) NULL', 'detail' => 'VARCHAR(120) NULL', 'country' => 'VARCHAR(60) NULL', 'city' => 'VARCHAR(80) NULL', 'isp' => 'VARCHAR(120) NULL', 'net' => 'VARCHAR(10) NULL']);
         // سجل محادثة المساعد الذكي محفوظ لكل شركة: لو موظفة كلّمته النهارده عن شركة، وموظفة تانية (أو هي تاني) فتحته تاني بعد كده عن نفس الشركة، بيكون شايف كل الكلام اللي فات
         $this->pdo->exec("CREATE TABLE IF NOT EXISTS platform_assistant_chat (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -2029,6 +2030,34 @@ class PlatformOutreachService
         return mb_substr($os . ' · ' . $br, 0, 40);
     }
 
+    /** نوع الهاتف أو الجهاز وإصدار النظام والمتصفح من يوزر-إيجنت الفتح، بقدر ما المتصفح بيكشفه (آيفون: الإصدار بس، أندرويد: الإصدار والموديل لو ظاهر) */
+    public static function deviceDetail(string $ua): string
+    {
+        $parts = [];
+        if (preg_match('~(iPhone|iPad|iPod)[^)]*?OS (\d+)[_.](\d+)~i', $ua, $m)) {
+            $parts[] = (stripos($m[1], 'iPhone') === 0 ? 'iPhone' : (stripos($m[1], 'iPad') === 0 ? 'iPad' : 'iPod')) . ' · iOS ' . $m[2] . '.' . $m[3];
+        } elseif (preg_match('~Android (\d+(?:\.\d+)?);?\s*([^;)]*)~i', $ua, $m)) {
+            $model = trim((string) $m[2]);
+            $parts[] = 'Android ' . $m[1] . (($model !== '' && $model !== 'K' && stripos($model, 'Build') === false) ? ' · ' . $model : '');
+        } elseif (preg_match('~Windows NT (\d+\.\d+)~', $ua, $m)) {
+            $parts[] = 'Windows ' . ($m[1] === '10.0' ? '10/11' : $m[1]);
+        } elseif (preg_match('~Mac OS X (\d+)[_.](\d+)~', $ua, $m)) {
+            $parts[] = 'Mac · macOS ' . $m[1] . '.' . $m[2];
+        } elseif (stripos($ua, 'Linux') !== false || stripos($ua, 'X11') !== false) {
+            $parts[] = 'Linux';
+        }
+        if (preg_match('~(?:Chrome|CriOS)/(\d+)~', $ua, $m) && stripos($ua, 'Edg/') === false) {
+            $parts[] = 'Chrome ' . $m[1];
+        } elseif (preg_match('~Edg/(\d+)~', $ua, $m)) {
+            $parts[] = 'Edge ' . $m[1];
+        } elseif (preg_match('~Version/(\d+(?:\.\d+)?).*Safari~', $ua, $m)) {
+            $parts[] = 'Safari ' . $m[1];
+        } elseif (preg_match('~Firefox/(\d+)~', $ua, $m)) {
+            $parts[] = 'Firefox ' . $m[1];
+        }
+        return mb_substr(implode(' · ', $parts) ?: 'غير معروف', 0, 120);
+    }
+
     /** يوزر-إيجنت روبوت معاينة لينك أو زاحف: مش شركة فتحت التقرير بجد */
     public static function isLinkBot(string $ua): bool
     {
@@ -2050,7 +2079,8 @@ class PlatformOutreachService
             $upd = $this->q('UPDATE platform_leads SET report_viewed_at=COALESCE(report_viewed_at,NOW()), report_last_at=NOW(), report_views=COALESCE(report_views,0)+1 WHERE id=? AND (desk_at IS NULL OR desk_at < NOW() - INTERVAL 90 SECOND)', [$l['id']]);
             try {
                 $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
-                $this->q('INSERT INTO platform_report_views (lead_id, device, ua, ip_hash, counted) VALUES (?,?,?,?,?)', [(int) $l['id'], self::deviceLabel($ua), mb_substr($ua, 0, 255), substr(sha1((string) ($_SERVER['REMOTE_ADDR'] ?? '') . 'rv'), 0, 12), $upd->rowCount() > 0 ? 1 : 0]);
+                $ip = function_exists('get_client_ip') ? (string) get_client_ip() : (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+                $this->q('INSERT INTO platform_report_views (lead_id, device, detail, ua, ip, ip_hash, counted) VALUES (?,?,?,?,?,?,?)', [(int) $l['id'], self::deviceLabel($ua), self::deviceDetail($ua), mb_substr($ua, 0, 255), mb_substr($ip, 0, 45), substr(sha1($ip . 'rv'), 0, 12), $upd->rowCount() > 0 ? 1 : 0]);
             } catch (Throwable $e) {
                 // السجل للتشخيص بس: مايوقفش فتح التقرير
             }
@@ -3405,9 +3435,23 @@ class PlatformOutreachService
         }
         $logged = false;
         try {
-            foreach ($this->q('SELECT device, ip_hash, counted, created_at FROM platform_report_views WHERE lead_id=? ORDER BY id DESC LIMIT 15', [$leadId])->fetchAll(PDO::FETCH_ASSOC) as $v) {
+            foreach ($this->q('SELECT id, device, detail, ip, ip_hash, country, city, isp, net, counted, created_at FROM platform_report_views WHERE lead_id=? ORDER BY id DESC LIMIT 15', [$leadId])->fetchAll(PDO::FETCH_ASSOC) as $v) {
                 $logged = true;
-                $ev[] = ['at' => $v['created_at'], 'icon' => '👀', 'text' => ((int) $v['counted'] ? 'فتح التقرير' : 'فتح التقرير بعد الإرسال بثواني (معاينة، مش محسوب)') . ' · ' . $v['device'] . ' · جهاز ' . $v['ip_hash'], 'by' => null];
+                // المكان ومزوّد الإنترنت بيتجابوا هنا (مرة واحدة لكل فتحة، والـ IP متكاش 24 ساعة) عشان صفحة التقرير عند العميل ماتتأخرش
+                if ($v['net'] === null && !empty($v['ip']) && class_exists('GeoIPService')) {
+                    $g = GeoIPService::lookup((string) $v['ip']);
+                    $net = !empty($g['hosting']) ? 'hosting' : (!empty($g['mobile']) ? 'mobile' : 'fixed');
+                    $v['country'] = $g['country'] ?? null;
+                    $v['city'] = $g['city'] ?? null;
+                    $v['isp'] = $g['isp'] ?? null;
+                    $v['net'] = $net;
+                    $this->q('UPDATE platform_report_views SET country=?, city=?, isp=?, net=? WHERE id=?', [mb_substr((string) $v['country'], 0, 60), mb_substr((string) $v['city'], 0, 80), mb_substr((string) $v['isp'], 0, 120), $net, (int) $v['id']]);
+                }
+                $netLbl = ['hosting' => 'سيرفر أو VPN (غالبًا مش إنسان)', 'mobile' => 'شبكة موبايل', 'fixed' => 'إنترنت منزل أو شركة'][$v['net'] ?? ''] ?? '';
+                $where = trim(((string) $v['city'] !== '' ? $v['city'] . '، ' : '') . (string) $v['country'], '، ');
+                $ev[] = ['at' => $v['created_at'], 'icon' => '👀', 'text' => ((int) $v['counted'] ? 'فتح التقرير' : 'فتح التقرير بعد الإرسال بثواني (معاينة، مش محسوب)')
+                    . ' · ' . ($v['detail'] ?: $v['device']) . ($where !== '' ? ' · ' . $where : '') . ($v['isp'] ? ' · ' . $v['isp'] : '') . ($netLbl !== '' ? ' (' . $netLbl . ')' : '')
+                    . ' · IP ' . ($v['ip'] ?: '؟') . ' · جهاز ' . $v['ip_hash'], 'by' => null];
             }
         } catch (Throwable $e) {
             // الجدول لسه مااتعملش: نكمل بالقديم

@@ -48,6 +48,14 @@ final class OutreachReportViewLogTest extends TestCase
         $this->assertSame('Windows · Edge', PlatformOutreachService::deviceLabel('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36 Edg/120.0'));
     }
 
+    public function testDeviceDetailShowsModelAndVersions(): void
+    {
+        $this->assertSame('iPhone · iOS 17.0 · Safari 17.0', PlatformOutreachService::deviceDetail('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'));
+        $this->assertSame('Android 14 · SM-S918B · Chrome 120', PlatformOutreachService::deviceDetail('Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'));
+        $this->assertSame('Android 10 · Chrome 120', PlatformOutreachService::deviceDetail('Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'));
+        $this->assertSame('Windows 10/11 · Edge 120', PlatformOutreachService::deviceDetail('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0'));
+    }
+
     public function testRealOpenIsCountedAndLogged(): void
     {
         [$token, $id] = $this->lead(gmdate('Y-m-d H:i:s', time() - 7200));
@@ -61,7 +69,8 @@ final class OutreachReportViewLogTest extends TestCase
         $this->assertSame('Android · Chrome', $log[0]['device']);
         $this->assertSame(1, (int) $log[0]['counted']);
         $texts = implode(' | ', array_column($this->svc->leadTimeline($id), 'text'));
-        $this->assertStringContainsString('Android · Chrome', $texts);
+        $this->assertStringContainsString('Android 14 · SM-S918B · Chrome 120', $texts);
+        $this->assertStringContainsString('IP 203.0.113.9', $texts);
     }
 
     public function testOpenRightAfterSendIsLoggedButNotCounted(): void

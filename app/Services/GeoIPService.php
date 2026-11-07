@@ -66,7 +66,7 @@ class GeoIPService
      */
     private static function fetch(string $ip): ?array
     {
-        $url = 'http://ip-api.com/json/' . urlencode($ip) . '?fields=status,country,regionName,city,lat,lon';
+        $url = 'http://ip-api.com/json/' . urlencode($ip) . '?fields=status,country,regionName,city,lat,lon,isp,mobile,hosting,proxy';
 
         $context = stream_context_create([
             'http' => [
@@ -93,6 +93,9 @@ class GeoIPService
             'region' => $data['regionName'] ?? null,
             'latitude' => isset($data['lat']) ? (float) $data['lat'] : null,
             'longitude' => isset($data['lon']) ? (float) $data['lon'] : null,
+            'isp' => $data['isp'] ?? null,
+            'mobile' => !empty($data['mobile']),
+            'hosting' => !empty($data['hosting']) || !empty($data['proxy']),
         ];
     }
 
