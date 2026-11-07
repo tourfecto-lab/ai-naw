@@ -122,6 +122,14 @@ from a browser-only result.
   Changed PHP files pass syntax checks and npm audit reports no vulnerabilities.
   Final rebased check results are recorded in the pull request.
 
+The first GitHub CI run also exposed an existing shared article-publication URL
+initialization warning and an order-dependent CustomerJourney test (the outreach
+table is created lazily). The follow-up initializes the existing URL before the
+platform branch and makes that test prepare its own schema. WordPress publishing
+behavior and Meta/Google authorization/review surfaces are unchanged. The GitHub
+renderer and basic lint/static checks passed; final complete CI results are
+recorded on the pull request.
+
 No paid provider calls, production database changes, OAuth changes or live email
 deliveries are required for these tests. No new SQL migration is required.
 Historical unlinked AI charges and ambiguous old email claims are not changed

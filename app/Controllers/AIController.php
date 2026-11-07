@@ -3111,10 +3111,10 @@ JS;
             $draft = (bool) $this->get('draft', false);
 
             $imageWarning = null;
+            $siteUrl = (string) $connection->getAttribute('external_location_id');
             if ($platform === 'wordpress') {
                 $credentials = $encryption->decrypt($connection->getAttribute('access_token'));
                 [$username, $appPassword] = array_pad(explode(':', $credentials, 2), 2, '');
-                $siteUrl = (string) $connection->getAttribute('external_location_id');
                 $html = ContentFormatter::markdownToHtml($markdown);
                 $publishStatus = $draft ? 'draft' : 'publish';
 
