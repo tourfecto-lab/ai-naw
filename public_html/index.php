@@ -639,11 +639,38 @@ $optionalNewClassFiles = [
     APP_PATH . '/Services/Automation/Handlers/AdActionAutomationHandler.php',
     APP_PATH . '/Controllers/AutomationController.php',
 ];
+// أداء: كل ملف في القائمة فوق كان بيتحمّل ويتعمله compile في كل طلب (~400 ملف حتى لطلب بسيط زي /api/currency).
+// الكلاسات دي كلها مسجّلة في project_classmap فبتتحمّل تلقائيًا عند أول استخدام. بنحمّل بس اللي مش مغطّى
+// بالـ classmap، أو اللي فيه كلاس مش مسجّل، أو اللي لازم يتحمّل بدري (القايمة دي اتراجعت بتاريخ 2026-11-07).
+$__tfAlwaysEager = array_flip([
+    APP_PATH . '/Controllers/SearchConsoleController.php',
+    APP_PATH . '/Controllers/IntegrationsController.php',
+    APP_PATH . '/Services/SocialMedia/MetaSocialAPI.php',
+    APP_PATH . '/Services/RevenueIntelligence/RevenueActionExecutor.php',
+    APP_PATH . '/Services/Crm/CrmCompanyService.php',
+    APP_PATH . '/Services/ActionCenter/ActionCenterExecutor.php',
+    APP_PATH . '/Services/Seo/GoogleIndexingService.php',
+    APP_PATH . '/Controllers/GoogleAnalyticsController.php',
+    APP_PATH . '/Controllers/AutomationController.php',
+]);
+$__tfMappedFiles = [];
+try {
+    $__tfMap = require APP_PATH . '/Config/project_classmap.php';
+    if (is_array($__tfMap)) {
+        $__tfMappedFiles = array_flip(array_map(static function ($f) { return str_replace('\\', '/', (string) $f); }, $__tfMap));
+    }
+} catch (Throwable $e) {
+    $__tfMappedFiles = [];
+}
 foreach ($optionalNewClassFiles as $classFile) {
+    if (!isset($__tfAlwaysEager[$classFile]) && isset($__tfMappedFiles[str_replace('\\', '/', $classFile)])) {
+        continue; // بيتحمّل lazy من الـ classmap
+    }
     if (file_exists($classFile)) {
         require_once $classFile;
     }
 }
+unset($__tfAlwaysEager, $__tfMappedFiles, $__tfMap);
 
 // ============================================
 // 2.2. Helper Functions العامة (event(), container(), listen(), enqueue())
