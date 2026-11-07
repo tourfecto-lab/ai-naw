@@ -728,7 +728,21 @@ if (session_status() === PHP_SESSION_NONE) {
         'httponly' => true,
         'samesite' => 'Lax',
     ]);
-    session_start();
+    // طلبات GET بتاعة API القراءة (اجتماعي/SEO/شات/مواقع/اشتراك/محفظة...): كل صفحة بتبعت 20-50 منها، وقفل ملف الجلسة
+    // كان بيخليهم يتنفذوا واحد ورا التاني (3-5 ثواني). read_and_close بيقرا الجلسة ويفك القفل فورًا.
+    // مستثنى: مسارات الربط/OAuth/الدخول/الخروج/التصدير. ولو CSRF token لسه ما اتولّدش بنفتح الجلسة عادي.
+    $__tfPath = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
+    $__tfReadOnly = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
+        && preg_match('#^/api/(social|seo-expert|seo|chat|ai-chat|websites|dashboard|subscription|wallet|currency|panel)(/|$)#', $__tfPath)
+        && !preg_match('#(connect|oauth|callback|auth|login|logout|csrf|session|start|export|download|stream|impersonat)#i', $__tfPath);
+    if ($__tfReadOnly) {
+        session_start(['read_and_close' => true]);
+        if (empty($_SESSION['csrf_token']) || empty($_SESSION['user_id'] ?? ($_SESSION['user']['id'] ?? null))) {
+            session_start();
+        }
+    } else {
+        session_start();
+    }
 }
 
 // ============================================
