@@ -1066,13 +1066,32 @@ abstract class Controller
         $panelJsUrl = asset_v('/assets/js/panel.js');
         // الواجهة العربية: ترجمة النصوص الإنجليزي اللي بتترسم بالـ JavaScript
         // وباقي اللغات: العكس - النصوص العربي اللي في ملفات الجافاسكريبت وبيانات الـ API (السيرفر بيترجم الصفحة نفسها بس)
-        $arTranslateTags = (function_exists('current_lang') && current_lang() === 'ar')
-            ? '    <script src="' . asset_v('/assets/i18n/ar-dict.js') . '"></script>' . "\n"
-                . (is_file(dirname(__DIR__, 2) . '/public_html/assets/i18n/ar-dict-extra.js') ? '    <script src="' . asset_v('/assets/i18n/ar-dict-extra.js') . '"></script>' . "\n" : '')
-                . '    <script src="' . asset_v('/assets/js/ar-translate.js') . '"></script>' . "\n"
-            : (is_file(dirname(__DIR__, 2) . '/public_html/assets/i18n/en-dict.js')
-                ? '    <script src="' . asset_v('/assets/i18n/en-dict.js') . '"></script>' . "\n" . '    <script src="' . asset_v('/assets/js/en-translate.js') . '"></script>' . "\n"
-                : '');
+        // القواميس (~1.5MB) كانت بتتحمّل وتتنفّذ بشكل متزامن في كل صفحة. السيرفر بيترجم الصفحة نفسها،
+        // فبنحمّل القاموس ومترجم الـ JS بعد ما الصفحة تظهر (وقت الخمول) وبالترتيب، والمترجم بيشتغل
+        // لوحده لو الصفحة خلصت تحميل (start() بيفحص readyState).
+        $__i18nBase = dirname(__DIR__, 2) . '/public_html';
+        $__i18nFiles = [];
+        if (function_exists('current_lang') && current_lang() === 'ar') {
+            $__i18nFiles[] = asset_v('/assets/i18n/ar-dict.js');
+            if (is_file($__i18nBase . '/assets/i18n/ar-dict-extra.js')) {
+                $__i18nFiles[] = asset_v('/assets/i18n/ar-dict-extra.js');
+            }
+            $__i18nFiles[] = asset_v('/assets/js/ar-translate.js');
+        } elseif (is_file($__i18nBase . '/assets/i18n/en-dict.js')) {
+            $__i18nFiles[] = asset_v('/assets/i18n/en-dict.js');
+            $__i18nFiles[] = asset_v('/assets/js/en-translate.js');
+        }
+        $arTranslateTags = $__i18nFiles
+            ? '    <script>(function(f){var i=0;function n(){if(i>=f.length)return;var s=document.createElement("script");s.src=f[i++];s.onload=n;s.onerror=n;document.head.appendChild(s);}'
+                . 'function go(){(window.requestIdleCallback||function(c){setTimeout(c,200)})(n,{timeout:2500});}'
+                . 'if(document.readyState==="complete")go();else window.addEventListener("load",go);})(' . json_encode($__i18nFiles, JSON_UNESCAPED_SLASHES) . ');</script>' . "
+"
+            : '';
+        // Chart.js (70KB) بيتحمّل بس لو الصفحة بتستخدمه (كود الصفحة أو سكربتات الرسوم المعروفة)
+        $chartJsTag = preg_match('/Chart|admin-insights|admin-pro|\/admin\.js|revenue-intelligence-pro/', (string) $bodyHtml . (string) $scriptJs)
+            ? '    <script src="/assets/vendor/chart-4.4.0.umd.js"></script>' . "
+"
+            : '';
         $tfThemeCssUrl = asset_v('/assets/css/tf-theme.css');
         $tfThemeJsUrl = asset_v('/assets/js/tf-theme.js');
         // وحدة الشات: طبقة مكوّنات احترافية (chat.css + chat-panel.js)
@@ -1246,8 +1265,7 @@ abstract class Controller
     <div id="toastStack"></div>
 
     {$this->i18nScriptTag()}
-    <script src="/assets/vendor/chart-4.4.0.umd.js"></script>
-    <script src="{$panelJsUrl}"></script>
+{$chartJsTag}    <script src="{$panelJsUrl}"></script>
 {$customerReadinessAssets}
     <script src="{$tfThemeJsUrl}"></script>
 {$chatAssetsFoot}    <script>{$scriptJs}</script>
