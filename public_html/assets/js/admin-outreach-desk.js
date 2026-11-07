@@ -133,7 +133,7 @@
         const w = funnel.whatsapp || {}, e = funnel.email || {};
         const step = (n, l, hint) => `<div class="dk-fn"><b>${num(n)}</b><span>${l}</span>${hint ? `<small>${hint}</small>` : ''}</div>`;
         const staff = (funnel.staff || []).map(s => `<span class="dk-b">${esc(s.name)}: إرسال <b>${num(s.sent)}</b> · ردّوا <b>${num(s.replied)}</b></span>`).join(' ');
-        return `<div class="dk-funnel"><div class="dk-fn-row"><span class="dk-label">واتساب</span>${step(w.sent, 'اتبعتلهم', w.sent_today ? 'النهارده ' + num(w.sent_today) : '')}${step(w.replied, 'ردّوا', w.reply_rate !== null && w.reply_rate !== undefined ? w.reply_rate + '% من اللي اتبعتلهم' : '')}${step(w.trial, 'جرّبوا المنصة')}${step(w.subscribed, 'اشتركوا')}</div>
+        return `<div class="dk-funnel"><div class="dk-fn-row"><span class="dk-label">واتساب</span>${step(w.sent, 'اتبعتلهم', w.sent_today ? 'النهارده ' + num(w.sent_today) : '')}${step(w.replied, 'ردّوا', w.reply_rate !== null && w.reply_rate !== undefined ? w.reply_rate + '% من اللي اتبعتلهم' : '')}${step(w.signed_up, 'سجّلوا في المنصة', 'بعد رسالة واتساب')}${step(w.trial, 'جرّبوا المنصة')}${step(w.subscribed, 'اشتركوا')}</div>
             <div class="dk-fn-row"><span class="dk-label">إيميل</span>${step(e.sent, 'اتبعتلهم')}${step(e.report_viewed, 'فتحوا التقرير')}${step(e.signed_up, 'سجّلوا في المنصة')}</div>
             ${staff ? `<div class="dk-fn-row"><span class="dk-label">آخر 7 أيام</span>${staff}</div>` : ''}</div>`;
     };

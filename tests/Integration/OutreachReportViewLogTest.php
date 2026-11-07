@@ -145,4 +145,29 @@ final class OutreachReportViewLogTest extends TestCase
         $this->assertSame(0, (int) $rb['report_views']);
         $this->assertNull($rb['report_viewed_at']);
     }
+
+    public function testStaffSeesOnlyOwnOpenersAndAdminSeesAll(): void
+    {
+        [$ta, $a] = $this->lead(gmdate('Y-m-d H:i:s', time() - 7200));
+        [$tb, $b] = $this->lead(gmdate('Y-m-d H:i:s', time() - 7200));
+        $this->db->query("UPDATE platform_leads SET company = 'RV Mine', desk_user_id = 880011, desk_by = 'Mine', report_views = 1, report_viewed_at = NOW(), report_last_at = NOW() WHERE id = ?", [$a]);
+        $this->db->query("UPDATE platform_leads SET company = 'RV Theirs', desk_user_id = 880022, desk_by = 'Other', report_views = 1, report_viewed_at = NOW(), report_last_at = NOW() WHERE id = ?", [$b]);
+        $names = fn (array $rows) => array_column(array_filter($rows, fn ($r) => in_array($r['company'], ['RV Mine', 'RV Theirs'], true)), 'company');
+        $this->assertSame(['RV Mine'], array_values($names($this->svc->reportViewers(['name' => 'Mine', 'user_id' => 880011, 'all' => false]))));
+        $this->assertEqualsCanonicalizing(['RV Mine', 'RV Theirs'], array_values($names($this->svc->reportViewers(['name' => 'Admin', 'user_id' => 1, 'all' => true]))));
+    }
+
+    public function testFunnelCountsWhatsappSignupAsWhatsappNotEmail(): void
+    {
+        [$t, $id] = $this->lead(gmdate('Y-m-d H:i:s', time() - 7200));
+        $this->db->query("UPDATE platform_leads SET status = 'signed_up', step = 0, desk_action = 'contacted' WHERE id = ?", [$id]);
+        $before = $this->svc->deskFunnel('EG');
+        $this->db->query("UPDATE platform_leads SET step = 0 WHERE id = ?", [$id]);
+        $this->assertGreaterThanOrEqual(1, $before['whatsapp']['signed_up']);
+        // نفس الشركة مش بتتحسب اشتراك إيميل
+        $emailBefore = $before['email']['signed_up'];
+        $this->db->query("UPDATE platform_leads SET desk_action = NULL, step = 1 WHERE id = ?", [$id]);
+        $after = $this->svc->deskFunnel('EG');
+        $this->assertSame($emailBefore + 1, $after['email']['signed_up'], 'من غير موظف وبإيميل بيتحسب إيميل');
+    }
 }

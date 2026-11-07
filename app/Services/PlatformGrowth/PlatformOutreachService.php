@@ -2131,7 +2131,7 @@ class PlatformOutreachService
     {
         $this->ensureDeskOwner();
         $me = (int) ($staff['user_id'] ?? 0);
-        $mine = $me > 0 && empty($staff['all']) ? ' AND (desk_action IS NULL OR desk_user_id=' . $me . ')' : '';
+        $mine = $me > 0 && empty($staff['all']) ? ' AND desk_user_id=' . $me : '';
         $limit = max(1, min(200, $limit));
         $rows = $this->q("SELECT id, token, company, phone, country, language, report_views, report_viewed_at, report_last_at, desk_action, desk_by, desk_at, status
             FROM platform_leads WHERE report_viewed_at IS NOT NULL AND status<>'unsubscribed' AND phone IS NOT NULL AND phone<>''{$mine}
@@ -2544,12 +2544,14 @@ class PlatformOutreachService
     {
         // الموظف العادي بيشوف عدّادات شغله هو بس (اللي بعتلهم وردّوا...)؛ اللي لسه ماتبعتلهمش مشتركين
         $own = $uid !== null ? ' AND desk_user_id=' . (int) $uid : '';
+        // الموظف يشوف اللي فتحوا تقاريره هو بس؛ اللي فتحوا من غير أي موظف (إيميل) أو تقارير زمايله للأدمن بس
+        $openedCond = $uid !== null ? "desk_action IN ('contacted','call_back'){$own}" : "desk_action IS NULL OR desk_action IN ('contacted','call_back')";
         $rows = $this->q("SELECT COALESCE(country,'?') country, COUNT(*) total,
                 SUM(desk_action IS NULL AND status<>'unsubscribed' AND COALESCE(desk_weak,0)=0) todo,
                 SUM(desk_action IS NULL AND status<>'unsubscribed' AND desk_weak=1) weak,
                 SUM(desk_action IN ('contacted','call_back'){$own}) contacted,
                 SUM((" . self::followupSql() . "){$own}) followup,
-                SUM(report_viewed_at IS NOT NULL AND status<>'unsubscribed' AND (desk_action IS NULL OR (desk_action IN ('contacted','call_back'){$own}))) opened,
+                SUM(report_viewed_at IS NOT NULL AND status<>'unsubscribed' AND ({$openedCond})) opened,
                 SUM(desk_action IN ('replied','interested'){$own}) hot,
                 SUM(desk_action IN ('trial','subscribed'){$own}) won,
                 SUM(desk_action IN ('not_interested','wrong_number'){$own}) closed
@@ -2760,7 +2762,7 @@ class PlatformOutreachService
         $mineOnly = $me > 0 && empty($staff['all']);
         if ($mineOnly) {
             if ($view === 'opened') {
-                $where[] = '(desk_action IS NULL OR desk_user_id=' . $me . ')';
+                $where[] = 'desk_user_id=' . $me;
             } elseif (in_array($view, ['contacted', 'followup', 'hot', 'won', 'closed'], true)) {
                 $where[] = 'desk_user_id=' . $me;
             } elseif (!isset($views[$view])) {
@@ -4070,7 +4072,7 @@ class PlatformOutreachService
                 COUNT(DISTINCT CASE WHEN a.action IN ('replied','interested','trial','subscribed') THEN a.lead_id END) replied
             FROM platform_desk_actions a JOIN platform_leads l ON l.id=a.lead_id
             WHERE {$cw} AND a.created_at >= NOW() - INTERVAL 7 DAY AND a.user_name<>'' GROUP BY a.user_name ORDER BY sent DESC LIMIT 20", $ca)->fetchAll(PDO::FETCH_ASSOC);
-        $em = $this->q("SELECT SUM(step>0) sent, SUM(step>0 AND report_viewed_at IS NOT NULL) viewed, SUM(status='signed_up') signed_up FROM platform_leads WHERE {$cc}", $ca)->fetch(PDO::FETCH_ASSOC) ?: [];
+        $em = $this->q("SELECT SUM(step>0) sent, SUM(step>0 AND report_viewed_at IS NOT NULL) viewed, SUM(step>0 AND desk_action IS NULL AND status='signed_up') signed_up, SUM(desk_action IS NOT NULL AND status='signed_up') wa_signed_up FROM platform_leads WHERE {$cc}", $ca)->fetch(PDO::FETCH_ASSOC) ?: [];
         $sent = (int) ($wa['reached'] ?? 0);
         $replied = (int) ($log['replied'] ?? 0);
         return [
@@ -4081,6 +4083,8 @@ class PlatformOutreachService
                 'replied' => $replied,
                 'trial' => (int) ($log['trial'] ?? 0),
                 'subscribed' => (int) ($log['subscribed'] ?? 0),
+                // سجّلوا في المنصة بعد رسالة موظف واتساب (الحالة signed_up على شركة اتبعتلها موظف)، حتى لو لسه ماتسجّلتش «اشترك» يدويًا
+                'signed_up' => (int) ($em['wa_signed_up'] ?? 0),
                 'reply_rate' => $sent > 0 ? round(min(100, $replied * 100 / $sent), 1) : null,
             ],
             'email' => ['sent' => (int) ($em['sent'] ?? 0), 'report_viewed' => (int) ($em['viewed'] ?? 0), 'signed_up' => (int) ($em['signed_up'] ?? 0)],
