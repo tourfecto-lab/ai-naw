@@ -28,6 +28,11 @@ class Router
         '/api/currency',
         '/api/websites',
         '/api/panel/company',
+        '/api/seo-expert/setup',
+        '/api/social/monthly-plans/setup',
+        '/api/social/connections',
+        '/api/social/health',
+        '/api/social/growth',
     ];
 
     /**
