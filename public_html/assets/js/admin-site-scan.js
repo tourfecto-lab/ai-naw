@@ -118,7 +118,7 @@
         try {
             const resp = await P.fetchJSON('/api/admin/outreach-desk/site-scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, csrf_token: csrf }) });
             if (!resp?.success) throw new Error(resp?.error || 'حصلت مشكلة');
-            last = resp.data; prep = null; confirmMail = false; out.innerHTML = result(last) + (last.ok ? composer(last) : ''); if (last.ok) saveHist(last.url);
+            last = resp.data; prep = null; confirmMail = false; out.innerHTML = result(last) + (last.ok ? composer(last) : ''); if (last.ok) { saveHist(last.url); const pb = root.querySelector('[data-prepare]'); if (pb) doPrepare(pb); }
         } catch (e) { out.innerHTML = `<p class="dk-msg bad">${esc(e.message)}</p>`; }
         finally { busy = false; btn.disabled = false; }
     };
