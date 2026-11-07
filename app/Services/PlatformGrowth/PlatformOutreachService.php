@@ -4253,6 +4253,164 @@ class PlatformOutreachService
         return str_replace(['{SENDER}', '{REPORT_URL}'], [$sender, $reportUrl], $stored);
     }
 
+    /**
+     * فحص موقع ← شركة في المكتب: بنحفظ الموقع كشركة (عشان يبقى ليها لينك تقرير وتتبّع فتح وضغط)، نفحصها بنفس فحص المكتب،
+     * ونبني نفس رسالة واتساب الرسمية + رسالة الإيميل المصمّمة. مفيش إرسال هنا.
+     * @param array $in url, name, email?, phone? (الموظفة اختارتهم من نتيجة الفحص)
+     * @return array{lead_id:int,company:string,message:string,message2:string,email:?array,wa:array,report_url:string,state:array}
+     */
+    public function scanLeadPrepare(array $in, array $staff = []): array
+    {
+        $url = SiteContactScanner::normalizeUrl((string) ($in['url'] ?? ''));
+        if ($url === null) {
+            throw new InvalidArgumentException('لينك الموقع مش صالح');
+        }
+        $email = strtolower(trim((string) ($in['email'] ?? '')));
+        if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new InvalidArgumentException('الإيميل مش صالح');
+        }
+        $phone = trim((string) ($in['phone'] ?? ''));
+        if ($phone !== '' && !preg_match('/^\+?[\d\s().-]{7,20}$/', $phone)) {
+            throw new InvalidArgumentException('رقم التليفون مش صالح');
+        }
+        $name = trim(mb_substr((string) ($in['name'] ?? ''), 0, 200));
+        $host = strtolower((string) preg_replace('/^www\./i', '', (string) parse_url($url, PHP_URL_HOST)));
+        $row = ['name' => $name !== '' ? $name : $host, 'website' => $url];
+        if ($email !== '') {
+            $row['email'] = $email;
+        }
+        if ($phone !== '') {
+            $row['phone'] = $phone;
+        }
+        $stats = $this->importRows([$row], 'site_scan');
+        $l = $this->q('SELECT * FROM platform_leads WHERE domain=? ORDER BY id DESC LIMIT 1', [$host])->fetch(PDO::FETCH_ASSOC) ?: null;
+        if (!$l && $email !== '') {
+            $l = $this->q('SELECT * FROM platform_leads WHERE email=? LIMIT 1', [$email])->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
+        if (!$l) {
+            throw new InvalidArgumentException($stats['skipped'] > 0 ? 'الشركة دي عميل حالي أو اتشالت من قاعدة الشركات: مش هنتواصل معاها' : 'تعذر حفظ الشركة');
+        }
+        if ($l['status'] === 'unsubscribed') {
+            throw new InvalidArgumentException('الشركة دي ألغت الاشتراك: ممنوع التواصل معاها');
+        }
+        // اختيار الموظفة للإيميل والرقم بيغلب اللي كان متخزّن (لو لسه ماتبعتلهاش حاجة)
+        if ((int) $l['step'] === 0 && (string) ($l['desk_action'] ?? '') === '') {
+            try {
+                if ($email !== '' && strcasecmp((string) $l['email'], $email) !== 0) {
+                    $this->q("UPDATE platform_leads SET email=?, status=IF(status='no_email','new',status) WHERE id=?", [$email, $l['id']]);
+                }
+                if ($phone !== '' && (string) $l['phone'] !== $phone) {
+                    $this->q('UPDATE platform_leads SET phone=? WHERE id=?', [mb_substr($phone, 0, 80), $l['id']]);
+                }
+            } catch (PDOException $e) {
+                // الإيميل ده تابع لشركة تانية: نكمّل بالمتخزّن
+            }
+            $l = $this->q('SELECT * FROM platform_leads WHERE id=?', [$l['id']])->fetch(PDO::FETCH_ASSOC);
+        }
+        $leadId = (int) $l['id'];
+        $data = json_decode((string) ($l['data_json'] ?? ''), true) ?: [];
+        if (empty($data['audit']['score'])) {
+            $this->audit(self::tidy($l), $data);
+            $l = $this->q('SELECT * FROM platform_leads WHERE id=?', [$leadId])->fetch(PDO::FETCH_ASSOC);
+            $data = json_decode((string) ($l['data_json'] ?? ''), true) ?: [];
+        }
+        $l = self::tidy($l);
+
+        $set = $this->getSettings();
+        $set['ai_opener'] = '0';
+        if (!empty($staff['name'])) {
+            $set['sender_name'] = (string) $staff['name'];
+        }
+        $base = defined('APP_URL') ? rtrim(APP_URL, '/') : 'https://tourfecto.pro';
+        $lang = in_array($l['language'], OutreachNeeds::LANGS, true) ? $l['language'] : 'en';
+        $ctx = ['lang' => $lang, 'company' => OutreachAudit::cleanName((string) $l['company']), 'name' => (string) $set['sender_name'], 'title' => (string) $set['sender_title'],
+            'scorecard' => OutreachAudit::scorecard($l, $data), 'seo' => OutreachAudit::seoAssessment($data), 'gaps' => (array) ($data['audit']['gaps'] ?? []),
+            'report_url' => $base . '/p/r/' . $l['token'] . '?s=1', 'trial' => self::trialOffer($lang), 'signup_url' => $base . '/p/c/' . $l['token'] . '/1',
+            'country' => (string) ($l['country'] ?? ''), 'price_usd' => (float) $this->settings->get('outreach_starter_usd', '79') ?: 79.0, 'usd_egp' => (float) $this->settings->get('staff_usd_egp', '50') ?: 50.0];
+        $message = OutreachNeeds::deskMessage($ctx);
+        $message2 = OutreachNeeds::deskServicesMessage($ctx);
+        if (!empty($l['desk_msg_ai'])) {
+            $message = self::fillCustomMessage((string) $l['desk_msg_ai'], (string) $set['sender_name'], $ctx['report_url']);
+        }
+        $digits = self::deskPhone($l['phone'], $l['country']);
+
+        $mail = null;
+        if (!empty($l['email'])) {
+            $c = $this->compose($l, 1, $set, static fn () => null);
+            $mail = ['to' => (string) $l['email'], 'subject' => (string) $c['subject'], 'html' => (string) $c['html'], 'text' => (string) $c['text'], 'sent' => (int) $l['step'] >= 1, 'sent_at' => $l['last_sent_at'] ?? null];
+        }
+        return [
+            'lead_id' => $leadId, 'company' => (string) $l['company'], 'message' => $message, 'message2' => $message2, 'email' => $mail,
+            'wa' => ['digits' => $digits, 'phone' => $digits !== '' ? '+' . $digits : (string) ($l['phone'] ?? '')],
+            'report_url' => $ctx['report_url'],
+            'state' => ['status' => (string) $l['status'], 'desk_by' => $l['desk_by'] ?? null, 'desk_action' => $l['desk_action'] ?? null, 'desk_at' => $l['desk_at'] ?? null, 'step' => (int) $l['step']],
+        ];
+    }
+
+    /**
+     * إرسال فوري لإيميل الشركة (نفس تصميم رسالة التسويق الأولى + إلغاء الاشتراك + تتبّع)، من غير ما يدخل في طابور الكرون.
+     * مابيكمّلش رسايل متابعة تلقائية (next_send_at فاضي): الموظفة هي اللي تقرّر.
+     * @param callable|null $send للاختبار: fn(email,name,subject,html,headers):array
+     * @return array{sent:bool,to:string,subject:string}
+     */
+    public function sendLeadEmailNow(int $leadId, string $subject = '', ?callable $send = null): array
+    {
+        $r = $this->q('SELECT * FROM platform_leads WHERE id=?', [$leadId])->fetch(PDO::FETCH_ASSOC);
+        if (!$r) {
+            throw new InvalidArgumentException('الشركة مش موجودة');
+        }
+        $l = self::tidy($r);
+        if (empty($l['email'])) {
+            throw new InvalidArgumentException('الشركة دي مالهاش إيميل');
+        }
+        if (in_array($l['status'], ['unsubscribed', 'invalid', 'bounced', 'signed_up'], true)) {
+            throw new InvalidArgumentException('مينفعش نبعت لشركة حالتها: ' . $l['status']);
+        }
+        if ((int) $l['step'] >= 1) {
+            throw new InvalidArgumentException('اتبعتلها إيميل قبل كده');
+        }
+        if ($send === null && $this->checkMx && !self::domainAcceptsMail((string) $l['email'])) {
+            $this->q("UPDATE platform_leads SET status='invalid' WHERE id=?", [$leadId]);
+            throw new InvalidArgumentException('دومين الإيميل ده مابيستقبلش بريد');
+        }
+        $set = $this->getSettings();
+        $msg = $this->compose($l, 1, $set, static fn () => null);
+        $subject = trim(preg_replace('/\s+/u', ' ', $subject));
+        $subject = $subject !== '' ? mb_substr($subject, 0, 200) : (string) $msg['subject'];
+        if ($send === null) {
+            $mailer = new Mailer();
+            if ($set['smtp_host'] !== '') {
+                $mailer->configure(['host' => $set['smtp_host'], 'port' => (int) $set['smtp_port'], 'username' => $set['smtp_username'], 'password' => $set['smtp_password'], 'encryption' => $set['smtp_encryption']]);
+            }
+            $mailer->configure(['from_email' => $set['from_email'], 'from_name' => $set['sender_name']]);
+            if (method_exists($mailer, 'context')) {
+                $mailer->context('platform_outreach');
+            }
+            $send = static fn ($to, $name, $subj, $html, $headers) => $mailer->send($to, $name, $subj, $html, $headers);
+        }
+        $headers = [
+            'List-Unsubscribe' => '<' . $msg['unsubscribe'] . '>' . ($set['reply_to'] || $set['from_email'] ? ', <mailto:' . ($set['reply_to'] ?: $set['from_email']) . '?subject=unsubscribe>' : ''),
+            'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
+        ];
+        if ($set['reply_to'] !== '') {
+            $headers['Reply-To'] = $set['reply_to'];
+        }
+        $res = $send((string) $l['email'], (string) $l['company'], $subject, (string) $msg['html'], $headers);
+        $ok = !empty($res['success']);
+        $this->q('INSERT INTO platform_lead_messages(lead_id,step,subject,status,error,track,to_email,body_html) VALUES(?,?,?,?,?,?,?,?)', [$leadId, 1, mb_substr($subject, 0, 255), $ok ? 'sent' : 'failed', $ok ? null : mb_substr((string) ($res['error'] ?? ''), 0, 500), $msg['track'] ?? null, (string) $l['email'], (string) $msg['html']]);
+        if (!$ok) {
+            if (preg_match('/\b(550|551|553|554)\b|user unknown|does not exist|no such user|mailbox unavailable|invalid recipient/i', (string) ($res['error'] ?? ''))) {
+                $this->q("UPDATE platform_leads SET status='bounced' WHERE id=?", [$leadId]);
+            }
+            throw new InvalidArgumentException('الإيميل ماتبعتش: ' . mb_substr((string) ($res['error'] ?? 'خطأ في الإرسال'), 0, 200));
+        }
+        $this->q("UPDATE platform_leads SET step=1,status='contacted',phase=1,last_sent_at=NOW(),next_send_at=NULL WHERE id=?", [$leadId]);
+        if ($set['first_send_date'] === '') {
+            $this->settings->set('outreach_first_send_date', date('Y-m-d'));
+        }
+        return ['sent' => true, 'to' => (string) $l['email'], 'subject' => $subject];
+    }
+
     /** حقايق الشركة الفعلية اللي الرسالة المخصّصة بتتبني عليها (من الفحص المخزّن، مفيش حاجة مخترعة) */
     public static function leadFactSheet(array $l, array $data, array $sc, array $seo, array $gapTexts): string
     {

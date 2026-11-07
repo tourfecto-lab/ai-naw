@@ -679,6 +679,55 @@ class PlatformOutreachController extends Controller
         }
     }
 
+    /** POST /api/admin/outreach-desk/site-scan/prepare {url,name,email?,phone?} - بيحفظ الموقع كشركة ويفحصها ويجهّز رسالة واتساب ورسالة إيميل (من غير إرسال) */
+    public function siteScanPrepare(array $params = []): array
+    {
+        if ($e = $this->guard()) {
+            return $e;
+        }
+        if ($e = $this->rateLimitGuard('user', 'platform_site_prepare', 20, 600)) {
+            return $e;
+        }
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(120);
+        }
+        header('Cache-Control: private, no-store');
+        try {
+            $r = $this->service()->scanLeadPrepare([
+                'url' => (string) $this->get('url', ''), 'name' => (string) $this->get('name', ''),
+                'email' => (string) $this->get('email', ''), 'phone' => (string) $this->get('phone', ''),
+            ], ['name' => $this->staffName()]);
+            return $this->success($r);
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            Logger::error('Site scan prepare failed', ['error' => $e->getMessage()]);
+            return $this->error('تعذر تجهيز الرسالة', 503);
+        }
+    }
+
+    /** POST /api/admin/outreach-desk/site-scan/send-email {lead_id, subject?} - إرسال فوري لإيميل التسويق الأول للشركة */
+    public function siteScanSendEmail(array $params = []): array
+    {
+        if ($e = $this->guard()) {
+            return $e;
+        }
+        if ($e = $this->rateLimitGuard('user', 'platform_site_email', 30, 600)) {
+            return $e;
+        }
+        header('Cache-Control: private, no-store');
+        try {
+            $r = $this->service()->sendLeadEmailNow((int) $this->get('lead_id', 0), (string) $this->get('subject', ''));
+            Logger::info('Site scan email sent', ['lead' => (int) $this->get('lead_id', 0), 'by' => (int) ($this->user['id'] ?? 0)]);
+            return $this->success($r);
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            Logger::error('Site scan email failed', ['error' => $e->getMessage()]);
+            return $this->error('تعذر إرسال الإيميل', 503);
+        }
+    }
+
     /** GET /api/admin/outreach-desk/sent?from=&to=&staff_id=&country=&q= */
     public function deskSent(array $params = []): array
     {

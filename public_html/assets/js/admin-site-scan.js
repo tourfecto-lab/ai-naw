@@ -45,6 +45,71 @@
             <textarea hidden data-summary>${esc(summary)}</textarea></article>`;
     };
 
+
+    // ===== رسالة تواصل جاهزة: واتساب (نفس رسالة المكتب) + إيميل تسويق فوري =====
+    let prep = null, confirmMail = false;
+    const post = async (path, body) => {
+        const resp = await P.fetchJSON(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, csrf_token: csrf }) });
+        if (!resp?.success) throw new Error(resp?.error || resp?.message || 'حصلت مشكلة');
+        return resp.data;
+    };
+    const composer = r => {
+        const c = r.contacts;
+        const emails = c.emails.map(e => `<option value="${esc(e.email)}">${esc(e.email)}${e.own_domain ? '' : ' (دومين تاني)'}</option>`).join('');
+        const phones = c.phones.map(p => `<option value="${esc(p.wa_link ? '+' + p.digits : p.display)}">${esc(p.display)}${p.wa_link ? '' : ' (من غير كود دولة)'}</option>`).join('');
+        return `<article class="dk-card open" id="scCompose"><div class="dk-head"><h3>✉️ رسالة تواصل جاهزة للشركة دي</h3></div>
+            <div style="padding:12px 16px">
+            <p class="dk-muted">بنحفظ الموقع كشركة في مكتب التواصل، نفحصه بنفس فحص المكتب، ونجهّز نفس رسالة واتساب الرسمية (بنتايج الفحص ولينك التقرير المجاني) ورسالة إيميل مصمّمة زي إيميل التسويق. مفيش حاجة بتتبعت قبل ما تدوسي إرسال.</p>
+            <div class="dk-st-bar"><label style="flex:1;min-width:220px">إيميل الشركة ${emails ? `<select data-p-email dir="ltr">${emails}</select>` : '<input data-p-email dir="ltr" placeholder="اكتبي إيميل (اختياري)">'}</label>
+                <label style="flex:1;min-width:200px">رقم واتساب الشركة ${phones ? `<select data-p-phone dir="ltr">${phones}</select>` : '<input data-p-phone dir="ltr" placeholder="+20 100 000 0000">'}</label>
+                <button class="dk-btn primary" data-prepare>📝 جهّزي الرسالة</button></div>
+            <div id="scPrep"></div></div></article>`;
+    };
+    const prepared = () => {
+        const p = prep; if (!p) return '';
+        const st = p.state || {};
+        const warn = st.desk_by ? `<p class="dk-msg bad">⚠️ الشركة دي اتبعتلها ${esc(st.desk_by)} قبل كده، راجعي قبل ما تبعتي.</p>` : '';
+        const wa = `<div class="dk-label">💬 رسالة واتساب ${p.wa.phone ? `<span class="dk-b green" dir="ltr">${esc(p.wa.phone)}</span>` : '<span class="dk-b hot">مفيش رقم واتساب صالح</span>'}</div>
+            <textarea data-wa-text rows="15" style="width:100%;min-height:260px" dir="auto">${esc(p.message)}</textarea>
+            <div class="dk-fn-row"><button class="dk-btn primary" data-wa-send ${p.wa.digits ? '' : 'disabled'}>💬 افتحي واتساب بالرسالة</button>
+                <button class="dk-btn" data-copy-text>📋 نسخ الرسالة</button>
+                <button class="dk-btn" data-wa-second>🔁 رسالة الخدمات (بعد ما يردّوا)</button>
+                <a class="dk-btn" href="${esc(p.report_url)}" target="_blank" rel="noopener noreferrer">📄 شوفي التقرير</a></div>`;
+        const m = p.email;
+        const mail = !m ? '<div class="dk-label">✉️ إيميل</div><p class="dk-muted">مفيش إيميل للشركة دي: اختاري أو اكتبي إيميل وجهّزي تاني.</p>'
+            : `<div class="dk-label">✉️ إيميل تسويق إلى <b dir="ltr">${esc(m.to)}</b></div>
+            ${m.sent ? '<p class="dk-msg bad">اتبعتلها إيميل قبل كده' + (m.sent_at ? ' (' + esc(m.sent_at) + ')' : '') + '.</p>' : ''}
+            <label>عنوان الإيميل <input data-subject style="width:100%" value="${esc(m.subject)}"></label>
+            <details style="margin:8px 0"><summary>👁 معاينة الإيميل</summary><iframe sandbox="" srcdoc="${esc(m.html)}" style="width:100%;height:520px;border:1px solid #444;border-radius:8px;background:#fff"></iframe></details>
+            <div class="dk-fn-row"><button class="dk-btn ${confirmMail ? 'hot' : 'primary'}" data-mail-send ${m.sent ? 'disabled' : ''}>${confirmMail ? '✅ تأكيد: ابعتي الإيميل دلوقتي' : '✉️ ابعتي الإيميل فورًا'}</button>${confirmMail ? '<button class="dk-btn" data-mail-cancel>إلغاء</button>' : ''}</div>
+            <p class="dk-muted">الإيميل بيتبعت من إعدادات تسويق المنصة، فيه لينك إلغاء اشتراك وتتبّع فتح التقرير، ومفيش رسايل متابعة بتتبعت لوحدها بعده.</p>`;
+        return `${warn}${wa}${mail}`;
+    };
+    const paintPrep = () => { const el = root.querySelector('#scPrep'); if (el) el.innerHTML = prepared(); };
+    const doPrepare = async btn => {
+        if (!last?.ok) return;
+        const em = root.querySelector('[data-p-email]')?.value || '', ph = root.querySelector('[data-p-phone]')?.value || '';
+        btn.disabled = true; const el = root.querySelector('#scPrep'); el.innerHTML = '<p class="dk-muted">⏳ بحفظ الشركة وبفحصها وبجهّز الرسالة… (حتى دقيقة)</p>';
+        try { prep = await post('/api/admin/outreach-desk/site-scan/prepare', { url: last.url, name: last.name || last.domain, email: em, phone: ph }); confirmMail = false; paintPrep(); }
+        catch (e) { el.innerHTML = `<p class="dk-msg bad">${esc(e.message)}</p>`; }
+        finally { btn.disabled = false; }
+    };
+    const doWa = async () => {
+        const ta = root.querySelector('[data-wa-text]'); const text = (ta?.value || '').trim();
+        if (!prep?.wa?.digits || !text) return;
+        let url = 'https://wa.me/' + prep.wa.digits + '?text=' + encodeURIComponent(text), tooLong = false;
+        if (url.length > 20000) { url = 'https://wa.me/' + prep.wa.digits; tooLong = true; await copy(text); }
+        window.open(url, '_blank', 'noopener');
+        try { await post('/api/admin/outreach-desk/leads/' + prep.lead_id + '/action', { action: 'contacted', note: 'من صفحة فحص موقع' }); toast(tooLong ? 'الرسالة طويلة: اتنسخت، الصقيها في الشات. واتسجّلت في المرسول لهم ✅' : 'اتسجّلت في المرسول لهم ✅', false); }
+        catch (e) { toast(e.message, true); }
+    };
+    const doMail = async btn => {
+        if (!confirmMail) { confirmMail = true; paintPrep(); return; }
+        btn.disabled = true;
+        try { const r = await post('/api/admin/outreach-desk/site-scan/send-email', { lead_id: prep.lead_id, subject: root.querySelector('[data-subject]')?.value || '' }); prep.email.sent = true; prep.email.sent_at = 'دلوقتي'; confirmMail = false; paintPrep(); toast('الإيميل اتبعت إلى ' + r.to + ' ✅', false); }
+        catch (e) { confirmMail = false; paintPrep(); toast(e.message, true); }
+    };
+
     const go = async url => {
         if (busy) return;
         url = (url || '').trim(); if (!url) { toast('اكتبي لينك الموقع الأول', true); return; }
@@ -53,7 +118,7 @@
         try {
             const resp = await P.fetchJSON('/api/admin/outreach-desk/site-scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, csrf_token: csrf }) });
             if (!resp?.success) throw new Error(resp?.error || 'حصلت مشكلة');
-            last = resp.data; out.innerHTML = result(last); if (last.ok) saveHist(last.url);
+            last = resp.data; prep = null; confirmMail = false; out.innerHTML = result(last) + (last.ok ? composer(last) : ''); if (last.ok) saveHist(last.url);
         } catch (e) { out.innerHTML = `<p class="dk-msg bad">${esc(e.message)}</p>`; }
         finally { busy = false; btn.disabled = false; }
     };
@@ -64,6 +129,12 @@
             root.innerHTML = form('');
             root.addEventListener('click', async e => {
                 const t = e.target.closest('button'); if (!t) return;
+                if (t.dataset.prepare !== undefined) return doPrepare(t);
+                if (t.dataset.waSend !== undefined) return doWa();
+                if (t.dataset.copyText !== undefined) { toast(await copy(root.querySelector('[data-wa-text]')?.value || '') ? 'اتنسخت الرسالة ✅' : 'مقدرتش أنسخ', false); return; }
+                if (t.dataset.waSecond !== undefined) { const ta = root.querySelector('[data-wa-text]'); if (ta && prep) { const first = ta.value === prep.message; ta.value = first ? prep.message2 : prep.message; t.textContent = first ? '↩️ رجّعي الرسالة الأولى' : '🔁 رسالة الخدمات (بعد ما يردّوا)'; } return; }
+                if (t.dataset.mailSend !== undefined) return doMail(t);
+                if (t.dataset.mailCancel !== undefined) { confirmMail = false; paintPrep(); return; }
                 if (t.dataset.go !== undefined) return go(root.querySelector('[data-url]').value);
                 if (t.dataset.h) { root.querySelector('[data-url]').value = t.dataset.h; return go(t.dataset.h); }
                 if (t.dataset.copy) { toast(await copy(t.dataset.copy) ? 'اتنسخ ✅' : 'مقدرتش أنسخ', false); return; }
