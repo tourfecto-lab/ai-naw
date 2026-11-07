@@ -696,7 +696,8 @@ class PlatformOutreachController extends Controller
             $r = $this->service()->scanLeadPrepare([
                 'url' => (string) $this->get('url', ''), 'name' => (string) $this->get('name', ''),
                 'email' => (string) $this->get('email', ''), 'phone' => (string) $this->get('phone', ''),
-            ], ['name' => $this->staffName()]);
+                'force_customer' => (string) $this->get('force_customer', '') === '1',
+            ],['name' => $this->staffName()]);
             return $this->success($r);
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);

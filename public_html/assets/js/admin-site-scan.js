@@ -86,12 +86,12 @@
         return `${warn}${wa}${mail}`;
     };
     const paintPrep = () => { const el = root.querySelector('#scPrep'); if (el) el.innerHTML = prepared(); };
-    const doPrepare = async btn => {
+    const doPrepare = async (btn, force) => {
         if (!last?.ok) return;
         const em = root.querySelector('[data-p-email]')?.value || '', ph = root.querySelector('[data-p-phone]')?.value || '';
         btn.disabled = true; const el = root.querySelector('#scPrep'); el.innerHTML = '<p class="dk-muted">⏳ بحفظ الشركة وبفحصها وبجهّز الرسالة… (حتى دقيقة)</p>';
-        try { prep = await post('/api/admin/outreach-desk/site-scan/prepare', { url: last.url, name: last.name || last.domain, email: em, phone: ph }); confirmMail = false; paintPrep(); }
-        catch (e) { el.innerHTML = `<p class="dk-msg bad">${esc(e.message)}</p>`; }
+        try { prep = await post('/api/admin/outreach-desk/site-scan/prepare', { url: last.url, name: last.name || last.domain, email: em, phone: ph, force_customer: force ? '1' : '' }); confirmMail = false; paintPrep(); }
+        catch (e) { el.innerHTML = `<p class="dk-msg bad">${esc(e.message)}</p>` + (/ابعتي برضو/.test(e.message) ? '<button class="dk-btn hot" data-force>ابعتي برضو (تجهيز الرسالة)</button>' : ''); }
         finally { btn.disabled = false; }
     };
     const doWa = async () => {
@@ -130,6 +130,7 @@
             root.addEventListener('click', async e => {
                 const t = e.target.closest('button'); if (!t) return;
                 if (t.dataset.prepare !== undefined) return doPrepare(t);
+                if (t.dataset.force !== undefined) return doPrepare(root.querySelector('[data-prepare]'), true);
                 if (t.dataset.waSend !== undefined) return doWa();
                 if (t.dataset.copyText !== undefined) { toast(await copy(root.querySelector('[data-wa-text]')?.value || '') ? 'اتنسخت الرسالة ✅' : 'مقدرتش أنسخ', false); return; }
                 if (t.dataset.waSecond !== undefined) { const ta = root.querySelector('[data-wa-text]'); if (ta && prep) { const first = ta.value === prep.message; ta.value = first ? prep.message2 : prep.message; t.textContent = first ? '↩️ رجّعي الرسالة الأولى' : '🔁 رسالة الخدمات (بعد ما يردّوا)'; } return; }

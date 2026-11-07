@@ -4289,13 +4289,7 @@ class PlatformOutreachService
         }
         if (!$l) {
             // بنقول السبب الحقيقي بدل رسالة عامة
-            $cust = $this->customerKeys();
-            if (isset($cust['d:' . $host])) {
-                throw new InvalidArgumentException('الموقع ' . $host . ' مسجّل عندنا كموقع عميل في المنصة (جدول المواقع): مش بنبعتله تسويق');
-            }
-            if ($email !== '' && isset($cust['e:' . $email])) {
-                throw new InvalidArgumentException('الإيميل ' . $email . ' ده حساب مستخدم في المنصة: اختاري إيميل تاني');
-            }
+            // اللي طلبت الحذف: ممنوع التواصل ومفيش تجاوز أبدًا
             try {
                 if (class_exists('TourismBusinessDb') && (new TourismBusinessDb())->isSuppressed($email !== '' ? $email : null, $host, $phone !== '' ? $phone : null)) {
                     throw new InvalidArgumentException('الشركة دي (الدومين أو الإيميل أو الرقم) اتشالت من قاعدة الشركات بطلبها: ممنوع التواصل');
@@ -4305,7 +4299,26 @@ class PlatformOutreachService
             } catch (Throwable $e) {
                 // جدول الحذف مش موجود: نكمّل
             }
-            throw new InvalidArgumentException('تعذر حفظ الشركة (مرفوضة من الاستيراد): جرّبي من غير الإيميل أو الرقم المختار');
+            $cust = $this->customerKeys();
+            if ($email !== '' && isset($cust['e:' . $email])) {
+                throw new InvalidArgumentException('الإيميل ' . $email . ' ده حساب مستخدم في المنصة: اختاري إيميل تاني');
+            }
+            if (!isset($cust['d:' . $host])) {
+                throw new InvalidArgumentException('تعذر حفظ الشركة (مرفوضة من الاستيراد): جرّبي من غير الإيميل أو الرقم المختار');
+            }
+            // موقع مسجّل كعميل: التجاوز بتأكيد صريح من الموظفة بس (مثلًا موقع جرّبناه بنفسنا على المنصة)
+            if (empty($in['force_customer'])) {
+                throw new InvalidArgumentException('الموقع ' . $host . ' مسجّل عندنا كموقع عميل في المنصة (جدول المواقع). لو متأكدة إنك عاوزة تتواصلي معاه برضو، دوسي «ابعتي برضو».');
+            }
+            $m = self::mapRow($row);
+            $this->q('INSERT INTO platform_leads(source,company,email,phone,website,domain,city,country,category,rating,reviews,maps_url,language,status,token,data_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [
+                'site_scan', $m['company'], $m['email'], $m['phone'], $m['website'], $m['domain'], $m['city'], $m['country'], $m['category'], $m['rating'], $m['reviews'], $m['maps_url'], $m['language'], $m['email'] ? 'new' : 'no_email', bin2hex(random_bytes(16)), json_encode($m['extra'], JSON_UNESCAPED_UNICODE),
+            ]);
+            $l = $this->q('SELECT * FROM platform_leads WHERE domain=? ORDER BY id DESC LIMIT 1', [$host])->fetch(PDO::FETCH_ASSOC) ?: null;
+            if (!$l) {
+                throw new InvalidArgumentException('تعذر حفظ الشركة');
+            }
+            Logger::warning('Site scan: contacted a platform customer site on explicit confirmation', ['domain' => $host]);
         }
         if ($l['status'] === 'unsubscribed') {
             throw new InvalidArgumentException('الشركة دي ألغت الاشتراك: ممنوع التواصل معاها');

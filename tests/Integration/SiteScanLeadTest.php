@@ -130,6 +130,30 @@ final class SiteScanLeadTest extends TestCase
         $this->assertSame(1, (int) $this->db->query("SELECT COUNT(*) AS c FROM platform_lead_messages WHERE lead_id = ? AND status = 'failed'", [$r['lead_id']])[0]['c']);
     }
 
+    public function testPlatformCustomerSiteNeedsExplicitConfirmation(): void
+    {
+        $uid = (int) ($this->db->query('SELECT MIN(id) AS id FROM users')[0]['id'] ?? 0);
+        if ($uid === 0) {
+            $this->markTestSkipped('no users in the test DB');
+        }
+        $this->db->query('INSERT INTO websites (user_id, main_url) VALUES (?, ?)', [$uid, 'https://' . self::DOMAIN]);
+        try {
+            $svc = $this->svc();
+            try {
+                $svc->scanLeadPrepare(['url' => self::DOMAIN, 'name' => 'Scan Lead Tours']);
+                $this->fail('a platform customer site must be refused without confirmation');
+            } catch (InvalidArgumentException $e) {
+                $this->assertStringContainsString('ابعتي برضو', $e->getMessage());
+            }
+            $this->assertSame(0, (int) $this->db->query('SELECT COUNT(*) AS c FROM platform_leads WHERE domain = ?', [self::DOMAIN])[0]['c']);
+            $r = $svc->scanLeadPrepare(['url' => self::DOMAIN, 'name' => 'Scan Lead Tours', 'force_customer' => true]);
+            $this->assertGreaterThan(0, $r['lead_id']);
+            $this->assertStringContainsString('/p/r/', $r['message']);
+        } finally {
+            $this->db->query('DELETE FROM websites WHERE user_id = ? AND main_url = ?', [$uid, 'https://' . self::DOMAIN]);
+        }
+    }
+
     public function testUnsubscribedCompanyIsNeverContacted(): void
     {
         $svc = $this->svc();
