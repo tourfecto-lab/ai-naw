@@ -20,6 +20,16 @@ class Router
      */
     private $middleware = [];
 
+    /** مسارات GET للقراءة بس، آمنة نفك فيها قفل الجلسة قبل تنفيذ الـ handler */
+    private const SESSION_FREE_GET_PATHS = [
+        '/api/dashboard/notifications',
+        '/api/subscription/current',
+        '/api/wallet/balance',
+        '/api/currency',
+        '/api/websites',
+        '/api/panel/company',
+    ];
+
     /**
      * @var array $groups - مجموعات المسارات
      */
@@ -216,6 +226,14 @@ class Router
                 $middlewareResult = $this->executeMiddleware($route['middleware']);
                 if ($middlewareResult !== null) {
                     return $middlewareResult;
+                }
+
+                // طلبات القراءة الخفيفة اللي كل صفحة بتنادي عليها (إشعارات/اشتراك/رصيد/عملة/مواقع): نفك قفل ملف
+                // الجلسة بعد التحقق من الدخول، عشان الـ 30-50 طلب اللي بتتبعت مع كل صفحة ماتتنفذش واحد ورا التاني.
+                // الـ handlers دي مابتكتبش في $_SESSION (اتراجعت)؛ أي كتابة بعد الفك مش هتتحفظ فمتضيفش كتابة جلسة فيها.
+                if ($method === 'GET' && in_array(rtrim($path, '/'), self::SESSION_FREE_GET_PATHS, true)
+                    && function_exists('session_status') && session_status() === PHP_SESSION_ACTIVE) {
+                    session_write_close();
                 }
 
                 // إنشاء كائن المتحكم
