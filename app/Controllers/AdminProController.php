@@ -32,7 +32,7 @@ class AdminProController extends Controller
             session_write_close();
         }
 
-        // الاستعلامات دي بتمسح visitor_logs عدة مرات (~3.5 ثانية)؛ كاش دقيقتين كفاية للوحة الإحصائيات
+        // الاستعلامات دي بتمسح visitor_logs عدة مرات (~3.5 ثانية)؛ كاش 5 دقايق (cron/warm_admin_overview.php بيجدّده كل دقيقتين فالأدمن مابيستناش)
         try {
             $cache = new Cache();
             $key = 'admin_pro_overview_v1_' . $days;
@@ -41,11 +41,24 @@ class AdminProController extends Controller
                 return $hit;
             }
             $result = $this->buildOverview($days);
-            $cache->set($key, $result, 120);
+            $cache->set($key, $result, 300);
             return $result;
         } catch (Throwable $e) {
             return $this->buildOverview($days);
         }
+    }
+
+    /** بيسخّن كاش الـ overview لكل المدد (بيتنادى من cron/warm_admin_overview.php) */
+    public function warmOverviewCache(): array
+    {
+        $out = [];
+        $cache = new Cache();
+        foreach ([30, 7, 90] as $days) {
+            $t = microtime(true);
+            $cache->set('admin_pro_overview_v1_' . $days, $this->buildOverview($days), 300);
+            $out[$days] = round((microtime(true) - $t) * 1000);
+        }
+        return $out;
     }
 
     private function buildOverview(int $days): array

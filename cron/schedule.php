@@ -128,6 +128,10 @@ return [
         'file' => 'edge_connection_watch.php', 'when' => '15 */2 * * *', 'group' => 'seo',
         'title' => 'تنبيه لو موصّل موقع العميل وقف عن سحب قواعد السيو', 'enabled' => true, 'max_minutes' => 5,
     ],
+    'warm_admin_overview' => [
+        'file' => 'warm_admin_overview.php', 'when' => '*/2 * * * *', 'group' => 'core',
+        'title' => 'تسخين كاش إحصائيات لوحة الأدمن (عشان تفتح بسرعة)', 'enabled' => true, 'max_minutes' => 5,
+    ],
     'fx_refresh' => [
         'file' => 'fx_refresh.php', 'when' => '*/5 * * * *', 'group' => 'core',
         'title' => 'سعر الصرف مربوط بالبنك المركزي (حسب الميعاد اللي في الأدمن)', 'enabled' => true, 'max_minutes' => 3,
