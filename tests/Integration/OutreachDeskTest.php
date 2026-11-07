@@ -1286,6 +1286,19 @@ final class OutreachDeskTest extends TestCase
         $this->assertNull($badDate['followup_date'], 'a garbled AI date is dropped, not fatal');
     }
 
+    public function testAssistantSurvivesMultilineAndTruncatedAiJson(): void
+    {
+        // سطر جديد خام جوه الردّ المقترح (من سكرين شات): كان بيبوّظ json_decode ويطلع «مقدرتش أفهم الرد»
+        $multi = $this->svc->assistantDraftReply('', ['binary' => 'x', 'mime' => 'image/png'], 5, fn ($i, $p) => ['success' => true, 'data' => "```json\n{\"summary\":\"s\",\"suggested_reply\":\"سطر 1\nسطر 2\"}\n```"]);
+        $this->assertTrue($multi['ok']);
+        $this->assertStringContainsString('سطر 2', $multi['suggested_reply']);
+
+        // JSON اتقطع قبل القفلة: بنلقط الردّ المقترح بدل ما نرفض كله
+        $cut = $this->svc->assistantDraftReply('', ['binary' => 'x', 'mime' => 'image/png'], 5, fn ($i, $p) => ['success' => true, 'data' => '{"summary":"s","suggested_reply":"أهلا بيك، نقدر نساعد']);
+        $this->assertTrue($cut['ok']);
+        $this->assertStringContainsString('أهلا بيك', $cut['suggested_reply']);
+    }
+
     public function testAssistantIncludesTheLeadContextInThePromptSoItDoesNotRepeatWhatIsAlreadyKnown(): void
     {
         $r = $this->svc->assistantDraftReply('قالت تمام', null, 5, function ($img, $prompt) {

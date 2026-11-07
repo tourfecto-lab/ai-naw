@@ -3551,7 +3551,9 @@ class PlatformOutreachService
         try {
             $ai ??= static function (?array $img, string $p) {
                 $client = new GeminiClient();
-                return $img ? $client->describeImage($img['binary'], $img['mime'], $p, ['temperature' => 0.4]) : $client->generateContent($p, ['temperature' => 0.4, 'task' => 'outreach_assistant', 'user_id' => 0]);
+                // سقف الإخراج الافتراضي للصور (1024) بيتاكل في التفكير فالـ JSON بيتقطع: بنرفعه ونطلب JSON صريح
+                $gen = ['temperature' => 0.4, 'maxOutputTokens' => 4096, 'responseMimeType' => 'application/json'];
+                return $img ? $client->describeImage($img['binary'], $img['mime'], $p, $gen) : $client->generateContent($p, $gen + ['task' => 'outreach_assistant', 'user_id' => 0]);
             };
             $r = $ai($image, $prompt);
         } catch (Throwable $e) {
@@ -3562,8 +3564,23 @@ class PlatformOutreachService
             return ['ok' => false, 'error' => (string) ($r['error'] ?? 'المساعد مقدرش يرد دلوقتي')];
         }
         $text = (string) ($r['data'] ?? $r['text'] ?? '');
-        if (!preg_match('/\{.*\}/s', $text, $m) || !is_array($j = json_decode($m[0], true))) {
-            return ['ok' => false, 'error' => 'مقدرتش أفهم الرد، جرّبي تاني'];
+        $j = null;
+        if (preg_match('/\{.*\}/s', $text, $m)) {
+            $j = json_decode($m[0], true);
+            if (!is_array($j)) {
+                // أسطر جديدة خام جوه النص بتبوّظ الـ JSON (الردّ المقترح غالبًا متعدد الأسطر): نحوّلها لـ \n ونعيد المحاولة
+                $fixed = preg_replace_callback('/"(?:[^"\\\\]|\\\\.)*"/su', static fn (array $s): string => preg_replace('/[\x00-\x1F]/', '', str_replace(["\r\n", "\n", "\r", "\t"], ['\n', '\n', '\n', ' '], $s[0])), $m[0]);
+                $j = json_decode((string) $fixed, true);
+            }
+        }
+        if (!is_array($j)) {
+            // الرد اتقطع أو مش JSON سليم: نلقط الردّ المقترح لو موجود بدل ما نرفض كله
+            if (preg_match('/"suggested_reply"\s*:\s*"((?:[^"\\\\]|\\\\.)*)/su', $text, $sr) && trim($sr[1]) !== '') {
+                $j = ['suggested_reply' => json_decode('"' . preg_replace('/[\x00-\x1F]/', ' ', $sr[1]) . '"') ?? $sr[1]];
+            } else {
+                Logger::warning('Outreach assistant unparseable reply', ['len' => strlen($text), 'head' => mb_substr($text, 0, 200)]);
+                return ['ok' => false, 'error' => 'مقدرتش أفهم الرد، جرّبي تاني'];
+            }
         }
         $followup = trim((string) ($j['followup_date'] ?? ''));
         try {
