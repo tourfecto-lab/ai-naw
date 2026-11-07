@@ -84,4 +84,25 @@ final class OutreachReportViewLogTest extends TestCase
         $this->assertNull($row['report_viewed_at']);
         $this->assertSame(0, (int) $this->db->query('SELECT counted FROM platform_report_views WHERE lead_id = ?', [$id])[0]['counted']);
     }
+
+    public function testViewersListIsSortedByOpensWithFollowUpMessage(): void
+    {
+        [$t1, $a] = $this->lead(gmdate('Y-m-d H:i:s', time() - 7200));
+        [$t2, $b] = $this->lead(gmdate('Y-m-d H:i:s', time() - 7200));
+        $this->db->query("UPDATE platform_leads SET company = 'RV Many' WHERE id = ?", [$a]);
+        $this->db->query("UPDATE platform_leads SET company = 'RV Once' WHERE id = ?", [$b]);
+        $_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+        $_SERVER['REMOTE_ADDR'] = '203.0.113.9';
+        foreach ([$t1, $t1, $t1, $t2] as $t) $this->svc->report($t, true);
+
+        $rows = array_values(array_filter($this->svc->reportViewers(['name' => 'Salma', 'user_id' => 1, 'all' => true]), fn ($r) => in_array($r['company'], ['RV Many', 'RV Once'], true)));
+        $this->assertCount(2, $rows);
+        $this->assertSame('RV Many', $rows[0]['company']);
+        $this->assertSame(3, $rows[0]['views']);
+        $this->assertSame(1, $rows[1]['views']);
+        $this->assertStringContainsString('Salma', $rows[0]['message']);
+        $this->assertStringNotContainsString('http', $rows[0]['message'], 'رسالة المتابعة من غير لينك');
+        $this->assertStringStartsWith('https://wa.me/', $rows[0]['wa_url']);
+        $this->assertStringContainsString('Android 14', $rows[0]['device']);
+    }
 }

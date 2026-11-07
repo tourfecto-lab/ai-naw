@@ -2022,6 +2022,59 @@ class PlatformOutreachService
         return $l;
     }
 
+    /** رسالة متابعة قصيرة (من غير لينك) لشركة فتحت التقرير: بتسأل وتعرض خطوة مجانية، مش بتعيد عرض التقرير */
+    public static function viewerMessage(string $lang, string $company, string $sender): string
+    {
+        $sender = $sender !== '' ? $sender : 'فريق Tourfecto';
+        if ($lang === 'tr') {
+            return "Merhaba, ben Tourfecto'dan {$sender}. {$company} için hazırladığımız raporu incelediğinizi gördüm. Raporda daha ayrıntılı anlatmamı istediğiniz bir konu var mı? İlk adımı sizinle birlikte 10 dakikalık kısa bir görüşmede ücretsiz kurabilirim.";
+        }
+        if ($lang === 'en') {
+            return "Hello, this is {$sender} from Tourfecto. I noticed you looked at the report we prepared for {$company}. Is there a point in it you would like me to explain? I can set up the first step with you for free in a short 10-minute call.";
+        }
+        return "السلام عليكم، معاك {$sender} من Tourfecto. لاحظت إنكم اطلعتم على التقرير اللي جهّزناه لـ {$company}. هل في نقطة فيه تحبوا أشرحها لكم؟ ممكن أظبط لكم أول خطوة مجانًا في مكالمة قصيرة (10 دقائق).";
+    }
+
+    /**
+     * كل الشركات اللي فتحت التقرير، الأكتر فتحًا الأول: عدد المرات، أول وآخر فتح، مين بعتلها وحالتها، وآخر جهاز ومكان معروفين،
+     * مع رسالة متابعة قصيرة ولينك واتساب جاهز. الموظف العادي بيشوف شركاته بس.
+     * @return array<int,array<string,mixed>>
+     */
+    public function reportViewers(array $staff = [], int $limit = 80): array
+    {
+        $this->ensureDeskOwner();
+        $me = (int) ($staff['user_id'] ?? 0);
+        $mine = $me > 0 && empty($staff['all']) ? ' AND (desk_action IS NULL OR desk_user_id=' . $me . ')' : '';
+        $limit = max(1, min(200, $limit));
+        $rows = $this->q("SELECT id, company, phone, country, language, report_views, report_viewed_at, report_last_at, desk_action, desk_by, desk_at, status
+            FROM platform_leads WHERE report_viewed_at IS NOT NULL AND status<>'unsubscribed' AND phone IS NOT NULL AND phone<>''{$mine}
+            ORDER BY COALESCE(report_views,0) DESC, report_last_at DESC LIMIT {$limit}")->fetchAll(PDO::FETCH_ASSOC);
+        $sender = !empty($staff['name']) ? (string) $staff['name'] : '';
+        $out = [];
+        foreach ($rows as $r) {
+            $last = [];
+            try {
+                $last = $this->q('SELECT detail, device, country, city, net, created_at FROM platform_report_views WHERE lead_id=? AND counted=1 ORDER BY id DESC LIMIT 1', [(int) $r['id']])->fetch(PDO::FETCH_ASSOC) ?: [];
+            } catch (Throwable $e) {
+                // سجل الأجهزة لسه ماتعملش
+            }
+            $lang = in_array($r['language'], OutreachNeeds::LANGS, true) ? $r['language'] : 'en';
+            $company = OutreachAudit::cleanName((string) $r['company']);
+            $msg = self::viewerMessage($lang, $company, $sender);
+            $digits = self::deskPhone((string) $r['phone'], $r['country']);
+            $out[] = [
+                'id' => (int) $r['id'], 'company' => $company, 'phone' => $digits !== '' ? '+' . $digits : (string) $r['phone'],
+                'views' => (int) $r['report_views'], 'first_at' => $r['report_viewed_at'], 'last_at' => $r['report_last_at'] ?: $r['report_viewed_at'],
+                'action' => $r['desk_action'], 'by' => $r['desk_by'], 'signed' => $r['status'] === 'signed_up',
+                'device' => (string) ($last['detail'] ?? '') !== '' ? $last['detail'] : (string) ($last['device'] ?? ''),
+                'where' => trim(((string) ($last['city'] ?? '') !== '' ? $last['city'] . '، ' : '') . (string) ($last['country'] ?? ''), '، '),
+                'net' => $last['net'] ?? null, 'message' => $msg,
+                'wa_url' => $digits !== '' ? 'https://wa.me/' . $digits . '?text=' . rawurlencode($msg) : '',
+            ];
+        }
+        return $out;
+    }
+
     /** وصف مختصر للجهاز والمتصفح من يوزر-إيجنت الفتح (للتشخيص بس) */
     public static function deviceLabel(string $ua): string
     {

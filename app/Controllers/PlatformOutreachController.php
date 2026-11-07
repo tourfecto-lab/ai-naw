@@ -556,6 +556,21 @@ class PlatformOutreachController extends Controller
         }
     }
 
+    /** GET /api/admin/outreach-desk/viewers : مين فتح التقرير وكام مرة (الأكتر فتحًا الأول) */
+    public function deskViewers(array $params = []): array
+    {
+        if (!$this->allowed()) {
+            return $this->error('غير مصرح', 403);
+        }
+        header('Cache-Control: private, no-store');
+        try {
+            return $this->success(['viewers' => $this->service()->reportViewers(['name' => $this->staffName(), 'user_id' => (int) ($this->user['id'] ?? 0), 'all' => $this->canSeeTeam()])]);
+        } catch (Throwable $e) {
+            Logger::error('Outreach viewers failed', ['error' => $e->getMessage()]);
+            return $this->error('تعذر تحميل القائمة', 503);
+        }
+    }
+
     /** GET /api/admin/outreach-desk/leads/{id}/history : سجل كامل للشركة (إيميلات، تقرير، واتساب، مساعد، تسجيل) */
     public function deskHistory(array $params = []): array
     {

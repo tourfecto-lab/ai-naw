@@ -50,7 +50,7 @@
         get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
         set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* مش مهم */ } },
     };
-    const MTABS = [['today', '🏠 اليوم'], ['companies', '🏢 الشركات'], ['signups', '🎉 المشتركون'], ['perf', '📊 الأداء'], ['tools', '🧰 أدوات']];
+    const MTABS = [['today', '🏠 اليوم'], ['viewers', '👀 مين فتح'], ['companies', '🏢 الشركات'], ['signups', '🎉 المشتركون'], ['perf', '📊 الأداء'], ['tools', '🧰 أدوات']];
     const openCards = new Set();
     // أوقات قاعدة البيانات UTC: «من 3 ساعات» / «من يومين»
     const rel = ts => {
@@ -187,6 +187,26 @@
         const tb = root.querySelector('.dk-mtab[data-tab="signups"]'); if (tb) tb.innerHTML = '🎉 المشتركون' + (signups.length ? ` <b>${num(signups.length)}</b>` : '');
     };
 
+    // مين فتح التقرير وكام مرة: الأكتر فتحًا الأول، مع آخر جهاز ومكان، ورسالة متابعة قصيرة جاهزة
+    let viewers = null;
+    const NET = { hosting: 'سيرفر أو VPN (غالبًا مش إنسان)', mobile: 'شبكة موبايل', fixed: 'إنترنت منزل/شركة' };
+    const vwHtml = () => {
+        if (viewers === null) return '<p class="dk-muted">⏳ بيحمّل…</p>';
+        if (!viewers.length) return '<p class="dk-muted">مفيش شركة فتحت التقرير لسه.</p>';
+        const cards = viewers.map(v => `<div class="dk-card dk-vw" data-vw="${v.id}"><div class="dk-line"><b>${esc(v.company)}</b>
+                <span class="dk-b ${v.views >= 3 ? 'hot' : ''}">👀 ${num(v.views)} ${v.views === 1 ? 'مرة' : 'مرات'}</span>${v.signed ? '<span class="dk-b green">🎉 سجّلت</span>' : ''}${v.action ? `<span class="dk-b ${BUCKET[v.action] === 'hot' ? 'green' : ''}">${esc(ACTION_LABEL[v.action] || v.action)}</span>` : ''}</div>
+            <div class="dk-line dk-muted">آخر فتح ${esc(rel(v.last_at))} (${esc(String(v.last_at || '').slice(0, 16))})${v.first_at && v.first_at !== v.last_at ? ' · أول فتح ' + esc(String(v.first_at).slice(5, 16)) : ''}${v.by ? ' · بعتلها: <b>' + esc(v.by) + '</b>' : ''}</div>
+            ${v.device || v.where ? `<div class="dk-line dk-muted">📱 ${esc([v.device, v.where, NET[v.net] || ''].filter(Boolean).join(' · '))}</div>` : ''}
+            <div class="dk-line"><span class="dk-label">📞</span><b dir="ltr">${esc(v.phone)}</b></div>
+            <div class="dk-actions">${v.wa_url ? `<a class="dk-btn green" target="_blank" rel="noopener noreferrer" href="${esc(v.wa_url)}">💬 افتح واتساب برسالة متابعة</a>` : ''}<button class="dk-btn" data-vw-copy="${v.id}">📋 نسخ الرسالة</button><button class="dk-btn xs" data-vw-hist="${v.id}">📜 السجل</button></div><div class="dk-hist" hidden></div></div>`).join('');
+        return `<section class="dk-su-box"><h3>👀 شركات فتحت التقرير <b>${viewers.length}</b></h3><p class="dk-muted">مرتّبة بالأكتر فتحًا. الشركة اللي فتحت أكتر من مرة أقرب لقرار: كلميها النهارده. الجهاز والمكان بيظهروا للفتحات الجديدة بس. رسالة المتابعة قصيرة من غير لينك.</p><div class="dk-su-list">${cards}</div></section>`;
+    };
+    const loadViewers = async () => {
+        try { viewers = (await api('/api/admin/outreach-desk/viewers')).viewers || []; } catch (e) { viewers = []; }
+        const el = root.querySelector('.dk-vw-slot'); if (el) el.innerHTML = vwHtml();
+        const tb = root.querySelector('.dk-mtab[data-tab="viewers"]'); if (tb) tb.innerHTML = '👀 مين فتح' + (viewers.length ? ` <b>${num(viewers.length)}</b>` : '');
+    };
+
     // تنبيه فوري: شركة اتنسبت للموظفة (أو أي مشترك جديد للمدير) سجّلت في المنصة ولسه ماحدش بعتلها الرسالة
     const suSeenGet = () => { try { return JSON.parse(store.get('dk-su-seen') || '[]'); } catch (e) { return []; } };
     const suSeenAdd = ids => { const all = Array.from(new Set(suSeenGet().concat(ids))).slice(-200); store.set('dk-su-seen', JSON.stringify(all)); };
@@ -237,7 +257,7 @@
             + (me.profile_missing > 0 && me.id_card ? `<div class="dk-banner">📋 بيانات الملف ناقصة (${me.profile_missing}) وبتتكمّل من «كشف الشغل».</div>` : '');
         const goalPct = me.daily_goal ? Math.min(100, Math.round(100 * (me.sent_today || 0) / me.daily_goal)) : 0;
         const goalBar = me.daily_goal ? `<div class="dk-goal"><span class="dk-label">🎯 هدفك النهارده: <b>${num(me.sent_today || 0)}</b> من <b>${num(me.daily_goal)}</b></span><div class="dk-goal-track"><div class="dk-goal-fill" style="width:${goalPct}%"></div></div>${goalPct >= 100 ? '<span class="dk-b green">خلصتي الهدف 🎉</span>' : ''}</div>` : '';
-        const tabN = { today: hot + opened + due, companies: c.total || 0, signups: signups.length };
+        const tabN = { today: hot + opened + due, viewers: (viewers || []).length, companies: c.total || 0, signups: signups.length };
         const tabBar = `<nav class="dk-mtabs" aria-label="أقسام المكتب">${MTABS.map(([k, l]) => `<button class="dk-mtab ${dkTab === k ? 'on' : ''}" data-tab="${k}">${l}${tabN[k] ? ` <b>${num(tabN[k])}</b>` : ''}</button>`).join('')}</nav>`;
         const sec = {
             today: `${goalBar}${urgent || '<div class="dk-banner good">✅ مفيش حاجة عاجلة دلوقتي. افتحي «الشركات» وكمّلي الإرسال.</div>'}${signups.length ? `<div class="dk-su-slot">${suHtml()}</div>` : ''}
@@ -249,6 +269,7 @@
                 <section class="dk-list">${rows.length ? rows.map(card).join('') : '<p class="dk-empty">مفيش شركات هنا بالفلتر ده.</p>'}</section>
                 <div class="dk-pager"><span class="dk-muted">${total} شركة · صفحة ${state.page} من ${pages || 1}</span>${state.page > 1 ? '<button class="dk-btn" data-page="-1">السابق</button>' : ''}${state.page < pages ? '<button class="dk-btn" data-page="1">التالي</button>' : ''}</div>`,
             signups: `<div class="dk-su-slot">${suHtml() || '<p class="dk-muted">مفيش مشتركين جدد لسه.</p>'}</div>`,
+            viewers: `<div class="dk-vw-slot">${vwHtml()}</div>`,
             perf: `${goalBar}<div class="dk-links"><button class="dk-btn primary" data-staff-open>📋 كشف الشغل والعمولة والراتب</button></div>
                 <div class="dk-chips">${countries}</div>
                 <div class="dk-funnel-slot">${funnelFor === state.country ? funnelHtml() : ''}</div>
@@ -297,6 +318,7 @@
         loadFunnel();
         loadTeamToday();
         loadSignups();
+        loadViewers();
         personalizeQueue();
         if (!keepScroll) window.scrollTo({ top: 0, behavior: 'smooth' });
     };
@@ -803,6 +825,17 @@
                     const box = cardEl.querySelector('.dk-msgbox'), on = box.readOnly;
                     box.readOnly = !on; box.classList.toggle('editing', on); t.textContent = on ? '🔒 تثبيت' : '✏️ تعديل قبل النسخ';
                     if (on) { box.focus(); toast('عدّلي الرسالة وبعدين «نسخ الرسالة». زرار واتساب بيفتح الرسالة الأصلية، فاستخدمي النسخ بعد التعديل.'); } return;
+                }
+                if (t.dataset.vwCopy !== undefined) { const v = (viewers || []).find(x => x.id === Number(t.dataset.vwCopy)); toast(v && await copy(v.message) ? 'اتنسخت رسالة المتابعة ✅' : 'مقدرتش أنسخ', false); return; }
+                if (t.dataset.vwHist !== undefined) {
+                    const box = t.closest('.dk-vw').querySelector('.dk-hist');
+                    if (!box.hidden) { box.hidden = true; return; }
+                    box.hidden = false; box.innerHTML = '<span class="dk-muted">⏳ بيحمّل السجل…</span>';
+                    try {
+                        const d = await api('/api/admin/outreach-desk/leads/' + t.dataset.vwHist + '/history');
+                        box.innerHTML = (d.events || []).length ? '<ul class="dk-hist-list">' + d.events.map(e => `<li><span>${esc(e.icon)}</span> ${esc(e.text)}${e.by ? ' · <b>' + esc(e.by) + '</b>' : ''} <small class="dk-muted">${esc(rel(e.at))}</small></li>`).join('') + '</ul>' : '<span class="dk-muted">مفيش نشاط متسجّل.</span>';
+                    } catch (err) { box.innerHTML = '<span class="dk-muted">تعذّر تحميل السجل.</span>'; }
+                    return;
                 }
                 if (t.dataset.pz !== undefined && cardEl) {
                     const id = Number(cardEl.dataset.id); t.disabled = true; t.textContent = '⏳ بتتكتب…';
