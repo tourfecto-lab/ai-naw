@@ -625,14 +625,9 @@ class AutoSeoController extends Controller
             }
         } catch (e) {}
 
-        // fallback: مفيش GSC مرتبط أو مفيش بيانات كافية => served_count
         if (!winner) {
-            const tests = await fetchJSON('/api/seo-ab-tests?website_id=' + currentWebsiteId);
-            const t = (tests.data.tests || []).find(x => x.id === testId);
-            if (!t) return;
-            const variants = t.variants || [];
-            if (!variants.length) { toast('لا توجد نسخ', 'error'); return; }
-            winner = variants.reduce((a, b) => (a.served_count >= b.served_count ? a : b));
+            toast('لا توجد بيانات بحث كافية تثبت فائزًا مقابل النسخة الأصلية. استمر في القياس قبل إنهاء التجربة.', 'error');
+            return;
         }
 
         const res = await fetchJSON('/api/seo-ab-tests/' + testId + '/complete', {
@@ -781,25 +776,20 @@ JS;
 
         $mode = $site[0]['auto_pilot_mode'] ?? 'conservative';
 
-        $findings = $findingId
-            ? $this->db->query(
-                "SELECT f.*, a.id AS audit_id FROM wo_audit_findings f
-                 INNER JOIN wo_audits a ON a.id = f.audit_id
-                 WHERE f.id = ? AND a.website_id = ? LIMIT 1",
-                [$findingId, $websiteId]
-            )
-            : $this->db->query(
-                "SELECT f.*, a.id AS audit_id FROM wo_audit_findings f
-                 INNER JOIN wo_audits a ON a.id = f.audit_id
-                 WHERE a.website_id = ? AND a.status = 'completed'
-                   AND f.status IN ('fail','warn')
-                 ORDER BY a.completed_at DESC, FIELD(f.severity,'critical','high','medium','low')
-                 LIMIT 30",
-                [$websiteId]
-            );
+        // Findings explain failures; executable values belong to the fixes of the same audit.
+        if ($findingId) {
+            $sourceFindings=$this->db->query('SELECT f.* FROM wo_audit_findings f INNER JOIN wo_audits a ON a.id=f.audit_id WHERE f.id=? AND a.website_id=? AND a.user_id=? AND a.status=\'completed\' LIMIT 1',[$findingId,$websiteId,(int)$this->user['id']]);
+            $auditId=(int)($sourceFindings[0]['audit_id']??0);
+        } else {
+            $audits=$this->db->query("SELECT id FROM wo_audits WHERE website_id=? AND user_id=? AND status='completed' ORDER BY completed_at DESC,id DESC LIMIT 1",[$websiteId,(int)$this->user['id']]);
+            $auditId=(int)($audits[0]['id']??0);
+            $sourceFindings=$auditId?$this->db->query('SELECT * FROM wo_audit_findings WHERE audit_id=?',[$auditId]):[];
+        }
+        $fixes=$auditId?$this->db->query('SELECT * FROM wo_fixes WHERE audit_id=? ORDER BY id',[$auditId]):[];
+        $findings=AutoSeoEmbedService::repairCandidates($fixes,$sourceFindings);
 
         if (empty($findings)) {
-            return $this->error('مفيش نتائج تدقيق قابلة للتطبيق - شغّل تدقيق الأول', 404);
+            return $this->error('لا توجد قيم إصلاح مؤكدة قابلة للتطبيق في التدقيق. الأكواد الإرشادية التي تحتوي أمثلة تحتاج مراجعة، ويمكن استخدام مركز السيو للإصلاحات الخاصة بكل صفحة.', 422);
         }
 
         $applied = [];

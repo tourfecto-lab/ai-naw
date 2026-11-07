@@ -200,27 +200,88 @@ final class AeoAnswerBuilder
 
     private static function name(array $page): string
     {
+        $trip = self::trip($page);
+        return $trip === null ? '' : mb_substr(trim($trip['name']), 0, 120);
+    }
+
+    /** Select the page's primary entity, never an arbitrary related product. */
+    private static function trip(array $page): ?array
+    {
+        $nodes = self::schemaNodes($page);
+        $url = self::pageUrl((string) ($page['url'] ?? ''));
+        $main = [];
+        foreach ($nodes as $node) {
+            if (!in_array('WebPage', (array) ($node['@type'] ?? []), true)) continue;
+            if ($url !== '' && self::pageUrl(self::reference($node['url'] ?? $node['@id'] ?? '')) !== $url) continue;
+            $ref = self::reference($node['mainEntity'] ?? '');
+            if ($ref !== '') $main[] = $ref;
+        }
+        $candidates = [];
+        foreach ($nodes as $node) {
+            if (!is_string($node['name'] ?? null) || trim($node['name']) === ''
+                || !array_intersect((array) ($node['@type'] ?? []), ['TouristTrip', 'Trip', 'Product'])) continue;
+            $score = 0;
+            if (in_array((string) ($node['@id'] ?? ''), $main, true) && !empty($node['@id'])) $score = 4;
+            foreach (['url', '@id', 'mainEntityOfPage'] as $key) {
+                $ref = self::reference($node[$key] ?? '');
+                if ($url !== '' && $ref !== '' && self::pageUrl($ref) === $url) $score = max($score, 3);
+            }
+            $candidates[] = ['score' => $score, 'node' => $node];
+        }
+        if (count($candidates) === 1) return $candidates[0]['node'];
+        if (!$candidates) return null;
+        usort($candidates, static fn ($a, $b) => $b['score'] <=> $a['score']);
+        return $candidates[0]['score'] > 0 && $candidates[0]['score'] > $candidates[1]['score'] ? $candidates[0]['node'] : null;
+    }
+
+    private static function schemaNodes(array $page): array
+    {
+        $nodes = [];
         $stack = [$page['schema'] ?? []];
         while ($stack) {
-            $n = array_pop($stack);
-            if (!is_array($n)) continue;
-            if (isset($n['name']) && is_string($n['name']) && trim($n['name']) !== '' && array_intersect(array_map('strval', (array) ($n['@type'] ?? [])), ['TouristTrip', 'Trip', 'Product'])) {
-                return mb_substr(trim($n['name']), 0, 120);
-            }
-            foreach ($n as $v) {
-                if (is_array($v)) $stack[] = $v;
-            }
+            $node = array_pop($stack);
+            if (!is_array($node)) continue;
+            if (isset($node['@type']) || isset($node['@id'])) $nodes[] = $node;
+            foreach ($node as $value) if (is_array($value)) $stack[] = $value;
         }
-        return '';
+        return $nodes;
+    }
+
+    private static function reference($value): string
+    {
+        return is_string($value) ? $value : (is_array($value) && is_string($value['@id'] ?? null) ? $value['@id'] : '');
+    }
+
+    private static function pageUrl(string $url): string
+    {
+        return rtrim(explode('#', $url, 2)[0], '/');
     }
 
     /** السعر كنص حرفي زي ما هو في الـSchema (مش مقرّب ولا متحوّل). @return ?array{price:string,currency:string,field:string} */
     private static function offer(array $page): ?array
     {
-        $stack = [$page['schema'] ?? []];
+        $trip = self::trip($page);
+        if ($trip === null) return null;
+        $nodes = self::schemaNodes($page);
+        $stack = isset($trip['offers']) ? [$trip['offers']] : [];
+        $identity = array_filter([self::reference($trip['@id'] ?? ''), self::reference($trip['url'] ?? '')]);
+        foreach ($nodes as $node) {
+            // A separately declared offer is relevant only when it explicitly names
+            // the selected trip. Coexistence in JSON-LD is not price evidence.
+            $item = self::reference($node['itemOffered'] ?? '');
+            if ($item !== '' && in_array($item, $identity, true)) $stack[] = $node;
+        }
+        $seen = [];
         while ($stack) {
             $n = array_pop($stack);
             if (!is_array($n)) continue;
+            if (isset($n['@id']) && !isset($n['@type'])) {
+                $id = (string) $n['@id'];
+                if (isset($seen[$id])) continue;
+                $seen[$id] = true;
+                foreach ($nodes as $node) if (($node['@id'] ?? null) === $id && isset($node['@type'])) $stack[] = $node;
+                continue;
+            }
             if (array_intersect(array_map('strval', (array) ($n['@type'] ?? [])), ['Offer', 'AggregateOffer'])) {
                 foreach (['price', 'lowPrice'] as $field) {
                     $p = $n[$field] ?? null;

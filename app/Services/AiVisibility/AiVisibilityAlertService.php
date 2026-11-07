@@ -10,15 +10,24 @@ final class AiVisibilityAlertService
     {
         $alerts = [];
         foreach (($metrics['providers'] ?? []) as $provider => $p) {
-            $weeks = array_values(array_filter($p['trend'] ?? [], static fn($w) => ($w['questions'] ?? 0) >= self::MIN_QUESTIONS && $w['share_of_voice'] !== null));
+            $weeks = array_values(array_filter($p['trend'] ?? [], static fn($w) => ($w['questions'] ?? 0) > 0 && $w['share_of_voice'] !== null));
             if (count($weeks) < 2) continue;
             [$prev, $cur] = array_slice($weeks, -2);
+            // Compare the latest two observed weeks only. A partial current week must
+            // not make us fall back to older weeks or report an artificial loss.
+            if (min($prev['questions'], $cur['questions']) < self::MIN_QUESTIONS
+                || !empty($prev['partial']) || !empty($cur['partial'])
+                || $prev['questions'] < ($prev['expected_questions'] ?? 0)
+                || $cur['questions'] < ($cur['expected_questions'] ?? 0)
+                || empty($prev['cohort_hash']) || $prev['cohort_hash'] !== ($cur['cohort_hash'] ?? null)) continue;
             if ($prev['share_of_voice'] > 0 && $cur['share_of_voice'] == 0) {
                 $alerts[] = ['provider' => $provider, 'kind' => 'mention_lost', 'from' => $prev['share_of_voice'], 'to' => 0.0, 'week' => $cur['week']];
             } elseif ($prev['share_of_voice'] - $cur['share_of_voice'] >= self::SOV_DROP) {
                 $alerts[] = ['provider' => $provider, 'kind' => 'sov_drop', 'from' => $prev['share_of_voice'], 'to' => $cur['share_of_voice'], 'week' => $cur['week']];
             }
-            if (($prev['citation_rate'] ?? 0) > 0 && ($cur['citation_rate'] ?? null) === 0.0) {
+            if (($prev['citation_questions'] ?? 0) === $prev['questions']
+                && ($cur['citation_questions'] ?? 0) === $cur['questions']
+                && ($prev['citation_rate'] ?? 0) > 0 && ($cur['citation_rate'] ?? null) === 0.0) {
                 $alerts[] = ['provider' => $provider, 'kind' => 'citation_lost', 'from' => $prev['citation_rate'], 'to' => 0.0, 'week' => $cur['week']];
             }
         }

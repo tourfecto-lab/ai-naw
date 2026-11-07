@@ -238,11 +238,23 @@ class EdgeRules
             }catch(Throwable $e){
                 error_log('[EdgeRules] connector articles skipped: '.$e->getMessage());
             }
-            if($articles)$rules['articles']=$articles;
+            // An explicit empty inventory distinguishes removal from a transport outage.
+            $rules['articles']=$articles;
+            $withdrawn=[];
+            foreach($db->query("SELECT published_url,evidence_json FROM seo_expert_tasks WHERE website_id=? AND kind='content' AND status='reverted' AND is_active=0 AND external_post_id IS NULL AND published_url IS NOT NULL ORDER BY id DESC LIMIT 1000",[$websiteId]) as $removed){
+                $evidence=json_decode((string)$removed['evidence_json'],true)?:[];
+                if(($evidence['publication_visibility']['state']??'')!=='withdrawn')continue;
+                $url=(string)$removed['published_url'];if(strtolower((string)parse_url($url,PHP_URL_HOST))!==strtolower($siteHost))continue;
+                parse_str((string)parse_url($url,PHP_URL_QUERY),$query);
+                $slug=is_string($query['tf_article']??null)?$query['tf_article']:basename((string)parse_url($url,PHP_URL_PATH));
+                if(preg_match('/^[a-z0-9][a-z0-9-]{0,120}$/D',$slug)&&!isset($articles[$slug]))$withdrawn[$slug]=true;
+            }
+            if($withdrawn)$rules['withdrawn_articles']=array_keys($withdrawn);
         }
         require_once dirname(__DIR__).'/Seo/ContentQualityService.php';
         if ($db->query("SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='seo_content_quality'")) {
-            $qualityRows=$db->query('SELECT q.* FROM seo_content_quality q JOIN websites w ON w.id=q.website_id AND w.user_id=q.user_id WHERE q.website_id=? AND q.published_at IS NOT NULL ORDER BY q.id',[$websiteId]);
+            $activeQuality=$exists?" AND (q.task_id IS NULL OR EXISTS (SELECT 1 FROM seo_expert_tasks active_task WHERE active_task.id=q.task_id AND active_task.website_id=q.website_id AND active_task.user_id=q.user_id AND active_task.is_active=1 AND active_task.status IN ('active','verified','needs_client')))":' AND q.task_id IS NULL';
+            $qualityRows=$db->query('SELECT q.* FROM seo_content_quality q JOIN websites w ON w.id=q.website_id AND w.user_id=q.user_id WHERE q.website_id=? AND q.published_at IS NOT NULL'.$activeQuality.' ORDER BY q.id',[$websiteId]);
             $currentQuality=[];foreach($qualityRows as &$row){
                 $path=(string)parse_url((string)($row['page_url']??''),PHP_URL_PATH);
                 $slug=basename($path);
@@ -923,9 +935,13 @@ function tf_edge_articles_route()
         http_response_code(200);header('Content-Type: text/plain; charset=utf-8');header('X-Content-Type-Options: nosniff');header('Cache-Control: public, max-age=120');
         if(($_SERVER['REQUEST_METHOD']??'GET')!=='HEAD')echo $key;exit;
     }
-    $articles = tf_edge_rules()['articles'] ?? [];
+    $allRules = tf_edge_rules();
+    $articles = $allRules['articles'] ?? null;
     $requestedSlug=tf_edge_article_slug();
-    if (!is_array($articles) || !$articles) {
+    if ($requestedSlug !== null && in_array($requestedSlug,(array)($allRules['withdrawn_articles']??[]),true)) {
+        http_response_code(410);header('Content-Type: text/plain; charset=utf-8');header('Cache-Control: no-store');header('X-Robots-Tag: noindex');echo 'Guide removed.';exit;
+    }
+    if (!is_array($articles)) {
         if($requestedSlug!==null){http_response_code(503);header('Content-Type: text/plain; charset=utf-8');header('Cache-Control: no-store');header('Retry-After: 120');echo 'Guide temporarily unavailable. Please try again later.';exit;}
         return;
     }

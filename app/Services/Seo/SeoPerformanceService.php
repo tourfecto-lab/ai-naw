@@ -25,6 +25,42 @@ class SeoPerformanceService
     }
 
     /**
+     * A/B needs daily rows for its own interval. The site-wide rolling summary
+     * cache deliberately remains separate: it cannot identify variant exposure.
+     */
+    public function experimentPageMetrics(int $websiteId, string $siteUrl, string $accessToken, string $startDate, string $endDate, ?GoogleSearchConsoleAPI $api = null): array
+    {
+        $timezone = new DateTimeZone('America/Los_Angeles');
+        $start = DateTimeImmutable::createFromFormat('!Y-m-d', $startDate, $timezone);
+        $end = DateTimeImmutable::createFromFormat('!Y-m-d', $endDate, $timezone);
+        if (!$start || !$end || $start->format('Y-m-d') !== $startDate || $end->format('Y-m-d') !== $endDate || $start > $end) {
+            return ['success' => false, 'error' => 'فترة قياس التجربة غير صالحة'];
+        }
+        $cache = null;
+        $key = 'seo-ab-daily-v1:' . $websiteId . ':' . hash('sha256', $siteUrl . '|' . $startDate . '|' . $endDate);
+        if ($api === null) {
+            try {
+                $cache = new Cache();
+                $saved = $cache->get($key);
+                if (is_array($saved) && ($saved['success'] ?? false)) return array_merge($saved, ['metrics_cached' => true]);
+            } catch (Throwable $e) { $cache = null; }
+        }
+        $api ??= new GoogleSearchConsoleAPI($accessToken);
+        $response = $api->getSearchAnalytics($siteUrl, $startDate, $endDate, ['page', 'date'], 25000);
+        if (empty($response['success'])) return ['success' => false, 'error' => $response['error'] ?? 'GSC fetch failed'];
+        $rows = $response['rows'] ?? [];
+        // Never announce a winner from a silently truncated provider response.
+        if (count($rows) >= 25000) return ['success' => false, 'error' => 'بيانات التجربة تتجاوز حد صفوف Google؛ يلزم تقسيم فترة القياس قبل اختيار فائز'];
+        $result = ['success' => true, 'rows' => $rows, 'metrics_cached' => false,
+            'date_range' => ['start' => $startDate, 'end' => $endDate], 'timezone' => 'America/Los_Angeles'];
+        if ($cache !== null) {
+            try { $cache->set($key, $result, self::METRICS_TTL_HOURS * 3600); }
+            catch (Throwable $e) { /* A cache failure must not discard a valid provider response. */ }
+        }
+        return $result;
+    }
+
+    /**
      * سحب مقاييس GSC لكل صفحة وتخزينها في الكاش.
      * @param string $siteUrl بصيغة GSC (sc-domain:example.com أو https://example.com/)
      * @param string $accessToken توكن OAuth صالح (webmasters.readonly)

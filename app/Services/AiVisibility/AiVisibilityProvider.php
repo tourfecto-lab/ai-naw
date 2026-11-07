@@ -19,6 +19,11 @@ abstract class AiVisibilityProvider
         $this->config=$config;$this->transport=$transport;
     }
     public function configured(): bool { return ($this->config['enabled']??'')==='1' && ($this->config['provider_enabled']??'')==='1' && trim((string)($this->config['key']??''))!==''; }
+    /** Safe internal identity: a corrected key/model may resume a previously rejected provider. */
+    public function configurationIdentity(): string
+    {
+        return substr(hash('sha256', $this->name().'|'.$this->model().'|'.(string)($this->config['key']??'')), 0, 16);
+    }
     public function ask(string $question,array $market): array
     {
         if (!$this->configured()) return ['available'=>false,'reason'=>'not_measured','cost'=>null];

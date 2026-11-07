@@ -1,6 +1,12 @@
 <?php
 // Generated release map. Rebuild via tools/build_project_classmap.php after code changes.
 return [
+    'SeoRenderedPageReader' => dirname(__DIR__,2).'/app/Services/Seo/SeoRenderedPageReader.php',
+    'SeoPublicationVisibility' => dirname(__DIR__,2).'/app/Services/SeoExpert/SeoPublicationVisibility.php',
+    'SeoEditorialReview' => dirname(__DIR__,2).'/app/Services/SeoExpert/SeoEditorialReview.php',
+    'SeoIndexability' => dirname(__DIR__,2).'/app/Services/Seo/SeoIndexability.php',
+    'SeoRobotsPolicy' => dirname(__DIR__,2).'/app/Services/Seo/SeoRobotsPolicy.php',
+    'SeoUrlResolver' => dirname(__DIR__,2).'/app/Services/Seo/SeoUrlResolver.php',
     'SupportController' => dirname(__DIR__,2).'/app/Controllers/SupportController.php',
     'AdminSupportController' => dirname(__DIR__,2).'/app/Controllers/AdminSupportController.php',
     'SupportTicketService' => dirname(__DIR__,2).'/app/Services/Support/SupportTicketService.php',

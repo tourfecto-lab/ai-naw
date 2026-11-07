@@ -13,7 +13,9 @@ class AiVisibilityAlertServiceTest extends TestCase
 
     private function week(string $w, int $q, ?float $sov, ?float $cit = null): array
     {
-        return ['week' => $w, 'questions' => $q, 'share_of_voice' => $sov, 'citation_rate' => $cit];
+        return ['week' => $w, 'questions' => $q, 'expected_questions' => 10, 'partial' => $q < 10,
+            'cohort_hash' => 'same-approved-questions-and-model', 'citation_questions' => $q,
+            'share_of_voice' => $sov, 'citation_rate' => $cit];
     }
 
     public function testMentionLost(): void
@@ -40,5 +42,32 @@ class AiVisibilityAlertServiceTest extends TestCase
         [$title, $body] = AiVisibilityAlertService::message([['provider' => 'openai', 'kind' => 'mention_lost', 'from' => 0.4, 'to' => 0.0, 'week' => 'x']]);
         $this->assertStringContainsString('ChatGPT', $body);
         $this->assertStringContainsString('40%', $body);
+    }
+
+    public function testFiveAnswersOfTwentyAndChangedCohortsDoNotAlert(): void
+    {
+        $old = $this->week('2026-10-26', 20, 0.75);
+        $current = $this->week('2026-11-02', 5, 0.0);
+        $current['expected_questions'] = 20;
+        $current['partial'] = true;
+        $this->assertSame([], AiVisibilityAlertService::detect($this->metrics([$old, $current])));
+        $current = $this->week('2026-11-02', 20, 0.0);
+        $current['cohort_hash'] = 'different-questions-or-model';
+        $this->assertSame([], AiVisibilityAlertService::detect($this->metrics([$old, $current])));
+    }
+
+    public function testPartialCurrentWeekDoesNotFallBackToAnOlderDrop(): void
+    {
+        $this->assertSame([], AiVisibilityAlertService::detect($this->metrics([
+            $this->week('2026-10-19', 10, 0.9), $this->week('2026-10-26', 10, 0.0), $this->week('2026-11-02', 2, 0.0),
+        ])));
+    }
+
+    public function testUnknownCitationResultsDoNotProveCitationLoss(): void
+    {
+        $old = $this->week('2026-10-26', 10, 0.5, 0.5);
+        $current = $this->week('2026-11-02', 10, 0.5, 0.0);
+        $current['citation_questions'] = 5;
+        $this->assertSame([], AiVisibilityAlertService::detect($this->metrics([$old, $current])));
     }
 }

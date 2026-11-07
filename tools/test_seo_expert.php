@@ -11,10 +11,10 @@ seReject(fn()=>SeoExpertService::path('https://user:password@travel.test/'),'emb
 $pages=[['url'=>'https://travel.test/','values'=>['title'=>[]],'page_path'=>'/']];
 $plan=['summary'=>'Improve the confirmed travel service page with clear factual information.','changes'=>[['page_index'=>0,'field'=>'title','value'=>'Private yacht experiences in Dubai','reason'=>'Describes the actual supplied service.']],'client_tasks'=>[],'content_drafts'=>[]];
 seCheck(count(SeoExpertService::validatePlan(json_encode($plan),$pages,'travel.test')['changes'])===1,'grounded metadata plan accepted');
-$unsafe=$plan;$unsafe['changes'][0]['field']='robots';seReject(fn()=>SeoExpertService::validatePlan(json_encode($unsafe),$pages,'travel.test'),'model cannot grant itself indexing-control permission');
-$unsafe=$plan;$unsafe['changes'][0]['page_index']=8;seReject(fn()=>SeoExpertService::validatePlan(json_encode($unsafe),$pages,'travel.test'),'uninspected target page rejected');
-$unsafe=$plan;$unsafe['changes'][]=$unsafe['changes'][0];seReject(fn()=>SeoExpertService::validatePlan(json_encode($unsafe),$pages,'travel.test'),'duplicate action rejected');
-$unsafe=$plan;$unsafe['changes'][0]['value']='Your company example.com';seReject(fn()=>SeoExpertService::validatePlan(json_encode($unsafe),$pages,'travel.test'),'placeholder values rejected');
+$unsafe=$plan;$unsafe['changes'][0]['field']='robots';seCheck(SeoExpertService::validatePlan(json_encode($unsafe),$pages,'travel.test')['changes']===[],'model cannot grant itself indexing-control permission');
+$unsafe=$plan;$unsafe['changes'][0]['page_index']=8;seCheck(SeoExpertService::validatePlan(json_encode($unsafe),$pages,'travel.test')['changes']===[],'uninspected target page filtered');
+$unsafe=$plan;$unsafe['changes'][]=$unsafe['changes'][0];seCheck(count(SeoExpertService::validatePlan(json_encode($unsafe),$pages,'travel.test')['changes'])===1,'duplicate action filtered while retaining the valid action');
+$unsafe=$plan;$unsafe['changes'][0]['value']='Your company example.com';seCheck(SeoExpertService::validatePlan(json_encode($unsafe),$pages,'travel.test')['changes']===[],'placeholder values filtered');
 $body=SeoExpertService::contentHtml('<script>alert(1)</script>' . "\n\n" . 'Real factual text.',['https://travel.test/tours/']);
 seCheck(!str_contains($body,'<script>')&&str_contains($body,'&lt;script&gt;'),'article HTML is escaped');
 seCheck(SeoExpertService::quoteHash(['source'=>'wallet','price'=>'1.50'])===SeoExpertService::quoteHash(['source'=>'wallet','price'=>1.5]),'budget quote normalization');
