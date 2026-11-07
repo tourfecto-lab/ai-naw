@@ -108,6 +108,8 @@ class SeoScheduledReportService
         foreach ($due as $s) {
             $attempted++;
             if (!ExternalExecution::lock('seo-report:'.(int)$s['id'])) continue;
+            $claimKey = null;
+            $delivered = false;
             try {
             $fresh=$this->db->query('SELECT last_sent_at FROM seo_report_schedules WHERE id=? AND user_id=? AND website_id=?',[$s['id'],$s['user_id'],$s['website_id']]);
             if (!$fresh || $fresh[0]['last_sent_at']!==$s['last_sent_at']) continue;
@@ -119,15 +121,17 @@ class SeoScheduledReportService
                 continue;
             }
 
-            $body = $s['frequency']==='monthly' ? SeoMonthlyReportService::html((new SeoMonthlyReportService($this->db))->data((int)$s['user_id'],(int)$s['website_id']),(string)($s['main_url']??'')) : $this->buildReportHtml(
+            $body = $s['frequency']==='monthly' ? $this->buildMonthlyReportHtml($s) : $this->buildReportHtml(
                 (int) $s['website_id'],
                 (int) $s['user_id'],
                 (string) ($s['main_url'] ?? '')
             );
             if ($s['frequency']==='monthly') {
                 $claim=$this->db->getConnection()->prepare('INSERT IGNORE INTO seo_phase5_claims(claim_key,created_at) VALUES(?,UTC_TIMESTAMP())');
-                $claim->execute(['seo-monthly-mail:'.$s['id'].':'.gmdate('Y-m')]);
+                $key = 'seo-monthly-mail:'.$s['id'].':'.gmdate('Y-m');
+                $claim->execute([$key]);
                 if (!$claim->rowCount()) continue;
+                $claimKey = $key;
             }
             $result = $mailer->send(
                 (string) $s['recipient_email'],
@@ -136,16 +140,33 @@ class SeoScheduledReportService
                 $body
             );
             if (!empty($result['success'])) {
+                // Keep the delivery claim even if updating the schedule fails after SMTP acceptance.
+                $delivered = true;
                 $this->db->exec("UPDATE seo_report_schedules SET last_sent_at = UTC_TIMESTAMP() WHERE id = ?", [$s['id']]);
                 $sent++;
             } else {
                 $errors[] = ['schedule_id' => $s['id'], 'error' => $result['error'] ?? 'send failed'];
             }
             } catch (Throwable $reportError) {$errors[]=['schedule_id'=>$s['id'],'error'=>'report_preparation_or_delivery_unavailable'];}
-            finally {ExternalExecution::unlock('seo-report:'.(int)$s['id']);}
+            finally {
+                // An unsuccessful attempt must not consume this month's only delivery slot.
+                try {
+                    if ($claimKey !== null && !$delivered) $this->db->exec('DELETE FROM seo_phase5_claims WHERE claim_key = ?', [$claimKey]);
+                } catch (Throwable $claimError) {
+                    $errors[] = ['schedule_id'=>$s['id'], 'error'=>'report_retry_state_unavailable'];
+                } finally {ExternalExecution::unlock('seo-report:'.(int)$s['id']);}
+            }
         }
 
         return ['attempted' => $attempted, 'sent' => $sent, 'skipped_no_mailer' => $skipped, 'errors' => $errors];
+    }
+
+    protected function buildMonthlyReportHtml(array $schedule): string
+    {
+        return SeoMonthlyReportService::html(
+            (new SeoMonthlyReportService($this->db))->data((int)$schedule['user_id'], (int)$schedule['website_id']),
+            (string)($schedule['main_url'] ?? '')
+        );
     }
 
     /**

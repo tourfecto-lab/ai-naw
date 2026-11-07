@@ -68,6 +68,7 @@ class SeoAbTestController extends Controller
         }
 
         $result = $this->service->addVariant($testId, $name, $value, $isControl, $weight);
+        if (empty($result['success'])) return $this->error($result['error'] ?? 'تعذرت إضافة النسخة', 422);
         return $this->success($result, 'تمت إضافة النسخة');
     }
 
@@ -84,6 +85,7 @@ class SeoAbTestController extends Controller
         }
 
         $result = $this->service->startTest($testId);
+        if (empty($result['success'])) return $this->error($result['error'] ?? 'تعذر بدء التجربة', 422);
         return $this->success($result, 'تم بدء التجربة');
     }
 
@@ -100,7 +102,8 @@ class SeoAbTestController extends Controller
             return $this->error('التجربة أو النسخة الفائزة غير صالحة', 404);
         }
 
-        $result = $this->service->completeTest($testId, $winnerId);
+        $result = $this->service->completeTest($testId, $winnerId, (int) $this->user['id']);
+        if (empty($result['success'])) return $this->error($result['error'] ?? 'النسخة الفائزة غير صالحة', 422);
         return $this->success($result, 'تم إنهاء التجربة وتحديد الفائز');
     }
 
@@ -136,7 +139,7 @@ class SeoAbTestController extends Controller
         }
 
         $tests = $this->db->query(
-            "SELECT website_id, status, started_at FROM seo_ab_tests WHERE id = ? LIMIT 1",
+            "SELECT website_id, status, started_at, ended_at FROM seo_ab_tests WHERE id = ? LIMIT 1",
             [$testId]
         );
         $test = $tests[0];
@@ -144,6 +147,7 @@ class SeoAbTestController extends Controller
 
         $connections = (new PlatformConnection())->where([
             'website_id' => $websiteId,
+            'user_id' => (int) $this->user['id'],
             'platform' => 'google_search_console',
             'status' => 'connected',
         ], [], 1);
@@ -156,6 +160,13 @@ class SeoAbTestController extends Controller
                 'suggested_winner_variant_id' => null,
                 'message' => 'اربط الموقع بـ Search Console لقياس CTR الفعلي لكل نسخة',
             ]);
+        }
+
+        $range = SeoAbTestService::measurementRange($test);
+        if ($range === null) {
+            return $this->success(['gsc_connected' => true, 'test_id' => $testId,
+                'variants' => $this->service->variantBreakdown($testId), 'suggested_winner_variant_id' => null,
+                'message' => 'ابدأ التجربة وانتظر اكتمال أيام القياس وتأخر بيانات Google قبل المقارنة']);
         }
 
         $connection = $connections[0];
@@ -179,24 +190,14 @@ class SeoAbTestController extends Controller
             $api = new GoogleSearchConsoleAPI($accessToken);
             $siteUrl = (string) $connection->getAttribute('external_location_id');
 
-            // فترة القياس: من بداية التجربة (أو آخر 28 يوم) حتى اليوم، مع مراعاة تأخر Google
-            $startDate = $test['started_at']
-                ? date('Y-m-d', strtotime((string) $test['started_at']))
-                : date('Y-m-d', strtotime('-28 days'));
-            $endDate = date('Y-m-d', strtotime('-2 days'));
-
-            // كاش مقاييس GSC (SeoPerformanceService) عشان منضربش Google بـ
-            // request كامل في كل قياس، مع تجديد تلقائي لو البيانات قديمة.
+            // Query daily provider rows for this experiment's real interval.
+            // Rolling page totals cannot separate the weeks assigned to A and B.
             $perf = new SeoPerformanceService($this->db);
-            $age = $perf->metricsAgeHours($websiteId);
-            if ($age === null || $age > 6) {
-                $synced = $perf->syncPageMetrics($websiteId, $siteUrl, $accessToken);
-                if (!$synced['success']) {
-                    return $this->error('تعذر جلب بيانات GSC: ' . ($synced['error'] ?? ''), 502);
-                }
+            $daily = $perf->experimentPageMetrics($websiteId, $siteUrl, $accessToken, $range['start'], $range['end']);
+            if (empty($daily['success'])) {
+                return $this->error('تعذر جلب بيانات GSC: ' . ($daily['error'] ?? ''), 502);
             }
-
-            $pageMetrics = $perf->getCachedPageMetrics($websiteId);
+            $pageMetrics = $daily['rows'];
             if (empty($pageMetrics)) {
                 return $this->success([
                     'gsc_connected' => true,
@@ -212,8 +213,8 @@ class SeoAbTestController extends Controller
             return $this->success(array_merge([
                 'gsc_connected' => true,
                 'test_id' => $testId,
-                'date_range' => ['start' => $startDate, 'end' => $endDate],
-                'metrics_cached' => $age !== null && $age <= 6,
+                'date_range' => ['start' => $range['start'], 'end' => $range['end']],
+                'metrics_cached' => $daily['metrics_cached'],
             ], $metrics));
         } catch (Exception $e) {
             Logger::error('SEO A/B Results Error', ['test_id' => $testId, 'message' => $e->getMessage()]);

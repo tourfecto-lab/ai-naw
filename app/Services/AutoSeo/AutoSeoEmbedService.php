@@ -192,6 +192,27 @@ class AutoSeoEmbedService
             . "</script>";
     }
 
+    /** Adapt executable optimizer fixes; explanatory snippets are never executable values. */
+    public static function repairCandidates(array $fixes, array $findings): array
+    {
+        $byKey=[];foreach($findings as $finding)$byKey[$finding['check_key']??'']=$finding;
+        $fields=['title_tag'=>'seo_title','meta_description'=>'seo_description','viewport'=>'viewport'];
+        $out=[];
+        foreach($fixes as $fix){
+            $key=(string)($fix['check_key']??'');$finding=$byKey[$key]??[];
+            if (!in_array($finding['status']??'',['fail','warn'],true)) continue;
+            $field=$fields[$key]??null;if($field===null)continue;
+            $value=$fix['suggested_value']??null;
+            // This constant changes only viewport sizing, not indexing or customer claims.
+            if($field==='viewport')$value='width=device-width, initial-scale=1';
+            if(!is_string($value)||trim($value)===''||preg_match('/[<>]/',$value))continue;
+            $out[]=array_merge($finding,$fix,['id'=>$finding['id']??null,'finding_id'=>$finding['id']??null,
+                'fix_id'=>$fix['id']??null,'field_name'=>$field,'suggested_value'=>trim($value),
+                'severity'=>$finding['severity']??'medium','impact_score'=>$finding['impact_score']??(['critical'=>10,'high'=>8,'medium'=>5,'low'=>2][$finding['severity']??'']??0)]);
+        }
+        return $out;
+    }
+
     /**
      * هل الإصلاح ده يستحق التطبيق التلقائي في الوضع الحالي؟
      * نفس منطق conservative/balanced/aggressive بتاع Auto-Pilot الأصلي.
@@ -238,80 +259,50 @@ class AutoSeoEmbedService
             return ['success' => false, 'error' => 'مفيش قيمة مقترحة للتطبيق'];
         }
 
-        $oldValue = $this->readCurrentValue($websiteId, $fieldName);
-
+        if (!in_array($fieldName,array_merge(self::INJECTABLE_FIELDS,self::SERVER_SIDE_FIELDS),true)) return ['success'=>false,'error'=>'Unsupported repair field'];
         try {
-            $this->db->exec(
-                "INSERT INTO auto_seo_applied_fixes
-                    (website_id, user_id, finding_id, category, check_key, field_name, injected_code, is_active)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, 1)
-                 ON DUPLICATE KEY UPDATE injected_code = VALUES(injected_code), is_active = 1",
-                [
-                    $websiteId,
-                    $userId,
-                    $finding['id'] ?? null,
-                    $finding['category'] ?? 'seo',
-                    $finding['check_key'] ?? null,
-                    $fieldName,
-                    $finding['fix_snippet'] ?? $newValue,
-                ]
-            );
-
-            $logId = (int) $this->db->query(
-                "INSERT INTO auto_seo_change_log
-                    (website_id, user_id, audit_id, finding_id, field_name, old_value, new_value, `trigger`, mode)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [
-                    $websiteId,
-                    $userId,
-                    $finding['audit_id'] ?? null,
-                    $finding['id'] ?? null,
-                    $fieldName,
-                    $oldValue,
-                    $newValue,
-                    $trigger,
-                    $mode,
-                ]
-            );
-
-            $this->db->exec(
-                "UPDATE websites
-                    SET total_fixes_applied = total_fixes_applied + 1, last_sync_at = NOW()
-                  WHERE id = ?",
-                [$websiteId]
-            );
-
-            return ['success' => true, 'log_id' => $logId];
-        } catch (Exception $e) {
-            Logger::error('AutoSeo Apply Fix Error', ['message' => $e->getMessage(), 'website_id' => $websiteId]);
-            return ['success' => false, 'error' => 'فشل تطبيق الإصلاح'];
+            return $this->db->transaction(function () use ($userId,$websiteId,$finding,$trigger,$mode,$fieldName,$newValue): array {
+                $site=$this->db->query('SELECT id FROM websites WHERE id=? AND user_id=? FOR UPDATE',[$websiteId,$userId]);
+                if(!$site)throw new InvalidArgumentException('Website unavailable');
+                $active=$this->db->query('SELECT id,injected_code FROM auto_seo_applied_fixes WHERE website_id=? AND field_name=? AND is_active=1 ORDER BY id DESC FOR UPDATE',[$websiteId,$fieldName]);
+                if(count($active)===1&&(string)$active[0]['injected_code']===$newValue){
+                    $logs=$this->db->query('SELECT id FROM auto_seo_change_log WHERE applied_fix_id=? AND user_id=? AND rolled_back_at IS NULL ORDER BY id DESC LIMIT 1',[$active[0]['id'],$userId]);
+                    return ['success'=>true,'log_id'=>(int)($logs[0]['id']??0),'replayed'=>true];
+                }
+                $oldValue=$active[0]['injected_code']??null;
+                $this->db->exec('UPDATE auto_seo_applied_fixes SET is_active=0 WHERE website_id=? AND field_name=? AND is_active=1',[$websiteId,$fieldName]);
+                $appliedId=(int)$this->db->query('INSERT INTO auto_seo_applied_fixes (website_id,user_id,fix_id,finding_id,category,check_key,field_name,injected_code,is_active) VALUES (?,?,?,?,?,?,?,?,1)',[$websiteId,$userId,$finding['fix_id']??null,$finding['finding_id']??$finding['id']??null,$finding['category']??'seo',$finding['check_key']??null,$fieldName,$newValue]);
+                $logId=(int)$this->db->query('INSERT INTO auto_seo_change_log (website_id,user_id,audit_id,finding_id,applied_fix_id,field_name,old_value,new_value,`trigger`,mode) VALUES (?,?,?,?,?,?,?,?,?,?)',[$websiteId,$userId,$finding['audit_id']??null,$finding['finding_id']??$finding['id']??null,$appliedId,$fieldName,$oldValue,$newValue,$trigger,$mode]);
+                $this->db->exec('UPDATE websites SET total_fixes_applied=total_fixes_applied+1,last_sync_at=NOW() WHERE id=?',[$websiteId]);
+                return ['success'=>true,'log_id'=>$logId];
+            });
+        } catch (Throwable $e) {
+            Logger::error('AutoSeo Apply Fix Error',['message'=>$e->getMessage(),'website_id'=>$websiteId]);
+            return ['success'=>false,'error'=>'فشل تطبيق الإصلاح'];
         }
     }
 
-    /** التراجع عن تغيير - بيوقّف الحقن فورًا */
+    /** Revert the exact active revision; an old log cannot remove a newer rule. */
     public function rollback(int $userId, int $logId): array
     {
-        $rows = $this->db->query(
-            "SELECT * FROM auto_seo_change_log WHERE id = ? AND user_id = ? LIMIT 1",
-            [$logId, $userId]
-        );
-        if (empty($rows)) {
-            return ['success' => false, 'error' => 'السجل غير موجود'];
-        }
-        if (!empty($rows[0]['rolled_back_at'])) {
-            return ['success' => false, 'error' => 'اتعمله Rollback بالفعل'];
-        }
-
-        $log = $rows[0];
-
-        $this->db->exec(
-            "UPDATE auto_seo_applied_fixes SET is_active = 0 WHERE website_id = ? AND field_name = ?",
-            [$log['website_id'], $log['field_name']]
-        );
-        $this->db->exec("UPDATE auto_seo_change_log SET rolled_back_at = NOW() WHERE id = ?", [$logId]);
-        $this->db->exec("UPDATE websites SET total_rollbacks = total_rollbacks + 1 WHERE id = ?", [$log['website_id']]);
-
-        return ['success' => true];
+        try{return $this->db->transaction(function()use($userId,$logId):array{
+            $rows=$this->db->query('SELECT * FROM auto_seo_change_log WHERE id=? AND user_id=?',[$logId,$userId]);
+            if(!$rows)return ['success'=>false,'error'=>'السجل غير موجود'];$log=$rows[0];
+            if(!$this->db->query('SELECT id FROM websites WHERE id=? AND user_id=? FOR UPDATE',[$log['website_id'],$userId]))return ['success'=>false,'error'=>'Website unavailable'];
+            $rows=$this->db->query('SELECT * FROM auto_seo_change_log WHERE id=? AND user_id=? FOR UPDATE',[$logId,$userId]);$log=$rows[0];
+            if(!empty($log['rolled_back_at']))return ['success'=>false,'error'=>'اتعمله Rollback بالفعل'];
+            if(empty($log['applied_fix_id']))return ['success'=>false,'error'=>'This older change has no exact repair revision. Review current rules before reverting.'];
+            $active=$this->db->query('SELECT id,injected_code FROM auto_seo_applied_fixes WHERE website_id=? AND field_name=? AND is_active=1 ORDER BY id DESC FOR UPDATE',[$log['website_id'],$log['field_name']]);
+            if(count($active)!==1||(int)$active[0]['id']!==(int)$log['applied_fix_id']||(string)$active[0]['injected_code']!==(string)$log['new_value'])return ['success'=>false,'error'=>'A newer or different repair is active. Revert that revision first.'];
+            $this->db->exec('UPDATE auto_seo_applied_fixes SET is_active=0 WHERE id=? AND website_id=?',[$log['applied_fix_id'],$log['website_id']]);
+            if($log['old_value']!==null){
+                $previous=$this->db->query('SELECT a.id FROM auto_seo_applied_fixes a LEFT JOIN auto_seo_change_log l ON l.applied_fix_id=a.id WHERE a.website_id=? AND a.field_name=? AND a.id<? AND a.injected_code=? AND (l.id IS NULL OR l.rolled_back_at IS NULL) ORDER BY a.id DESC LIMIT 1',[$log['website_id'],$log['field_name'],$log['applied_fix_id'],$log['old_value']]);
+                if($previous)$this->db->exec('UPDATE auto_seo_applied_fixes SET is_active=1 WHERE id=?',[$previous[0]['id']]);
+            }
+            $this->db->exec('UPDATE auto_seo_change_log SET rolled_back_at=NOW() WHERE id=?',[$logId]);
+            $this->db->exec('UPDATE websites SET total_rollbacks=total_rollbacks+1 WHERE id=?',[$log['website_id']]);
+            return ['success'=>true];
+        });}catch(Throwable $e){Logger::error('AutoSeo rollback failed',['log_id'=>$logId]);return ['success'=>false,'error'=>'Could not revert this repair.'];}
     }
 
     /**
@@ -340,7 +331,13 @@ class AutoSeoEmbedService
 
         $lines = [];
         foreach ($fixes as $fix) {
-            $lines[] = $this->buildInjectionLine($fix['field_name'], (string) $fix['injected_code']);
+            $line = $this->buildInjectionLine($fix['field_name'], (string) $fix['injected_code']);
+            if (in_array($fix['field_name'], ['seo_title','seo_description','canonical_url','json_ld','faq_schema','speakable','og_tags'], true)) {
+                $homeUrl=(string)$site['domain'];if(!preg_match('~^https?://~i',$homeUrl))$homeUrl='https://'.$homeUrl;
+                $home=json_encode($homeUrl,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT);
+                $line="    (function(){ var home=new URL({$home}); if(location.pathname.replace(/\/$/,'')!==home.pathname.replace(/\/$/,'') || location.search!==home.search)return;\n".$line."\n    })();";
+            }
+            $lines[] = $line;
         }
         $chat = $this->chatLoaderLine((int) $site['id']);
         if ($chat !== '') {

@@ -21,10 +21,11 @@ final class AiVisibilityDetector
     }
     public static function aliases(string $name,array $entered=[],string $domain=''): array
     {
-        $aliases=array_merge([$name],$entered); $normal=self::normalize($name);
+        // Only full names and explicitly confirmed aliases identify an entity. Stripping
+        // "Tours" from "Nile Tours" would turn every mention of the river into the brand.
+        $aliases=array_merge([$name],$entered);
         $generic=['tours','tour','travel','travels','adventures','adventure','company','agency','egypt','safari','رحلات','رحله','سياحه','للسياحه','للسفر','شركه','وكاله'];
-        foreach(array_merge([$name],$entered) as $variant){$tokens=array_values(array_filter(explode(' ',self::normalize($variant)),fn($s)=>!in_array($s,$generic,true)));if($tokens)$aliases[]=implode(' ',$tokens);}
-        $host=self::host($domain); if ($host!=='') { $aliases[]=$host; $stem=explode('.',$host)[0]; if (mb_strlen($stem)>=4) $aliases[]=$stem; }
+        $host=self::host($domain); if ($host!=='') $aliases[]=$host;
         return array_values(array_unique(array_filter(array_map([self::class,'normalize'],$aliases),fn($s)=>mb_strlen($s)>=3 && !in_array($s,$generic,true))));
     }
     public static function firstMention(string $answer,array $aliases): ?int

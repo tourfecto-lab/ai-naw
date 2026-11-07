@@ -1,5 +1,9 @@
 <?php
 
+require_once __DIR__ . '/../Services/Seo/SeoUrlResolver.php';
+require_once __DIR__ . '/../Services/Seo/SeoRobotsPolicy.php';
+require_once __DIR__ . '/../Services/Seo/SeoIndexability.php';
+
 /**
  * Tourfecto - AI Website Optimizer Controller
  * تدقيق تقني حقيقي (مش نتائج وهمية) على مواقع المستخدم الموجودة فعليًا
@@ -18,7 +22,7 @@ class WebsiteOptimizerController extends Controller
     private const CATEGORY_ORDER = ['seo', 'aeo', 'geo', 'speed', 'security', 'mobile', 'accessibility', 'availability', 'broken_links'];
 
     /** روبوتات الذكاء الاصطناعي الرئيسية اللي بتتفحص إمكانية وصولها في robots.txt (GEO) */
-    private const AI_CRAWLER_BOTS = ['GPTBot', 'ChatGPT-User', 'Google-Extended', 'PerplexityBot', 'ClaudeBot', 'anthropic-ai', 'CCBot', 'Applebot-Extended'];
+    private const AI_CRAWLER_BOTS = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'Google-Extended', 'PerplexityBot', 'ClaudeBot', 'anthropic-ai', 'CCBot', 'Applebot-Extended'];
 
     /** GET /website-optimizer */
     public function index(array $params = []): array
@@ -517,6 +521,8 @@ JS;
                     'completed_at' => $completedRow[0]['completed_at'] ?? null,
                 ],
                 'category_scores' => $categoryScores,
+                'critical_blockers' => array_values(array_filter($findings, static fn ($f) => $f['status'] === 'fail' && $f['severity'] === 'critical')),
+                'audit_complete' => $this->auditSkipped === 0,
                 'findings' => $findings,
                 'broken_links' => $brokenLinks,
                 'fixes' => $savedFixes,
@@ -1011,6 +1017,7 @@ JS;
 
         $html = $main['body'];
         $headers = $main['headers'];
+        $url = $main['final_url'] ?? $url;
         $host = parse_url($url, PHP_URL_HOST) ?? '';
         $urlPort = parse_url($url, PHP_URL_PORT);
         $origin = (stripos($url, 'https://') === 0 ? 'https://' : 'http://') . $host . ($urlPort ? ":{$urlPort}" : '');
@@ -1049,16 +1056,26 @@ JS;
         $titleStatus = !$hasTitle ? 'fail' : ($titleLen > 60 || $titleLen < 10 ? 'warn' : 'pass');
         $findings[] = $this->finding('seo', 'title_tag', 'وسم العنوان (Title)', $titleStatus, !$hasTitle ? 'critical' : ($titleStatus === 'warn' ? 'medium' : 'info'), $hasTitle ? "الطول: {$titleLen} حرف (المثالي 50-60)" : 'مفيش وسم title في الصفحة');
 
-        $hasDesc = preg_match('/<meta\s+name=["\']description["\']\s+content=["\']([^"\']*)["\']/i', $html, $descMatch) && trim($descMatch[1]) !== '';
-        $descLen = $hasDesc ? mb_strlen(trim($descMatch[1])) : 0;
+        $metadataDoc = new DOMDocument();
+        $previousXmlErrors = libxml_use_internal_errors(true);
+        try { $metadataDoc->loadHTML('<?xml encoding="utf-8" ?>' . $html, LIBXML_NONET); }
+        finally { libxml_clear_errors(); libxml_use_internal_errors($previousXmlErrors); }
+        $description = '';
+        foreach ($metadataDoc->getElementsByTagName('meta') as $meta) if (strtolower(trim($meta->getAttribute('name'))) === 'description') { $description = trim($meta->getAttribute('content')); break; }
+        $documentBase = $url;
+        $baseNodes = $metadataDoc->getElementsByTagName('base');
+        foreach ($baseNodes as $baseNode) if ($baseNode->hasAttribute('href')) { $documentBase = SeoUrlResolver::resolve($url, $baseNode->getAttribute('href')) ?? $url; break; }
+        $hasDesc = $description !== '';
+        $descLen = mb_strlen($description);
         $descStatus = !$hasDesc ? 'fail' : ($descLen < 70 || $descLen > 160 ? 'warn' : 'pass');
         $findings[] = $this->finding('seo', 'meta_description', 'الوصف التعريفي (Meta Description)', $descStatus, !$hasDesc ? 'high' : ($descStatus === 'warn' ? 'low' : 'info'), $hasDesc ? "الطول: {$descLen} حرف (المثالي 120-160)" : 'مفيش meta description - ده بيأثر على ظهور الموقع في نتائج البحث');
 
         $hasCanonical = preg_match('/<link\s+[^>]*rel=["\']canonical["\'][^>]*>/i', $html);
         $findings[] = $this->finding('seo', 'canonical_tag', 'الرابط الأساسي (Canonical)', $hasCanonical ? 'pass' : 'warn', $hasCanonical ? 'info' : 'medium', $hasCanonical ? 'موجود' : 'مفيش canonical tag - ممكن يسبب مشاكل محتوى مكرر');
 
-        $noindex = preg_match('/<meta\s+[^>]*name=["\']robots["\'][^>]*content=["\'][^"\']*noindex/i', $html);
-        $findings[] = $this->finding('seo', 'robots_meta', 'وسم Robots (فهرسة)', $noindex ? 'fail' : 'pass', $noindex ? 'critical' : 'info', $noindex ? 'الصفحة فيها noindex - جوجل مش هيفهرسها خالص!' : 'الصفحة قابلة للفهرسة');
+        $indexability = SeoIndexability::inspect($html, $headers);
+        $noindex = $indexability['noindex'];
+        $findings[] = $this->finding('seo', 'robots_meta', 'تعليمات الفهرسة (Meta / HTTP)', $noindex ? 'fail' : 'pass', $noindex ? 'critical' : 'info', $noindex ? 'ظهرت تعليمات noindex أو none المطبقة على Googlebot؛ راجع هل الحظر مقصود قبل تغييره.' : 'لم يظهر حظر فهرسة في تعليمات Meta أو HTTP المطبقة على Googlebot؛ هذا لا يثبت فهرسة Google أو سماح robots.txt.');
 
         preg_match_all('/<h1\b[^>]*>(.*?)<\/h1>/is', $html, $h1Matches);
         $h1Count = count($h1Matches[0]);
@@ -1143,12 +1160,15 @@ JS;
         $blockedBots = [];
         if ($robots['exists']) {
             foreach (self::AI_CRAWLER_BOTS as $bot) {
-                if (preg_match('/User-agent:\s*' . preg_quote($bot, '/') . '\s*\n(?:\s*\n)*\s*Disallow:\s*\/\s*(?:$|\n)/im', $robots['body'])) {
+                if (!SeoRobotsPolicy::access($robots['body'], $bot, $url)['allowed']) {
                     $blockedBots[] = $bot;
                 }
             }
         }
-        $findings[] = $this->finding('geo', 'ai_crawler_access', 'صلاحية وصول روبوتات الذكاء الاصطناعي', empty($blockedBots) ? 'pass' : 'warn', empty($blockedBots) ? 'info' : 'medium', empty($blockedBots) ? 'لم يُكتشف حظر صريح في هذا الفحص؛ لا يثبت ذلك وصول الروبوت أو استشهاده بالموقع' : 'الروبوتات دي محظورة في robots.txt: ' . implode(', ', $blockedBots) . ' - راجع غرض كل روبوت قبل تغيير الإعداد؛ هذه إشارة وصول وليست قياس ظهور أو استشهادات');
+        $robotsKnown = $robots['exists'] || in_array($robots['status_code'], [404, 410], true);
+        $googleBlocked = $robotsKnown && !SeoRobotsPolicy::access($robots['body'], 'Googlebot', $url)['allowed'];
+        $findings[] = $this->finding('seo', 'robots_txt_access', 'وصول Googlebot حسب robots.txt', !$robotsKnown ? 'info' : ($googleBlocked ? 'fail' : 'pass'), $googleBlocked ? 'critical' : 'info', !$robotsKnown ? 'تعذر التحقق من قواعد robots.txt؛ حالة الزحف غير مقاسة.' : ($googleBlocked ? 'robots.txt يمنع Googlebot من زحف هذه الصفحة؛ راجع هل الحظر مقصود قبل تغييره.' : 'لم يظهر حظر Googlebot لهذه الصفحة في robots.txt؛ السماح بالزحف لا يثبت الفهرسة.'));
+        $findings[] = $this->finding('geo', 'ai_crawler_access', 'صلاحية وصول روبوتات الذكاء الاصطناعي', !$robotsKnown ? 'info' : (empty($blockedBots) ? 'pass' : 'warn'), empty($blockedBots) ? 'info' : 'medium', !$robotsKnown ? 'تعذر التحقق من قواعد robots.txt؛ حالة وصول الروبوتات غير مقاسة.' : (empty($blockedBots) ? 'لم يُكتشف حظر ينطبق على هذه الصفحة؛ لا يثبت ذلك وصول الروبوت أو استشهاده بالموقع' : 'الروبوتات دي محظورة في robots.txt: ' . implode(', ', $blockedBots) . ' - راجع غرض كل روبوت قبل تغيير الإعداد؛ هذه إشارة وصول وليست قياس ظهور أو استشهادات'));
 
         $hasOrgSchema = in_array('Organization', $schemaTypes, true) || in_array('LocalBusiness', $schemaTypes, true) || in_array('WebSite', $schemaTypes, true);
         $findings[] = $this->finding('geo', 'entity_schema', 'بيانات الكيان (Organization/WebSite Schema)', $hasOrgSchema ? 'pass' : 'fail', $hasOrgSchema ? 'info' : 'high', $hasOrgSchema ? 'موجودة - بتساعد جوجل ونماذج الذكاء الاصطناعي يفهموا مين صاحب الموقع بدقة' : 'لم تظهر بيانات Organization أو WebSite؛ راجع توضيح هوية الشركة في المحتوى. غياب Schema ليس دليلًا على غياب استشهادات AI.');
@@ -1180,10 +1200,13 @@ JS;
             if (stripos($link, 'mailto:') === 0 || stripos($link, 'tel:') === 0 || stripos($link, '#') === 0 || trim($link) === '') {
                 continue;
             }
-            $target = $this->resolveUrl($url, $link);
-            $linkType = stripos($target, $host) !== false ? 'internal' : 'external';
+            $target = $this->resolveUrl($documentBase, $link);
+            if ($target === '') continue;
+            $linkType = strtolower((string) parse_url($target, PHP_URL_HOST)) === strtolower($host) ? 'internal' : 'external';
 
             $linkCheck = $this->httpGet($target, 6, true);
+            if (in_array($linkCheck['code'], [405, 501], true)) $linkCheck = $this->httpGet($target, 6);
+            if ($linkCheck['error'] === 'audit time budget exceeded') continue;
             if ($linkCheck['code'] >= 400 || $linkCheck['code'] === 0) {
                 $brokenLinks[] = ['target_url' => $target, 'link_type' => $linkType, 'status_code' => $linkCheck['code'], 'error' => $linkCheck['error'] ?: "HTTP {$linkCheck['code']}"];
             }
@@ -1193,12 +1216,14 @@ JS;
         // -------------------- ADVANCED CHECKS (AuditChecksService) --------------------
         $advancedCtx = [
             'url' => $url,
+            'base_url' => $documentBase,
             'origin' => $origin,
             'host' => $host,
             'html' => $html,
             'headers' => $headers,
             'robots_exists' => $robots['exists'],
             'robots_body' => $robots['body'],
+            'robots_status' => $robots['status_code'],
             'sitemap_exists' => $sitemapExists,
             'schema_types' => $schemaTypes,
             'invalid_json_ld' => $invalidJsonLd,
@@ -1296,7 +1321,8 @@ JS;
                 foreach (explode("\r\n", $rawHeaders) as $line) {
                     if (strpos($line, ':') !== false) {
                         [$k, $v] = explode(':', $line, 2);
-                        $headers[strtolower(trim($k))] = trim($v);
+                        $name = strtolower(trim($k));
+                        $headers[$name] = $name === 'x-robots-tag' && isset($headers[$name]) ? $headers[$name] . "\n" . trim($v) : trim($v);
                     }
                 }
             } else {
@@ -1304,7 +1330,7 @@ JS;
             }
         }
 
-        return ['body' => $body, 'code' => $code, 'error' => $error, 'time' => $time, 'headers' => $headers, 'redirects' => $redirects];
+        return ['body' => $body, 'code' => $code, 'error' => $error, 'time' => $time, 'headers' => $headers, 'redirects' => $redirects, 'final_url' => $safe['url'] ?: $url];
     }
 
     /** جلب ملف مساعد زي robots.txt أو llms.txt من جذر الدومين */
@@ -1312,7 +1338,7 @@ JS;
     {
         $res = $this->httpGet(rtrim($origin, '/') . $path, 6, false);
         $exists = $res['code'] >= 200 && $res['code'] < 400 && !empty($res['body']);
-        return ['exists' => $exists, 'body' => $exists ? $res['body'] : ''];
+        return ['exists' => $exists, 'body' => $exists ? $res['body'] : '', 'status_code' => $res['code']];
     }
 
     /** فحص وجود sitemap: أولًا من robots.txt (Sitemap:)، ولو مش موجود يجرب /sitemap.xml مباشرة */
@@ -1382,20 +1408,7 @@ JS;
 
     private function resolveUrl(string $base, string $link): string
     {
-        if (preg_match('#^https?://#i', $link)) {
-            return $link;
-        }
-        $baseParts = parse_url($base);
-        $scheme = $baseParts['scheme'] ?? 'https';
-        $host = $baseParts['host'] ?? '';
-        // تصحيح: كان بيتجاهل رقم البورت (لو مختلف عن 80/443)، فأي موقع
-        // staging أو تجريبي شغال على بورت مخصص كان بيطلع كل روابطه
-        // الداخلية "مكسورة" غلط لإنه بيحاول يوصل لبورت 80 الافتراضي.
-        $port = isset($baseParts['port']) ? ':' . $baseParts['port'] : '';
-        if (strpos($link, '/') === 0) {
-            return "{$scheme}://{$host}{$port}{$link}";
-        }
-        return rtrim($base, '/') . '/' . ltrim($link, '/');
+        return SeoUrlResolver::resolve($base, $link) ?? '';
     }
 
     private function calculateScore(array $findings): float
@@ -1403,28 +1416,32 @@ JS;
         if (empty($findings)) {
             return 0;
         }
-        $weights = ['pass' => 100, 'warn' => 60, 'fail' => 0, 'info' => 100];
-        $total = 0;
+        $weights = ['pass' => 100, 'warn' => 60, 'fail' => 0];
+        $severityWeights = ['critical' => 5, 'high' => 3, 'medium' => 2, 'low' => 1, 'info' => 1];
+        $total = 0; $denominator = 0; $critical = false;
         foreach ($findings as $f) {
-            $total += $weights[$f['status']] ?? 50;
+            if (!isset($weights[$f['status']])) continue;
+            $weight = $severityWeights[$f['severity'] ?? 'info'] ?? 1;
+            $total += $weights[$f['status']] * $weight; $denominator += $weight;
+            if ($f['status'] === 'fail' && ($f['severity'] ?? '') === 'critical') $critical = true;
         }
-        return round($total / count($findings), 1);
+        $score = $denominator ? round($total / $denominator, 1) : 0.0;
+        return $critical ? min(49.0, $score) : $score;
     }
 
     /** حساب نتيجة منفصلة لكل فئة (SEO/AEO/GEO/سرعة/أمان..) عشان لوحة تحكم احترافية */
     private function calculateCategoryScores(array $findings): array
     {
-        $weights = ['pass' => 100, 'warn' => 60, 'fail' => 0, 'info' => 100];
         $byCategory = [];
         foreach ($findings as $f) {
-            $byCategory[$f['category']][] = $weights[$f['status']] ?? 50;
+            $byCategory[$f['category']][] = $f;
         }
         $scores = [];
         foreach (self::CATEGORY_ORDER as $cat) {
             if (empty($byCategory[$cat])) {
                 continue;
             }
-            $scores[$cat] = round(array_sum($byCategory[$cat]) / count($byCategory[$cat]), 1);
+            $scores[$cat] = $this->calculateScore($byCategory[$cat]);
         }
         return $scores;
     }

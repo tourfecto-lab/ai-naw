@@ -17,6 +17,9 @@ final class CustomerJourneyIntegrationTest extends TestCase
             if (!class_exists('Database')) require_once $app . '/Core/Database.php';
             $this->db = Database::getInstance();
             $this->db->query('SELECT 1 FROM visitor_logs LIMIT 1');
+            // This table is created lazily by outreach. Do not depend on a previous test.
+            $this->assertSame('tourfecto_test', $this->db->getConnection()->query('SELECT DATABASE()')->fetchColumn());
+            new PlatformOutreachService();
         } catch (Throwable $e) {
             $this->markTestSkipped('DB غير متاحة: ' . $e->getMessage());
         }

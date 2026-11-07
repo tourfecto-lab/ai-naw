@@ -18,9 +18,12 @@ class SeoProxyService
     /** @var Database */
     private $db;
 
-    public function __construct(Database $db)
+    private $transport;
+
+    public function __construct(Database $db, ?callable $transport = null)
     {
         $this->db = $db;
+        $this->transport = $transport;
     }
 
     /**
@@ -51,16 +54,20 @@ class SeoProxyService
     public function renderSite(array $site, string $path = '/'): array
     {
         $origin = rtrim((string) $site['main_url'], '/');
+        if ($path === '' || $path[0] !== '/' || str_starts_with($path, '//') || preg_match('/[\x00-\x20\\\\]/', $path)) {
+            return ['status'=>400, 'content_type'=>'text/plain; charset=utf-8', 'body'=>'Invalid request target'];
+        }
+        $filePath = parse_url($path, PHP_URL_PATH) ?: '/';
 
         // ملف مفتاح IndexNow (بروتوكول IndexNow بيطلب وجود الملف على جذر
         // الدومين عشان يتحقق من ملكية المفتاح): بنخدمه Server-Side هنا.
-        if (!empty($site['indexnow_key']) && $path === '/' . $site['indexnow_key'] . '.txt') {
+        if (!empty($site['indexnow_key']) && $filePath === '/' . $site['indexnow_key'] . '.txt') {
             return ['status' => 200, 'content_type' => 'text/plain; charset=utf-8', 'body' => (string) $site['indexnow_key']];
         }
 
         // ملفات خاصة بيتم خدمتها Server-Side من غير ما نتعدى على الأصل
-        if ($path === '/robots.txt' || $path === '/llms.txt' || $path === '/llms-full.txt' || $path === '/sitemap.xml') {
-            return $this->serveAuxFile($site, $path, $origin);
+        if (in_array($filePath, ['/robots.txt','/llms.txt','/llms-full.txt','/sitemap.xml'], true) && !str_contains($path, '?')) {
+            return $this->serveAuxFile($site, $filePath, $origin);
         }
 
         // حماية من الحلقة: الـ origin لازم يكون موقع العميل مش المنصة نفسها
@@ -71,12 +78,19 @@ class SeoProxyService
         $originUrl = $origin . $path;
         $fetched = $this->fetch($originUrl);
         if ($fetched['body'] === null) {
-            return ['status' => $fetched['code'] ?: 502, 'content_type' => 'text/html', 'body' => 'Tourfecto proxy: origin unreachable (' . ($fetched['error'] ?: "HTTP {$fetched['code']}") . ')'];
+            return ['status' => 502, 'content_type' => 'text/plain; charset=utf-8', 'body' => 'Tourfecto proxy: origin unreachable (' . ($fetched['error'] ?: "HTTP {$fetched['code']}") . ')'];
         }
 
-        $html = $this->rewrite($site['id'], (string) $fetched['body'], $originUrl, $_SERVER['HTTP_USER_AGENT'] ?? null);
-
-        return ['status' => 200, 'content_type' => 'text/html; charset=utf-8', 'body' => $html];
+        $status = (int) $fetched['code'];
+        $contentType = (string) ($fetched['content_type'] ?? 'application/octet-stream');
+        $body = (string) $fetched['body'];
+        // Rewrite successful HTML only. Errors, redirects, XML and binary assets retain their semantics.
+        if ($status === 200 && preg_match('~^(?:text/html|application/xhtml\+xml)(?:;|$)~i', $contentType)) {
+            $body = $this->rewrite((int) $site['id'], $body, $originUrl, $_SERVER['HTTP_USER_AGENT'] ?? null);
+        }
+        $result = ['status'=>$status ?: 502, 'content_type'=>$contentType, 'body'=>$body, 'origin_headers'=>$fetched['origin_headers']??[]];
+        if (in_array($status, [301,302,303,307,308], true) && !empty($fetched['location'])) $result['location']=$fetched['location'];
+        return $result;
     }
 
     /**
@@ -86,7 +100,7 @@ class SeoProxyService
      */
     public static function sameHomepage(string $pageUrl,string $homepage): bool
     {
-        return strtolower((string)parse_url($pageUrl,PHP_URL_HOST))===strtolower((string)parse_url($homepage,PHP_URL_HOST)) && rtrim((string)parse_url($pageUrl,PHP_URL_PATH),'/')===rtrim((string)parse_url($homepage,PHP_URL_PATH),'/');
+        return strtolower((string)parse_url($pageUrl,PHP_URL_HOST))===strtolower((string)parse_url($homepage,PHP_URL_HOST)) && rtrim((string)parse_url($pageUrl,PHP_URL_PATH),'/')===rtrim((string)parse_url($homepage,PHP_URL_PATH),'/') && (string)parse_url($pageUrl,PHP_URL_QUERY)===(string)parse_url($homepage,PHP_URL_QUERY);
     }
 
     public function rewrite(int $websiteId, string $html, string $pageUrl, ?string $userAgent = null): string
@@ -101,7 +115,10 @@ class SeoProxyService
         // القيمة الثابتة من auto_seo_applied_fixes (توزيع حتمي لكل صفحة).
         $abService = new SeoAbTestService($this->db);
 
+        $homeRows=$this->db->query('SELECT main_url FROM websites WHERE id=?',[$websiteId]);
+        $homepage=(string)($homeRows[0]['main_url']??'');
         foreach ($fixes as $fix) {
+            if(in_array($fix['field_name'],['seo_title','seo_description','canonical_url','json_ld','faq_schema','speakable','og_tags'],true)&&($homepage===''||!self::sameHomepage($pageUrl,$homepage)))continue;
             $field = (string) $fix['field_name'];
             $code  = (string) $fix['injected_code'];
 
@@ -431,65 +448,46 @@ class SeoProxyService
 
         // لو مفيش نسخة محسّنة، نجيب الأصل
         $res = $this->fetch($origin . $path);
-        if ($res['body'] !== null && $res['code'] < 400) {
-            $ct = $path === '/sitemap.xml' ? 'application/xml; charset=utf-8' : 'text/plain; charset=utf-8';
-            return ['status' => 200, 'content_type' => $ct, 'body' => (string) $res['body']];
+        if ($res['body'] !== null) {
+            $result=['status'=>(int)$res['code'] ?: 502,'content_type'=>$res['content_type']??'application/octet-stream','body'=>(string)$res['body'],'origin_headers'=>$res['origin_headers']??[]];
+            if(in_array((int)$res['code'],[301,302,303,307,308],true)&&!empty($res['location']))$result['location']=$res['location'];
+            return $result;
         }
-
-        return ['status' => 404, 'content_type' => 'text/plain', 'body' => 'Not found'];
+        return ['status'=>502,'content_type'=>'text/plain; charset=utf-8','body'=>'Origin unavailable'];
     }
 
     /** جلب صفحة من السيرفر الأصلي (مع حماية SSRF + كاش) */
     private function fetch(string $url): array
     {
-        // حماية SSRF: نمنع السيرفر من إنه يطلب شبكات داخلية / metadata / منافذ
-        // غير قياسية حتى لو العميل حط main_url خبيثة.
-        if (!class_exists('SsrfGuard', false)) {
-            $ssrfFile = APP_PATH . '/Services/CompetitorIntelligence/SsrfGuard.php';
-            if (file_exists($ssrfFile)) {
-                require_once $ssrfFile;
-            }
-        }
-        // لو الحارس مش متاح نفشل (fail-closed) بدل ما نكمل الجلب من غير فحص.
-        if (!class_exists('SsrfGuard', false)) {
-            return ['body' => null, 'code' => 0, 'error' => 'SSRF guard unavailable'];
-        }
-        $check = SsrfGuard::validateUrl($url);
-        if (!$check['safe']) {
-            return ['body' => null, 'code' => 0, 'error' => 'SSRF blocked: ' . ($check['reason'] ?? 'unsafe')];
-        }
-
-        // كاش origin: نتجنب إعادة جلب نفس الصفحة من الأصل في كل طلب (نفس
-        // دور الـ CDN). الصلاحية قصيرة عشان أي تعديل جديد يظهر بسرعة.
+        require_once __DIR__ . '/../../Security/SafeHttp.php';
         $cache = new Cache();
-        $cacheKey = 'seo_origin_' . md5($url);
+        $cacheKey = 'seo_origin_v3_' . md5($url);
         $cached = $cache->get($cacheKey);
-        if (is_array($cached) && isset($cached['body'])) {
-            return $cached;
-        }
-
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_TIMEOUT => 20,
-            CURLOPT_CONNECTTIMEOUT => 10,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_USERAGENT => $_SERVER['HTTP_USER_AGENT'] ?? 'TourfectoSeoProxy/1.0',
-            // علامة تمنع أي proxy تاني من إعادة تحويل نفس الطلب (قطع الحلقات)
-            CURLOPT_HTTPHEADER => ['X-Tourfecto-Proxy: 1'],
-        ]);
-        $body = curl_exec($ch);
-        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $error = curl_error($ch);
-        curl_close($ch);
-
-        $result = ['body' => $body === false ? null : $body, 'code' => $code, 'error' => $error];
-
-        if ($body !== false && $code === 200) {
-            $cache->set($cacheKey, $result, 60);
-        }
-
+        if (is_array($cached) && isset($cached['body'], $cached['content_type'])) return $cached;
+        $headers = []; $originHeaders=[];
+        $opts = [
+            CURLOPT_RETURNTRANSFER=>true, CURLOPT_TIMEOUT=>20, CURLOPT_CONNECTTIMEOUT=>10,
+            CURLOPT_SSL_VERIFYPEER=>true, CURLOPT_USERAGENT=>'TourfectoSeoProxy/1.1',
+            CURLOPT_HTTPHEADER=>['X-Tourfecto-Proxy: 1'],
+            CURLOPT_HEADERFUNCTION=>static function ($handle, string $line) use (&$headers,&$originHeaders): int {
+                if (preg_match('~^HTTP/~i', $line)) {$headers=[];$originHeaders=[];}
+                elseif (str_contains($line, ':')) {
+                    [$key,$value]=explode(':',$line,2);$key=strtolower(trim($key));$value=trim($value);$headers[$key]=$value;
+                    if(in_array($key,['x-robots-tag','link','content-language','retry-after','last-modified','x-content-type-options'],true)&&!preg_match('/[\r\n]/',$value))$originHeaders[$key][]=$value;
+                }
+                return strlen($line);
+            },
+        ];
+        // Relay redirects rather than hiding them. SafeHttp validates and pins the origin DNS;
+        // no redirect target is fetched by this public proxy.
+        $response = $this->transport ? ($this->transport)($url,$opts,0) : SafeHttp::exec($url,$opts,0);
+        $body = $response['response'] ?? false;
+        $type = $headers['content-type'] ?? 'application/octet-stream';
+        if (preg_match('/[\r\n]/', $type)) $type='application/octet-stream';
+        $result = ['body'=>$body===false?null:$body, 'code'=>(int)($response['code']??0),
+            'error'=>(string)($response['error']??''), 'content_type'=>$type, 'origin_headers'=>$originHeaders,
+            'location'=>isset($headers['location'])&&!preg_match('/[\r\n]/',$headers['location'])?$headers['location']:null];
+        if ($body!==false && $result['code']===200) $cache->set($cacheKey,$result,60);
         return $result;
     }
 

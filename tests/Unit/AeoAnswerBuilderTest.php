@@ -54,6 +54,35 @@ final class AeoAnswerBuilderTest extends TestCase
         $this->assertContains('price', array_column($d['missing'], 'kind'));
     }
 
+    public function testUnrelatedOfferCannotSupplyTheTripsPrice(): void
+    {
+        $page = $this->page(self::TEXT, null);
+        $page['schema'][] = ['@type' => 'Offer', 'price' => '25', 'priceCurrency' => 'USD',
+            'itemOffered' => ['@id' => 'https://x.com/tour/unrelated']];
+        $this->assertArrayNotHasKey('price', $this->byKind(AeoAnswerBuilder::draft($page)));
+    }
+
+    public function testPrimaryTripAndItsReferencedOfferAreMatchedByIdentity(): void
+    {
+        $page = $this->page(self::TEXT, null);
+        $page['schema'][0]['@id'] = $page['url'] . '#trip';
+        $page['schema'][0]['url'] = $page['url'];
+        $page['schema'][0]['offers'] = ['@id' => $page['url'] . '#offer'];
+        $page['schema'][] = ['@id' => $page['url'] . '#offer', '@type' => 'Offer', 'price' => '60.00', 'priceCurrency' => 'USD'];
+        $page['schema'][] = ['@type' => 'Product', 'name' => 'Related cruise', 'url' => 'https://x.com/tour/other',
+            'offers' => ['@type' => 'Offer', 'price' => '999', 'priceCurrency' => 'USD']];
+        $draft = AeoAnswerBuilder::draft($page);
+        $this->assertSame('Nubian Village Trip', $draft['trip']);
+        $this->assertSame('From USD 60.00 per person.', $this->byKind($draft)['price']['answer']);
+    }
+
+    public function testAmbiguousRelatedTripsDoNotGenerateFactsForAnArbitraryEntity(): void
+    {
+        $page = $this->page();
+        $page['schema'][] = ['@type' => 'Product', 'name' => 'Other trip', 'offers' => ['@type' => 'Offer', 'price' => '10']];
+        $this->assertSame('no_trip_found', AeoAnswerBuilder::draft($page)['state']);
+    }
+
     public function testNonEnglishAndNoTripPagesAreRefused(): void
     {
         $this->assertSame('unsupported_language', AeoAnswerBuilder::draft($this->page(self::TEXT, '60.00', 'fr'))['state']);

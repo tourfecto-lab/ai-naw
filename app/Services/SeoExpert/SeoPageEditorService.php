@@ -19,10 +19,10 @@ final class SeoPageEditorService {
             try {
                 if($op==='restore') {
                     $result=$this->request($target,$credentials,$op,$payload);
-                    $this->checkRules($wid,'apply',['preview_token'=>$result['preview_token']??'']);
+                    $this->checkRules($wid,'apply',['preview_token'=>$result['preview_token']??''],fn(int $id):array=>$this->request($target,$credentials,'read',['id'=>$id]),$url);
                     return $result;
                 }
-                $this->checkRules($wid,$op,$payload);$result=$this->request($target,$credentials,$op,$payload);
+                $this->checkRules($wid,$op,$payload,fn(int $id):array=>$this->request($target,$credentials,'read',['id'=>$id]),$url);$result=$this->request($target,$credentials,$op,$payload);
                 if($op==='apply'&&($result['state']??'')==='saved'&&($result['page']['status']??'publish')==='publish') {
                     try{require_once __DIR__.'/../SeoImpact/SeoImpactService.php';(new SeoImpactService($this->db))->recordEditorChange($uid,$wid,$result);$result['measurement_note']='Stored edit event and automatic 7/14/28-day impact monitors recorded when measurement SQL is installed.';}
                     catch(Throwable $e){$result['measurement_note']='Page saved; measurement-event recording is unavailable.';}
@@ -38,7 +38,7 @@ final class SeoPageEditorService {
         }
         return $this->request($target,$credentials,$op,$payload);
     }
-    private function checkRules(int $wid,string $op,array $input): void {
+    private function checkRules(int $wid,string $op,array $input,?callable $pageReader=null,string $homepage=''): void {
         // Preview/apply/restore require SEO metadata to have a single writer.
         // Block overlapping legacy rules conservatively; content-only edits are unaffected.
         $fields=array_keys(is_array($input['changes']??null)?$input['changes']:[]);
@@ -49,11 +49,27 @@ final class SeoPageEditorService {
             // This decoded data only decides whether to block. WordPress verifies the signature.
         }
         if(!array_intersect($fields,['seo_title','seo_description']))return;
+        $pageId=(int)($op==='apply'?($plan['id']??0):($input['id']??0));
+        if($pageId<1||!$pageReader)throw new InvalidArgumentException('Reload the original page before reviewing SEO changes.');
+        $page=$pageReader($pageId);$pageUrl=(string)($page['url']??'');$path=(string)(parse_url($pageUrl,PHP_URL_PATH)?:'/');
+        if($pageUrl===''||parse_url($pageUrl,PHP_URL_QUERY)!==null)throw new InvalidArgumentException('The exact public page URL could not be verified.');
+        $path=rtrim($path,'/')?:'/';
+        $expertFields=[];$legacyFields=[];
+        if(in_array('seo_title',$fields,true)){$expertFields[]='title';$legacyFields=array_merge($legacyFields,['title','seo_title']);}
+        if(in_array('seo_description',$fields,true)){$expertFields[]='description';$legacyFields=array_merge($legacyFields,['description','seo_description']);}
         $exists=$this->db->query("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('seo_expert_tasks','auto_seo_applied_fixes')");
         foreach($exists as $r) {
-            $table=$r['table_name']??$r['TABLE_NAME']??'';
-            $sql=$table==='seo_expert_tasks'?"SELECT id FROM seo_expert_tasks WHERE website_id=? AND kind='metadata' AND is_active=1 AND field_name IN ('title','description') LIMIT 1":($table==='auto_seo_applied_fixes'?"SELECT id FROM auto_seo_applied_fixes WHERE website_id=? AND is_active=1 AND field_name IN ('title','description') LIMIT 1":null);
-            if($sql && $this->db->query($sql,[$wid]))throw new InvalidArgumentException('Existing Tourfecto title/description rules are active. Revert those rules before editing SEO plugin fields to avoid conflicting writers. Content-only edits can continue.');
+            $table=$r['table_name']??$r['TABLE_NAME']??'';$args=[];$sql=null;
+            if($table==='seo_expert_tasks'){
+                $marks=implode(',',array_fill(0,count($expertFields),'?'));
+                $sql="SELECT id FROM seo_expert_tasks WHERE website_id=? AND kind='metadata' AND is_active=1 AND page_path=? AND field_name IN (".$marks.") LIMIT 1";
+                $args=array_merge([$wid,$path],$expertFields);
+            }elseif($table==='auto_seo_applied_fixes'&&rtrim((string)parse_url($homepage,PHP_URL_PATH),'/')===rtrim($path,'/')){
+                $marks=implode(',',array_fill(0,count($legacyFields),'?'));
+                $sql='SELECT id FROM auto_seo_applied_fixes WHERE website_id=? AND is_active=1 AND field_name IN ('.$marks.') LIMIT 1';
+                $args=array_merge([$wid],$legacyFields);
+            }
+            if($sql&&$this->db->query($sql,$args))throw new InvalidArgumentException('An active Tourfecto rule controls the same SEO field on this page. Revert that rule before editing this field. Other pages and content-only edits can continue.');
         }
     }
     private function request(string $target,string $credentials,string $op,array $payload): array {

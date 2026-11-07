@@ -84,8 +84,8 @@ class AutoSeoReauditJob implements QueueJobInterface
 
             $auditId = (int) ($auditResult['data']['audit']['id'] ?? 0);
             $overallScore = (float) ($auditResult['data']['audit']['overall_score'] ?? 0);
-            $findings = $auditResult['data']['findings'] ?? [];
-            $findingsTotal = count($findings);
+            $findings = AutoSeoEmbedService::repairCandidates($auditResult['data']['fixes'] ?? [], $auditResult['data']['findings'] ?? []);
+            $findingsTotal = count($auditResult['data']['findings'] ?? []);
 
             // تطبيق الإصلاحات المؤهلة تلقائيًا حسب وضع Auto-Pilot الحالي
             $embed = new AutoSeoEmbedService($db);

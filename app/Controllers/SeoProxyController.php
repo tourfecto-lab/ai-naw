@@ -36,12 +36,16 @@ class SeoProxyController extends Controller
             exit;
         }
 
-        $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+        $requestTarget = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+        $requestPath = parse_url($requestTarget, PHP_URL_PATH) ?: '/';
         $prefix = '/s/' . $token;
         $path = $requestPath === $prefix ? '/' : substr($requestPath, strlen($prefix));
         if ($path === '' || $path[0] !== '/') {
             $path = '/';
         }
+
+        $query = parse_url($requestTarget, PHP_URL_QUERY);
+        if (is_string($query)) $path .= '?' . $query;
 
         try {
             $service = new SeoProxyService($this->db);
@@ -56,6 +60,12 @@ class SeoProxyController extends Controller
 
         http_response_code($result['status']);
         header('Content-Type: ' . $result['content_type']);
+        $this->originHeaders($result['origin_headers']??[]);
+        if (!empty($result['location'])) {
+            $location=$result['location'];
+            if (str_starts_with($location,'/') && !str_starts_with($location,'//')) $location=$prefix.$location;
+            header('Location: '.$location);
+        }
         // الأخطاء ما تتكاشيش على الـ CDN/المتصفح (رسالة الـ timeout كانت بتفضل 5 دقايق بعد الإصلاح)
         header(((int) ($result['status'] ?? 200)) === 200 ? 'Cache-Control: public, max-age=60, s-maxage=300' : 'Cache-Control: no-store');
         echo $result['body'];
@@ -93,7 +103,7 @@ class SeoProxyController extends Controller
     public function serveCname(array $params = []): void
     {
         $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
-        $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+        $requestPath = (string) ($_SERVER['REQUEST_URI'] ?? '/');
 
         if ($this->isRateLimited()) {
             http_response_code(429);
@@ -122,6 +132,8 @@ class SeoProxyController extends Controller
 
         http_response_code($result['status']);
         header('Content-Type: ' . $result['content_type']);
+        $this->originHeaders($result['origin_headers']??[]);
+        if (!empty($result['location'])) header('Location: '.$result['location']);
         // الأخطاء ما تتكاشيش على الـ CDN/المتصفح (رسالة الـ timeout كانت بتفضل 5 دقايق بعد الإصلاح)
         header(((int) ($result['status'] ?? 200)) === 200 ? 'Cache-Control: public, max-age=60, s-maxage=300' : 'Cache-Control: no-store');
         echo $result['body'];
@@ -144,10 +156,16 @@ class SeoProxyController extends Controller
         exit;
     }
 
-    /**
-     * تحديد معدل الطلبات على الـ proxy العام (من غير AuthMiddleware) للحماية
-     * من إساءة الاستخدام. المفتاح هو IP العميل، بحد أقصى 120 طلب/دقيقة.
-     */
+    /** Retain separately scoped indexing directives from the original response. */
+    private function originHeaders(array $headers): void
+    {
+        foreach($headers as $name=>$values){
+            if(!in_array($name,['x-robots-tag','link','content-language','retry-after','last-modified','x-content-type-options'],true))continue;
+            foreach((array)$values as $value)if(is_string($value)&&!preg_match('/[\r\n]/',$value))header($name.': '.$value,false);
+        }
+    }
+
+    /** Public proxy limit: 120 requests per client IP per minute. */
     private function isRateLimited(): bool
     {
         try {

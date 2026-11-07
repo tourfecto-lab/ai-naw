@@ -525,10 +525,15 @@ class SeoContentService
             return ['success' => false, 'error' => 'العنصر غير موجود أو ليس له تجربة A/B'];
         }
 
+        $campaign = $this->getCampaign((int) $item['campaign_id']);
+        if (!$campaign) return ['success' => false, 'error' => 'الحملة غير متاحة'];
+
         $testId = (int) $item['ab_test_id'];
         $tests = $this->db->query(
-            "SELECT winner_variant_id FROM seo_ab_tests WHERE id = ? AND status = 'completed' AND winner_variant_id IS NOT NULL LIMIT 1",
-            [$testId]
+            "SELECT t.winner_variant_id FROM seo_ab_tests t
+             JOIN websites w ON w.id=t.website_id AND w.user_id=t.user_id
+             WHERE t.id=? AND t.user_id=? AND t.website_id=? AND t.status='completed' AND t.winner_variant_id IS NOT NULL LIMIT 1",
+            [$testId, (int) $campaign['user_id'], (int) $campaign['website_id']]
         );
         if (empty($tests)) {
             return ['success' => false, 'error' => 'التجربة غير مكتملة أو لا يوجد فائز'];
@@ -536,8 +541,8 @@ class SeoContentService
 
         $winnerVariantId = (int) $tests[0]['winner_variant_id'];
         $variants = $this->db->query(
-            "SELECT value FROM seo_ab_variants WHERE id = ? LIMIT 1",
-            [$winnerVariantId]
+            "SELECT value FROM seo_ab_variants WHERE id = ? AND test_id = ? LIMIT 1",
+            [$winnerVariantId, $testId]
         );
         if (empty($variants)) {
             return ['success' => false, 'error' => 'النسخة الفائزة غير موجودة'];
@@ -551,15 +556,15 @@ class SeoContentService
         // تحديث المقال في ai_articles (لو لسه موجود)
         if (!empty($item['article_id'])) {
             $this->db->exec(
-                "UPDATE ai_articles SET title = ? WHERE id = ?",
-                [$winningTitle, (int) $item['article_id']]
+                "UPDATE ai_articles SET title = ? WHERE id = ? AND user_id = ? AND website_id = ?",
+                [$winningTitle, (int) $item['article_id'], (int) $campaign['user_id'], (int) $campaign['website_id']]
             );
         }
 
         // تحديث العنصر ونقله لحالة "published" (العنوان النهائي مطبّق)
         $this->db->exec(
-            "UPDATE seo_content_items SET title = ?, status = 'published', updated_at = NOW() WHERE id = ?",
-            [$winningTitle, $itemId]
+            "UPDATE seo_content_items SET title = ?, status = 'published', updated_at = NOW() WHERE id = ? AND campaign_id = ? AND ab_test_id = ?",
+            [$winningTitle, $itemId, (int) $campaign['id'], $testId]
         );
 
         // لو كل عناصر الحملة اتنشرت، نعلّم الحملة completed

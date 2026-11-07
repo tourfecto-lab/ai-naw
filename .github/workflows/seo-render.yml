@@ -1,0 +1,36 @@
+name: SEO JavaScript renderer
+
+on:
+  pull_request:
+    paths:
+      - 'tools/seo-render/**'
+      - 'app/Services/Seo/SeoRenderedPageReader.php'
+      - 'app/Services/SeoExpert/SeoExpertPageContext.php'
+      - '.github/workflows/seo-render.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/seo-render/**'
+      - '.github/workflows/seo-render.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  renderer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tools/seo-render
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tools/seo-render/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npx playwright install --with-deps chromium
+      - run: npm test

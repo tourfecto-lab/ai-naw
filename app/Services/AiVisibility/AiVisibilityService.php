@@ -143,14 +143,22 @@ class AiVisibilityService
         $competitors=$this->q('SELECT competitor_name name,competitor_domain domain FROM competitors WHERE website_id=? AND user_id=? AND is_active=1 LIMIT 30',[$wid,$uid])->fetchAll(PDO::FETCH_ASSOC);
         $evidence=$this->evidence??new AiVisibilityEvidence();
         $started=microtime(true);$attempted=0;
-        foreach($active as $provider)foreach($questions as $question){
+        // A rejected provider must not consume every remaining question on resumed
+        // batches, or prevent healthy providers from running for the same market.
+        $rejected=$this->q("SELECT DISTINCT provider,cost_basis FROM seo_ai_calls WHERE website_id=? AND user_id=? AND market_id=? AND week_start=? AND cost_basis REGEXP '^fail:.*:(400|401|403|404)(:[a-f0-9]{16})?$'",[$wid,$uid,$c['market']['id'],$week])->fetchAll(PDO::FETCH_ASSOC);
+        foreach($active as $provider){
+          $blocked=false;
+          foreach($rejected as $failure)if($failure['provider']===$provider->name()
+              && (!preg_match('/:([a-f0-9]{16})$/D',$failure['cost_basis'],$identity) || $identity[1]===$provider->configurationIdentity())){$blocked=true;break;}
+          if($blocked)continue;
+          foreach($questions as $question){
             if($attempted>=max(1,$maxChecks)||microtime(true)-$started>130)return compact('checked','skipped','failed')+['state'=>'pending','more'=>true];
             // Re-read kill switches and identity between checks; injected providers stay offline-testable.
             if($this->providers===null && !$this->freshEnabled($provider->name()))return compact('checked','skipped','failed')+['state'=>'stopped','reason'=>'disabled'];
             $fresh=$this->context($uid,$wid,$mid);if($fresh['facts_hash']!==$c['facts_hash'] || $fresh['aliases']!==$c['aliases'])return compact('checked','skipped','failed')+['state'=>'stopped','reason'=>'identity_changed'];
             try{$id=$ledger->reserve($set,$provider->name(),$question,$week,$cap);}catch(RuntimeException $e){return compact('checked','skipped','failed')+['state'=>'blocked','reason'=>$e->getMessage()];}
             if($id===null){$skipped++;continue;}
-            $attempted++;$result=$provider->ask($question,$c['market']);$analysis=null;
+            $attempted++;$result=$provider->ask($question,$c['market']);$result['provider_identity']=$provider->configurationIdentity();$analysis=null;
             // أي استثناء بعد الحجز كان بيسيب الفحص "unknown" بلا سبب ويحجز الميزانية؛ دلوقتي بنقفله بسبب واضح وبنكمّل.
             try{
                 if(!empty($result['available'])){
@@ -168,8 +176,9 @@ class AiVisibilityService
                 }catch(Throwable $e2){error_log('GEO finish failed: '.$e2->getMessage());}
             }
             if($analysis!==null)$checked++;else{$failed++;$errors[]=$provider->name().':'.($result['reason']??'unavailable');}
-            // طلب مرفوض (400/401/403/404: مفتاح أو موديل) = مشكلة إعداد؛ التكرار بيحرق الحصة من غير فايدة، فنوقف الدفعة ومفيش continuation.
-            if($analysis===null && in_array((int)($result['http']??0),[400,401,403,404],true))return compact('checked','skipped','failed','errors')+['state'=>'stopped','reason'=>'provider_auth_failed:'.$provider->name()];
+            // Stop this provider only; its durable failure also skips it in continuations.
+            if($analysis===null && in_array((int)($result['http']??0),[400,401,403,404],true))break;
+          }
         }
         $this->generateTasks($uid,$wid,$mid);
         return compact('checked','skipped','failed','errors')+['state'=>$checked?'measured_sample':($failed?'unavailable':'already_checked')];

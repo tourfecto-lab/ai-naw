@@ -1,5 +1,9 @@
 <?php
 
+require_once __DIR__ . '/SeoUrlResolver.php';
+require_once __DIR__ . '/SeoRobotsPolicy.php';
+require_once __DIR__ . '/SeoIndexability.php';
+
 /**
  * Tourfecto - Advanced SEO Audit Checks Engine
  * @version 1.0.0
@@ -222,7 +226,7 @@ class AuditChecksService
         }
 
         // --- robots nofollow ---
-        $nofollow = preg_match('/<meta\s+[^>]*name=["\']robots["\'][^>]*content=["\'][^"\']*nofollow/i', $html);
+        $nofollow = SeoIndexability::inspect($html, $this->ctx['headers'] ?? [])['nofollow'];
         $this->add('seo', 'robots_nofollow', 'سمة Nofollow على مستوى الصفحة', $nofollow ? 'warn' : 'pass', $nofollow ? 'medium' : 'info', $nofollow ? 'الصفحة فيها nofollow - جوجل مش هتتبع الروابط منها' : 'الصفحة بتسمح بمتابعة الروابط');
 
         // --- H1 length ---
@@ -612,8 +616,9 @@ class AuditChecksService
 
         // OAI-SearchBot access
         $robotsBody = (string) ($this->ctx['robots_body'] ?? '');
-        $oaiBlocked = preg_match('/User-agent:\s*OAI-SearchBot\s*\n(?:\s*\n)*\s*Disallow:\s*\/\s*(?:$|\n)/im', $robotsBody);
-        $this->add('geo', 'oai_search_bot', 'وصول OAI-SearchBot (بحث ChatGPT)', $oaiBlocked ? 'warn' : 'pass', $oaiBlocked ? 'medium' : 'info', $oaiBlocked ? 'ظهر حظر OAI-SearchBot؛ راجع إعداد الوصول. هذا ليس تقريرًا لظهور الموقع في ChatGPT' : 'مسموح - محتواك قابل للظهور في بحث ChatGPT');
+        $robotsKnown = !empty($this->ctx['robots_exists']) || in_array((int) ($this->ctx['robots_status'] ?? 0), [404, 410], true);
+        $oaiBlocked = $robotsKnown && !SeoRobotsPolicy::access($robotsBody, 'OAI-SearchBot', (string) ($this->ctx['url'] ?? $origin . '/'))['allowed'];
+        $this->add('geo', 'oai_search_bot', 'وصول OAI-SearchBot (بحث ChatGPT)', !$robotsKnown ? 'info' : ($oaiBlocked ? 'warn' : 'pass'), $oaiBlocked ? 'medium' : 'info', !$robotsKnown ? 'تعذر التحقق من robots.txt؛ حالة الوصول غير مقاسة.' : ($oaiBlocked ? 'ظهر حظر OAI-SearchBot لهذه الصفحة؛ راجع إعداد الوصول. هذا ليس تقريرًا لظهور الموقع في ChatGPT' : 'لم يظهر حظر في قواعد robots.txt ينطبق على هذه الصفحة؛ لا يثبت ذلك وصول الروبوت أو ظهور الموقع في ChatGPT.'));
 
         // citations / authoritative external links
         preg_match_all('/<a\s+[^>]*href=["\'](https?:\/\/[^"\']+)["\']/i', $html, $extLinks);
@@ -649,7 +654,7 @@ class AuditChecksService
     {
         $html = $this->html();
         $host = $this->host();
-        $url = (string) ($this->ctx['url'] ?? '');
+        $url = (string) ($this->ctx['base_url'] ?? $this->ctx['url'] ?? '');
 
         // broken images
         preg_match_all('/<img\s+[^>]*src=["\']([^"\']+)["\']/i', $html, $imgSrcs);
@@ -659,7 +664,10 @@ class AuditChecksService
                 continue;
             }
             $target = $this->resolve($url, $src);
+            if ($target === '') continue;
             $res = $this->http($target, 5, true, false);
+            if (in_array($res['code'], [405, 501], true)) $res = $this->http($target, 5);
+            if ($res['error'] === 'audit time budget exceeded') continue;
             if ($res['code'] >= 400 || $res['code'] === 0) {
                 $this->brokenLinks[] = ['target_url' => $target, 'link_type' => 'image', 'status_code' => $res['code'], 'error' => $res['error'] ?: "HTTP {$res['code']}"];
             }
@@ -681,17 +689,7 @@ class AuditChecksService
 
     private function resolve(string $base, string $link): string
     {
-        if (preg_match('#^https?://#i', $link)) {
-            return $link;
-        }
-        $parts = parse_url($base);
-        $scheme = $parts['scheme'] ?? 'https';
-        $host = $parts['host'] ?? '';
-        $port = isset($parts['port']) ? ':' . $parts['port'] : '';
-        if (strpos($link, '/') === 0) {
-            return "{$scheme}://{$host}{$port}{$link}";
-        }
-        return rtrim($base, '/') . '/' . ltrim($link, '/');
+        return SeoUrlResolver::resolve($base, $link) ?? '';
     }
 
     private function detectSitemapUrl(string $robotsBody, string $origin): string

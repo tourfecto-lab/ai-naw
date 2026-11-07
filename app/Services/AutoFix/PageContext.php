@@ -1,5 +1,9 @@
 <?php
 
+require_once __DIR__ . '/../Seo/SeoUrlResolver.php';
+require_once __DIR__ . '/../Seo/SeoIndexability.php';
+require_once __DIR__ . '/../../Security/SafeHttp.php';
+
 /**
  * Tourfecto - AutoFix PageContext
  * بيجيب الصفحة الرئيسية للعميل (بحماية SSRF) ويطلّع منها الحقائق اللي بنبني عليها القيم الحقيقية:
@@ -14,7 +18,7 @@ class PageContext
     {
         $out = ['ok' => false, 'error' => null, 'url' => $url, 'final_url' => $url, 'https' => strpos($url, 'https://') === 0,
             'title' => '', 'h1' => '', 'description' => '', 'lang' => '', 'canonical' => '', 'og' => [], 'site_name' => '',
-            'image' => '', 'logo' => '', 'social' => [], 'links' => [], 'text' => '', 'has_hsts' => false, 'has_viewport' => false, 'robots' => ''];
+            'image' => '', 'logo' => '', 'social' => [], 'links' => [], 'discovery_links' => [], 'text' => '', 'has_hsts' => false, 'has_viewport' => false, 'robots' => ''];
 
         if (!preg_match('#^https?://#i', $url) || !$this->isSafe($url)) {
             $out['error'] = 'unsafe_url';
@@ -26,6 +30,7 @@ class PageContext
             if ($fresh['error'] === null && $fresh['http'] === 200 && $fresh['body'] !== '') $r = $fresh;
         }
         $out['http_status'] = (int) $r['http'];
+        $out['final_url'] = $r['final_url'] ?? $url;
         $out['retry_after'] = $r['headers']['retry-after'] ?? null;
         $out['error_detail'] = $r['error_detail'] ?? null;
         if ($r['error'] !== null || $r['http'] < 200 || $r['http'] >= 400 || $r['body'] === '') {
@@ -42,6 +47,9 @@ class PageContext
         $doc->loadHTML('<?xml encoding="utf-8" ?>' . $html);
         libxml_clear_errors();
         $xp = new DOMXPath($doc);
+        $documentBase = $out['final_url'];
+        $baseHref = $xp->evaluate('string((//base[@href])[1]/@href)');
+        if ($baseHref !== '') $documentBase = SeoUrlResolver::resolve($documentBase, $baseHref) ?? $documentBase;
 
         $out['title'] = $this->clean($xp->evaluate('string(//title)'));
         $out['h1'] = $this->clean($xp->evaluate('string((//h1)[1])'));
@@ -85,6 +93,9 @@ class PageContext
                 $out['og'][$prop] = $content;
             }
         }
+        $indexability = SeoIndexability::inspect($html, $r['headers']);
+        if ($indexability['noindex']) $out['robots'] = trim($out['robots'] . ' noindex');
+        if ($indexability['nofollow']) $out['robots'] = trim($out['robots'] . ' nofollow');
         $canon = $xp->query('//link[@rel="canonical"]')->item(0);
         $out['canonical'] = $canon ? trim($canon->getAttribute('href')) : '';
         $out['site_name'] = $out['og']['og:site_name'] ?? '';
@@ -101,13 +112,13 @@ class PageContext
 
 
         // روابط "رحلات ممكن تعجبك" اللي ملف الربط حطها (للتأكد إنها ظهرت فعلًا)
-        $out['tf_related']=[];foreach($xp->query('//*[@data-tf-related]//a[@href]') as $a){$out['tf_related'][]=$this->absolute($out['final_url'],$a->getAttribute('href'));}
+        $out['tf_related']=[];foreach($xp->query('//*[@data-tf-related]//a[@href]') as $a){$out['tf_related'][]=$this->absolute($documentBase,$a->getAttribute('href'));}
         // روابط داخلية بعناوين (للـ llms.txt)
         $host = strtolower((string) parse_url($out['final_url'], PHP_URL_HOST));
         $links = [];
         foreach ($xp->query('//a[@href]') as $a) {
             $text = $this->clean($a->textContent);
-            $abs = $this->absolute($out['final_url'], $a->getAttribute('href'));
+            $abs = $this->absolute($documentBase, $a->getAttribute('href'));
             if ($text === '' || mb_strlen($text) > 60 || $abs === '' || strtolower((string) parse_url($abs, PHP_URL_HOST)) !== $host) {
                 continue;
             }
@@ -125,23 +136,24 @@ class PageContext
         // كل الروابط الداخلية في الصفحة (لحساب الصفحات اليتيمة والروابط المكسورة)
         $internal = [];
         foreach ($xp->query('//a[@href]') as $a) {
-            $abs = $this->absolute($out['final_url'], $a->getAttribute('href'));
+            $abs = $this->absolute($documentBase, $a->getAttribute('href'));
             if ($abs === '' || strtolower((string) parse_url($abs, PHP_URL_HOST)) !== $host || preg_match('#\.(jpg|jpeg|png|gif|webp|svg|pdf|zip|css|js)$#i', (string) parse_url($abs, PHP_URL_PATH))) {
                 continue;
             }
             $abs = preg_replace('/#.*$/', '', $abs);
             $internal[$abs] = true;
-            if (count($internal) >= 300) {
+            if (count($internal) >= 1000) {
                 break;
             }
         }
         $out['internal_links'] = array_keys($internal);
+        $out['discovery_links'] = $out['internal_links'];
 
         // صور من غير وصف (alt): جوجل وقارئات الشاشة مش بيفهموها
         $out['images'] = 0;
         $out['images_missing_alt'] = [];
         foreach ($xp->query('//img[@src]') as $img) {
-            $src = $this->absolute($out['final_url'], $img->getAttribute('src'));
+            $src = $this->absolute($documentBase, $img->getAttribute('src'));
             if ($src === '' || stripos($src, 'data:') === 0) {
                 continue;
             }
@@ -214,7 +226,7 @@ class PageContext
         $out['content_images'] = [];
         foreach ($xp->query('//img[@src or @data-src]') as $img) {
             $src = trim($img->getAttribute('src') ?: $img->getAttribute('data-src'));
-            $abs = $this->absolute($out['final_url'], $src);
+            $abs = $this->absolute($documentBase, $src);
             $w = (int) $img->getAttribute('width');
             if ($abs === '' || strpos($abs, 'https://') !== 0 || preg_match('/logo|icon|sprite|avatar|flag|\.svg(\?|$)|data:/i', $abs . ' ' . $img->getAttribute('class')) || ($w > 0 && $w < 300)) {
                 continue;
@@ -225,14 +237,14 @@ class PageContext
         // روابط اللوجو المرشحة (من غير تحقق إنها صورة) - لملء ملف الشركة، والعميل بيراجع
         $out['logo_candidates'] = [];
         foreach (array_unique($candidates['logo'] ?? []) as $c) {
-            $abs = $this->absolute($out['final_url'], $c);
+            $abs = $this->absolute($documentBase, $c);
             if ($abs !== '' && strpos($abs, 'https://') === 0) {
                 $out['logo_candidates'][] = $abs;
             }
         }
         foreach (['image', 'logo'] as $kind) {
             foreach (array_unique($candidates[$kind] ?? []) as $c) {
-                $abs = $this->absolute($out['final_url'], $c);
+                $abs = $this->absolute($documentBase, $c);
                 if ($abs !== '' && strpos($abs, 'https://') === 0 && $this->isImage($abs)) {
                     $out[$kind] = $abs;
                     break;
@@ -316,16 +328,19 @@ class PageContext
     {
         $headers = [];
         $body = '';
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 4, CURLOPT_TIMEOUT => 12, CURLOPT_CONNECTTIMEOUT => 6,
+        $result = SafeHttp::exec($url, [
+            CURLOPT_TIMEOUT => 12, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HTTPHEADER=>['Cache-Control: no-cache','Pragma: no-cache'], CURLOPT_ENCODING => '', CURLOPT_SSL_VERIFYPEER => true, CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; TourfectoBot/1.0; +https://tourfecto.pro)',
             CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS, CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             CURLOPT_NOBODY => $method === 'HEAD',
-            CURLOPT_HEADERFUNCTION => function ($c, $line) use (&$headers) {
-                if (strpos($line, ':') !== false) {
+            CURLOPT_HEADERFUNCTION => function ($c, $line) use (&$headers, &$body) {
+                if (preg_match('#^HTTP/#i', $line)) {
+                    $headers = [];
+                    $body = '';
+                } elseif (strpos($line, ':') !== false) {
                     [$k, $v] = explode(':', $line, 2);
-                    $headers[strtolower(trim($k))] = trim($v);
+                    $name = strtolower(trim($k));
+                    $headers[$name] = $name === 'x-robots-tag' && isset($headers[$name]) ? $headers[$name] . "\n" . trim($v) : trim($v);
                 }
                 return strlen($line);
             },
@@ -336,18 +351,8 @@ class PageContext
                 $body .= $chunk;
                 return strlen($body) > 1500000 ? 0 : strlen($chunk);
             },
-        ]);
-        curl_exec($ch);
-        $errno = curl_errno($ch);
-        $http = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        $final = (string) curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
-        $ip = (string) curl_getinfo($ch, CURLINFO_PRIMARY_IP);
-        curl_close($ch);
-        if ($ip !== '' && !filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) && !$this->allowPrivate()) {
-            return ['http' => $http, 'body' => '', 'headers' => [], 'error' => 'private_ip', 'final_url' => $final];
-        }
-        // headers لآخر redirect بس (curl بيكرّر الـ headers لكل hop)
-        return ['http' => $http, 'body' => $body, 'headers' => $headers, 'error' => $errno && !($errno === 23 && $withBody) ? 'network' : null, 'final_url' => $final ?: $url];
+        ], 4);
+        return ['http' => (int) $result['code'], 'body' => $body, 'headers' => $headers, 'error' => $result['error'] !== '' ? 'network' : null, 'error_detail' => $result['error'], 'final_url' => $result['url'] ?: $url];
     }
 
     protected function allowPrivate(): bool
@@ -362,26 +367,7 @@ class PageContext
 
     private function absolute(string $base, string $href): string
     {
-        $href = trim($href);
-        if ($href === '' || preg_match('#^(javascript:|mailto:|tel:|data:)#i', $href)) {
-            return '';
-        }
-        if (preg_match('#^https?://#i', $href)) {
-            return $href;
-        }
-        $p = parse_url($base);
-        if (!$p || empty($p['host'])) {
-            return '';
-        }
-        $origin = ($p['scheme'] ?? 'https') . '://' . $p['host'] . (!empty($p['port']) ? ':' . $p['port'] : '');
-        if (strpos($href, '//') === 0) {
-            return ($p['scheme'] ?? 'https') . ':' . $href;
-        }
-        if ($href[0] === '/') {
-            return $origin . $href;
-        }
-        $dir = isset($p['path']) ? rtrim(substr($p['path'], 0, strrpos($p['path'], '/') + 1), '/') : '';
-        return $origin . $dir . '/' . $href;
+        return trim($href) === '' ? '' : (SeoUrlResolver::resolve($base, $href) ?? '');
     }
 
     public function fetchText(string $url): ?string
