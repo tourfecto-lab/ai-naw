@@ -644,6 +644,41 @@ class PlatformOutreachController extends Controller
         exit;
     }
 
+    /** GET /admin/site-scan - فحص أي موقع: بيانات التواصل واحتياجات الموقع */
+    public function siteScanPage(array $params = []): array
+    {
+        if (!$this->allowed()) {
+            return $this->error('غير مصرح', 403);
+        }
+        $css = htmlspecialchars(asset_v('/assets/css/admin-outreach-desk.css'), ENT_QUOTES, 'UTF-8');
+        $js = htmlspecialchars(asset_v('/assets/js/admin-site-scan.js'), ENT_QUOTES, 'UTF-8');
+        $body = '<link rel="stylesheet" href="' . $css . '"><section id="scanRoot" class="dk" dir="rtl"><p>جاري التحميل…</p></section><script src="' . $js . '"></script>';
+        echo $this->renderPanelPage('site-scan', 'فحص موقع', 'اكتبي لينك أي موقع ويطلّعلك بيانات التواصل واحتياجات الموقع', $body, 'window.SiteScan&&window.SiteScan.init(window.Panel,' . json_encode(Csrf::token()) . ');');
+        exit;
+    }
+
+    /** POST /api/admin/outreach-desk/site-scan {url} - بيفحص صفحات الموقع (لحد 6 صفحات) ويرجّع التواصل والاحتياجات */
+    public function siteScan(array $params = []): array
+    {
+        if ($e = $this->guard()) {
+            return $e;
+        }
+        if ($e = $this->rateLimitGuard('user', 'platform_site_scan', 20, 600)) {
+            return $e;
+        }
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(120);
+        }
+        header('Cache-Control: private, no-store');
+        try {
+            $r = SiteContactScanner::scan((string) $this->get('url', ''), [PlatformOutreachService::class, 'httpFetch'], [PlatformOutreachService::class, 'siteStatus']);
+            return $this->success($r);
+        } catch (Throwable $e) {
+            Logger::error('Site scan failed', ['error' => $e->getMessage()]);
+            return $this->error('تعذر فحص الموقع', 503);
+        }
+    }
+
     /** GET /api/admin/outreach-desk/sent?from=&to=&staff_id=&country=&q= */
     public function deskSent(array $params = []): array
     {

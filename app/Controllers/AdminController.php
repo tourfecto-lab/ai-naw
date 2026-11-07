@@ -4154,6 +4154,7 @@ HTML;
                 'platform-growth' => [$L('تسويق المنصة (إيميل)', 'Platform outreach (email)'), 'send', '/admin/growth'],
                 'outreach-desk' => [$L('مكتب التواصل (واتساب)', 'Outreach desk (WhatsApp)'), 'phone', '/admin/outreach-desk'],
                 'outreach-sent' => [$L('المرسول لهم (واتساب)', 'Sent (WhatsApp)'), 'send', '/admin/outreach-sent'],
+                'site-scan' => [$L('فحص موقع (تواصل واحتياجات)', 'Site scan (contacts & needs)'), 'search', '/admin/site-scan'],
                 'whatsapp-marketing-admin' => [$L('تسويق واتساب', 'WhatsApp marketing'), 'send', '/admin/whatsapp-marketing'],
                 'email-reputation' => [$L('سمعة التسويق بالبريد', 'Email reputation'), 'mail', '/admin/email-reputation'],
                 'reputation-limits' => [$L('حدود السمعة والمراجعات', 'Reputation limits'), 'star', '/admin/reputation-limits'],

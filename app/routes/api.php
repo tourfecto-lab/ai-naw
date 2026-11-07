@@ -2004,7 +2004,8 @@ $router->post('/api/admin/outreach-desk/leads/{id}/personalize', 'PlatformOutrea
 $router->post('/api/admin/outreach-desk/leads/{id}/tag', 'PlatformOutreachController', 'deskTag', ['AuthMiddleware','AdminMiddleware']);
 $router->get('/api/admin/outreach-desk/signups', 'PlatformOutreachController', 'deskSignups', ['AuthMiddleware','AdminMiddleware']);
 $router->get('/api/admin/outreach-desk/signups-alert', 'PlatformOutreachController', 'deskSignupsAlert', ['AuthMiddleware','AdminMiddleware']);
-$router->post('/api/admin/outreach-desk/assistant', 'PlatformOutreachController', 'deskAssistant', ['AuthMiddleware','AdminMiddleware']);
+$router->post('/api/admin/outreach-desk/site-scan', 'PlatformOutreachController', 'siteScan', ['AuthMiddleware','AdminMiddleware']);
+$router->post('/api/admin/outreach-desk/assistant','PlatformOutreachController', 'deskAssistant', ['AuthMiddleware','AdminMiddleware']);
 $router->get('/api/admin/outreach-desk/viewers', 'PlatformOutreachController', 'deskViewers', ['AuthMiddleware','AdminMiddleware']);
 $router->get('/api/admin/outreach-desk/leads/{id}/history', 'PlatformOutreachController', 'deskHistory', ['AuthMiddleware','AdminMiddleware']);
 $router->get('/api/admin/outreach-desk/leads/{id}/assistant-history', 'PlatformOutreachController', 'deskAssistantHistory', ['AuthMiddleware','AdminMiddleware']);
