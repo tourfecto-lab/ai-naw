@@ -27,6 +27,30 @@ class AdminProController extends Controller
             $days = 30;
         }
 
+        // قراءة بس: نفك قفل الجلسة فورًا عشان باقي طلبات اللوحة (health/attention/activity...) ماتستناش الاستعلامات الطويلة
+        if (function_exists('session_status') && session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+
+        // الاستعلامات دي بتمسح visitor_logs عدة مرات (~3.5 ثانية)؛ كاش دقيقتين كفاية للوحة الإحصائيات
+        try {
+            $cache = new Cache();
+            $key = 'admin_pro_overview_v1_' . $days;
+            $hit = $cache->get($key);
+            if (is_array($hit)) {
+                return $hit;
+            }
+            $result = $this->buildOverview($days);
+            $cache->set($key, $result, 120);
+            return $result;
+        } catch (Throwable $e) {
+            return $this->buildOverview($days);
+        }
+    }
+
+    private function buildOverview(int $days): array
+    {
+
         $dayList = $this->dayList($days * 2);          // السابقة + الحالية
         $from = $dayList[0] . ' 00:00:00';
         $split = $days;                                // أول index للفترة الحالية
