@@ -1,0 +1,103 @@
+name: Django and Wagtail connector
+
+on:
+  pull_request:
+    paths:
+      - 'connectors/django/**'
+      - 'app/Services/AutoFix/**'
+      - 'app/Services/SeoExpert/**'
+      - 'app/Services/Seo/ContentQualityService.php'
+      - 'app/Controllers/EdgeFixController.php'
+      - 'public_html/assets/js/seo-expert.js'
+      - 'public_html/assets/js/seo-guide.js'
+      - 'tests/ui/seo-django-connector.test.js'
+      - 'tools/django_contract_fixture.php'
+      - 'tools/check_django_connector_contract.py'
+      - '.github/workflows/django-connector.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'connectors/django/**'
+      - 'app/Services/AutoFix/**'
+      - 'app/Services/SeoExpert/**'
+      - 'tools/django_contract_fixture.php'
+      - 'tools/check_django_connector_contract.py'
+      - '.github/workflows/django-connector.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  django:
+    name: Django ${{ matrix.django }} / Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        include:
+          - python: '3.10'
+            django: '5.2'
+          - python: '3.12'
+            django: '5.2'
+          - python: '3.12'
+            django: '6.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring
+          coverage: none
+      - run: python -m pip install 'Django~=${{ matrix.django }}.0' ./connectors/django
+      - name: Django integration and security regressions
+        working-directory: connectors/django
+        env:
+          DJANGO_SETTINGS_MODULE: tests.settings
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests -t .
+      - name: Actual PHP edge protocol through Django
+        run: |
+          php tools/django_contract_fixture.php > "$RUNNER_TEMP/edge-active.json"
+          php tools/django_contract_fixture.php --withdraw > "$RUNNER_TEMP/edge-withdrawn.json"
+          python tools/check_django_connector_contract.py "$RUNNER_TEMP/edge-active.json" "$RUNNER_TEMP/edge-withdrawn.json"
+
+  wagtail:
+    name: Wagtail ${{ matrix.wagtail }} / Django 5.2
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        wagtail: ['7.4', '8.1']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'Django>=5.2,<5.3' 'wagtail~=${{ matrix.wagtail }}.0' ./connectors/django
+      - name: Native Wagtail pages, forms and themed guides
+        working-directory: connectors/django
+        env:
+          DJANGO_SETTINGS_MODULE: tests.wagtail_settings
+          PYTHONPATH: .
+        run: python -m django test tests.wagtail_smoke -v2
+
+  browser:
+    name: Django setup UI / Arabic and English
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+        working-directory: tools/seo-render
+      - run: npx playwright install --with-deps chromium
+        working-directory: tools/seo-render
+      - name: Site-scoped setup and capability states
+        env:
+          NODE_PATH: ${{ github.workspace }}/tools/seo-render/node_modules
+        run: node tests/ui/seo-django-connector.test.js

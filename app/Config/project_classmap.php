@@ -1,6 +1,8 @@
 <?php
 // Generated release map. Rebuild via tools/build_project_classmap.php after code changes.
 return [
+    'DjangoConnectorBundle' => dirname(__DIR__,2).'/app/Services/AutoFix/DjangoConnectorBundle.php',
+    'SeoConnectorCapabilities' => dirname(__DIR__,2).'/app/Services/SeoExpert/SeoConnectorCapabilities.php',
     'SeoRenderedPageReader' => dirname(__DIR__,2).'/app/Services/Seo/SeoRenderedPageReader.php',
     'SeoPublicationVisibility' => dirname(__DIR__,2).'/app/Services/SeoExpert/SeoPublicationVisibility.php',
     'SeoEditorialReview' => dirname(__DIR__,2).'/app/Services/SeoExpert/SeoEditorialReview.php',

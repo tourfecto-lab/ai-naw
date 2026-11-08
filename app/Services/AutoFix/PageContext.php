@@ -83,6 +83,7 @@ class PageContext
             $content = $this->clean($m->getAttribute('content'));
             if ($name === 'tourfecto-connector') { $out['connector_version']=$content; }
             if ($name === 'tourfecto-connector-features') { $out['connector_features']=$content; }
+            if ($name === 'tourfecto-connector-platform') { $out['connector_platform']=in_array($content,['django','php','wordpress'],true)?$content:'unknown'; }
             if ($name === 'description') {
                 $out['description'] = $content;
             } elseif ($name === 'viewport') {

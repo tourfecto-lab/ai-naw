@@ -1,0 +1,1 @@
+{% extends "test-base.html" %}{% block title %}{{ page.title }}{% endblock %}{% block content %}<h1>{{ page.title }}</h1><p>{{ page.body }}</p><form method="post" action="/contact/">{% csrf_token %}<input name="name"><button>Contact</button></form>{% endblock %}

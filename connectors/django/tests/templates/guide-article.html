@@ -1,0 +1,1 @@
+{% extends "test-base.html" %}{% block title %}{{ tourfecto_article.title }}{% endblock %}{% block content %}<article data-tourfecto-guide><h1>{{ tourfecto_article.title }}</h1>{{ tourfecto_article.body_html }}{% for link in tourfecto_article.related_links %}<a href="{{ link.url }}">{{ link.title }}</a>{% endfor %}</article>{% endblock %}
