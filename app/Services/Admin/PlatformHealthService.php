@@ -11,15 +11,18 @@
  */
 class PlatformHealthService
 {
+    /** تكاملات "required" في الريجستري بس اختيارها قرار المالك (مش عطل): لو ناقصة تبقى warn مش fail */
+    private const OWNER_CHOICE_INTEGRATIONS = ['paymob'];
+
     /** @var Database */
     private $db;
     /** @var string */
     private $root;
 
-    public function __construct(?Database $db = null)
+    public function __construct(?Database $db = null, ?string $root = null)
     {
         $this->db = $db ?: Database::getInstance();
-        $this->root = defined('ROOT_PATH') ? ROOT_PATH : dirname(__DIR__, 3);
+        $this->root = $root ?: (defined('ROOT_PATH') ? ROOT_PATH : dirname(__DIR__, 3));
     }
 
     public function report(): array
@@ -37,7 +40,8 @@ class PlatformHealthService
             'server' => $this->server(),
             'database' => $this->schema(),
         ];
-        $counts = ['ok' => 0, 'warn' => 0, 'fail' => 0];
+        // protected = حماية تلقائية شغالة (زي إيقاف الحملة بسبب الراجع): مش مشكلة ومش بتأثر على الحالة العامة
+        $counts = ['ok' => 0, 'warn' => 0, 'fail' => 0, 'protected' => 0];
         foreach ($sections as $s) {
             foreach ($s['checks'] as $c) {
                 $counts[$c['status']] = ($counts[$c['status']] ?? 0) + 1;
@@ -191,7 +195,7 @@ class PlatformHealthService
         $enabled = $set['enabled'] === '1';
         $missing = $enabled ? 'fail' : 'warn';
         $paused = $store->get('outreach_paused_reason', '') === 'bounces';
-        $add('enabled', 'تفعيل الحملة', $enabled ? 'ok' : 'warn', $enabled ? 'الإرسال التلقائي مفعّل؛ باقي الشروط لازم تتحقق.' : ($paused ? 'الحملة متوقفة بعد ارتفاع الإيميلات الراجعة.' : 'الإرسال التلقائي مقفول.'),
+        $add('enabled', 'تفعيل الحملة', $enabled ? 'ok' : ($paused ? 'protected' : 'warn'), $enabled ? 'الإرسال التلقائي مفعّل؛ باقي الشروط لازم تتحقق.' : ($paused ? 'الحملة متوقفة بعد ارتفاع الإيميلات الراجعة.' : 'الإرسال التلقائي مقفول.'),
             $paused ? 'نضّف الإيميلات الراجعة وراجع سمعة المرسل قبل إعادة التفعيل من تسويق المنصة.' : 'راجع زر تشغيل الإرسال في /admin/growth.');
 
         $tz = null;
@@ -243,11 +247,12 @@ class PlatformHealthService
                 FROM platform_leads");
             $n = $rows[0];
             $ready = (int) $n['ready_new'] + (int) $n['due_followups'];
-            $add('leads', 'الشركات الجاهزة للإرسال', $ready ? 'ok' : 'warn',
+            $add('leads', 'الشركات الجاهزة للإرسال', $ready ? 'ok' : ($paused ? 'protected' : 'warn'),
                 'جاهزة مبدئيًا الآن: ' . $ready . ' (جديدة: ' . $n['ready_new'] . '، متابعات مستحقة: ' . $n['due_followups'] . '). متابعات لسه ميعادها مجاش: ' . $n['future_followups'] . '، بدون إيميل: ' . $n['missing_email'] . '، لسه ما اتفحصتش: ' . $n['unscanned'] . ' من إجمالي ' . $n['total'] . '. فحص الدومين وحالة الشركة ممكن يمنع الإرسال لاحقًا.',
                 'افتح تسويق المنصة وراجع تشخيص الشركات والإيميلات؛ وجود إيميل لوحده مش كفاية للإرسال.');
             $waiting = $set['require_approval'] !== '0' ? (int) $n['awaiting_approval'] : 0;
-            $add('approval', 'موافقات الإرسال', $waiting ? 'warn' : 'ok',
+            // الحملة موقوفة حماية: الموافقة على شركات جديدة مالهاش لازمة دلوقتي (مش مشكلة)
+            $add('approval', 'موافقات الإرسال', $waiting ? ($paused ? 'protected' : 'warn') : 'ok',
                 $set['require_approval'] === '0' ? 'الموافقة اليدوية غير مطلوبة.' : 'شركات متشخّصة وعندها إيميل ومستنية موافقتك: ' . $waiting . '.',
                 'افتح فلتر «مستنية موافقتي» في تسويق المنصة وراجع الشركات قبل الموافقة.');
         } catch (Throwable $e) {
@@ -267,7 +272,7 @@ class PlatformHealthService
             $add('delivery', 'محاولات الإرسال الفاشلة', (int) $m['failed_day'] > 0 ? 'warn' : 'ok', 'محاولات فاشلة خلال آخر ٢٤ ساعة: ' . $m['failed_day'] . '. قبول SMTP لا يثبت الوصول لصندوق الوارد.', 'راجع سجل البريد وسجل platform_outreach لمعرفة سبب الفشل؛ الفحص لا يرسل رسائل تجربة.');
             $bounces = $read("SELECT COUNT(*) n FROM platform_leads WHERE status='bounced' AND updated_at>=DATE_SUB(NOW(), INTERVAL 7 DAY)")[0]['n'];
             $blocked = (int) $m['sent_week'] >= 30 && (int) $bounces / max(1, (int) $m['sent_week']) > 0.08;
-            $add('bounces', 'حماية الإيميلات الراجعة', $blocked ? $missing : 'ok', $blocked ? 'الإرسال هيتوقف تلقائيًا: نسبة الراجع أكتر من ٨٪ بعد ٣٠ إرسال على الأقل خلال أسبوع.' : 'مفيش منع حالي حسب حد الإيميلات الراجعة.', 'راجع ونضّف الإيميلات الراجعة؛ لا تتجاوز الحماية لزيادة الإرسال.');
+            $add('bounces', 'حماية الإيميلات الراجعة', ($blocked || $paused) ? 'protected' : 'ok', $paused ? 'الحماية شغالة: الإرسال موقوف تلقائيًا بعد ارتفاع الإيميلات الراجعة، وده معمول لحماية سمعة الدومين مش عطل.' : ($blocked ? 'الإرسال هيتوقف تلقائيًا: نسبة الراجع أكتر من ٨٪ بعد ٣٠ إرسال على الأقل خلال أسبوع.' : 'مفيش منع حالي حسب حد الإيميلات الراجعة.'), 'راجع ونضّف الإيميلات الراجعة؛ لا تتجاوز الحماية لزيادة الإرسال.');
         } catch (Throwable $e) {
             $add('messages', 'سجل الإرسال والحد اليومي', 'fail', 'تعذر قراءة سجل الرسائل أو بيانات الراجع.', 'راجع جداول platform_lead_messages وplatform_leads وصلاحيات القراءة.');
         }
@@ -280,7 +285,7 @@ class PlatformHealthService
     {
         $checks = [];
         $items = [];
-        $registryFile = (defined('APP_PATH') ? APP_PATH : $this->root . '/app') . '/Config/integrations.php';
+        $registryFile = $this->root . '/app/Config/integrations.php';
         $registry = is_file($registryFile) ? (array) (require $registryFile) : [];
         $last = [];
         try {
@@ -309,13 +314,21 @@ class PlatformHealthService
                 'fails_in_row' => (int) ($chk['fails_in_row'] ?? 0),
             ];
         }
-        $missingRequired = array_values(array_filter($items, fn ($i) => $i['importance'] === 'required' && !$i['configured']));
+        $missingAll = array_values(array_filter($items, fn ($i) => $i['importance'] === 'required' && !$i['configured']));
+        $missingRequired = array_values(array_filter($missingAll, fn ($i) => !in_array($i['key'], self::OWNER_CHOICE_INTEGRATIONS, true)));
+        $ownerChoice = array_values(array_filter($missingAll, fn ($i) => in_array($i['key'], self::OWNER_CHOICE_INTEGRATIONS, true)));
         $broken = array_values(array_filter($items, fn ($i) => $i['configured'] && $i['last_check_ok'] === false));
         if ($missingRequired) {
             $checks[] = $this->c('integrations_required', 'التكاملات الأساسية', 'fail', 'ناقص: ' . implode('، ', array_column($missingRequired, 'label')),
                 'الأدمن ← التكاملات: حط مفاتيحهم ودوس اختبار.');
         } else {
             $checks[] = $this->c('integrations_required', 'التكاملات الأساسية', 'ok', 'كلها متظبطة');
+        }
+        if ($ownerChoice) {
+            // مش عطل: المنصة شغالة من غيره، بس قرار ناقص منك
+            $checks[] = $this->c('integrations_owner_choice', 'تكامل لسه ما اخترتوش', 'warn',
+                'لسه متفعلش: ' . implode('، ', array_column($ownerChoice, 'label')) . ' (المنصة شغالة من غيره، بس الميزة دي مقفولة لحد ما تقرر)',
+                'قرار منك: لو عايز العملاء في مصر يدفعوا أونلاين حط مفاتيح Paymob في الأدمن ← التكاملات. لو مش عايزه دلوقتي سيبه وماتعملش حاجة.');
         }
         if ($broken) {
             $checks[] = $this->c('integrations_broken', 'اختبار التكاملات', 'fail', 'بيفشل: ' . implode('، ', array_column($broken, 'label')),
@@ -414,10 +427,23 @@ class PlatformHealthService
     {
         $checks = [];
         try {
-            $n = (new ErrorLogService($this->root . '/storage/logs'))->errorCount(60);
-            $status = $n >= 100 ? 'fail' : ($n >= 20 ? 'warn' : 'ok');
-            $checks[] = $this->c('app_errors', 'أخطاء النظام (آخر ساعة)', $status,
-                $n === 0 ? 'مفيش' : "{$n} خطأ", $status !== 'ok' ? 'الأدمن ← أخطاء النظام: شوف إيه اللي بيتكرر.' : null);
+            $log = new ErrorLogService($this->root . '/storage/logs');
+            $n = $log->errorCount(60);
+            $loops = (new ErrorLoopDetector($log))->loops();
+            // غلط واحد بيتكرر مش 96 مشكلة: بنعدّه لوحده (وليه تنبيه واحد للمالك) ونحكم على الباقي بحجمه الحقيقي
+            $inLoops = array_sum(array_column($loops, 'count'));
+            $rest = max(0, $n - $inLoops);
+            $status = $rest >= 100 ? 'fail' : ($rest >= 20 || $loops ? 'warn' : 'ok');
+            if ($loops) {
+                $top = $loops[0];
+                $msg = 'غلط واحد بيتكرر ' . $top['count'] . ' مرة في ' . $top['area'] . ' (' . mb_substr($top['message'], 0, 80) . ')' . ($rest ? "، وباقي الأخطاء {$rest}" : '');
+                $chk = $this->c('app_errors', 'أخطاء النظام (آخر ساعة)', $status, $msg, 'تنبيه واحد اتبعتلك؛ ابعت اسم المكان ده لمبرمجك. ده مش بيوقف المنصة.');
+                $chk['loop'] = true;
+                $checks[] = $chk;
+            } else {
+                $checks[] = $this->c('app_errors', 'أخطاء النظام (آخر ساعة)', $status,
+                    $n === 0 ? 'مفيش' : "{$n} خطأ", $status !== 'ok' ? 'الأدمن ← أخطاء النظام: شوف إيه اللي بيتكرر.' : null);
+            }
         } catch (Throwable $e) {
         error_log('[PlatformHealthService] ignored error: ' . $e->getMessage());
         }

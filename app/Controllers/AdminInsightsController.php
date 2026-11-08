@@ -24,6 +24,18 @@ class AdminInsightsController extends Controller
         return $this->success($report);
     }
 
+    /** GET /api/admin/insights/autopilot - ملخص الطيار الآلي (نفس محتوى رسالة المالك اليومية) لصفحة الأدمن الرئيسية */
+    public function autopilot(array $params = []): array
+    {
+        $d = (new OwnerDigestService())->collect();
+        $heal = new SelfHealService();
+        $d['parked_jobs'] = array_map(fn ($j) => [
+            'id' => (int) $j['id'], 'job_class' => $j['job_class'], 'reason' => mb_substr((string) $j['last_error'], 0, 240), 'created_at' => $j['created_at'],
+        ], $heal->parkedJobs(10));
+        $d['last_sent'] = (new SystemSettingsService())->get('owner_digest_last_sent', '');
+        return $this->success($d);
+    }
+
     /** POST /api/admin/insights/health/check-integrations - اختبار كل التكاملات المتظبطة دلوقتي */
     public function checkIntegrations(array $params = []): array
     {

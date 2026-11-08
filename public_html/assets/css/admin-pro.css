@@ -361,6 +361,7 @@ body.hide-balances .is-money { filter: blur(8px); user-select: none; pointer-eve
 .ai-dot.ok { background: var(--ap-good); }
 .ai-dot.warn { background: var(--ap-warn); box-shadow: 0 0 0 3px var(--panel-warning-light); }
 .ai-dot.fail { background: var(--ap-bad); box-shadow: 0 0 0 3px var(--panel-danger-light); }
+.ai-dot.protected { background: #3b82f6; box-shadow: 0 0 0 3px rgba(59,130,246,.18); }
 .ai-dot.pending, .ai-dot.off { background: var(--ap-line-strong); }
 
 .ai-banner { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 16px 18px; border-radius: 14px; margin-bottom: 16px; border: 1px solid var(--ap-line); background: var(--ap-surface); }

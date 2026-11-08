@@ -3,13 +3,14 @@
  * Tourfecto - حارس لوحة الأدمن (كل 10 دقايق من المنظّم)
  *
  *  1) اختبار تلقائي للتكاملات المتظبطة (كل 6 ساعات لكل تكامل) - النتيجة في صفحة صحة المنصة.
+ *  1.5) الإصلاح الذاتي الآمن (SelfHealService).
  *  2) تقييم التنبيهات (AdminAlertService) والإبلاغ بالإيميل/الإشعارات/الواتساب.
  *  3) تنظيف سجل البريد القديم.
  */
 
 require_once __DIR__ . '/bootstrap.php';
 
-$out = ['integration_checks' => 0, 'alerts' => null];
+$out = ['integration_checks' => 0, 'self_heal' => null, 'alerts' => null];
 try {
     // 1) التكاملات
     if (class_exists('IntegrationsController') && class_exists('IntegrationManager')) {
@@ -29,6 +30,15 @@ try {
             if ($ctrl->runAutomatedCheck($key) !== null) {
                 $out['integration_checks']++;
             }
+        }
+    }
+
+    // 1.5) إصلاح ذاتي للحالات الآمنة فقط (طابور/قفل/حالة كرون عالقة). مفيش رسائل ولا فلوس ولا migrations.
+    if (class_exists('SelfHealService')) {
+        try {
+            $out['self_heal'] = (new SelfHealService())->run();
+        } catch (Throwable $e) {
+            fwrite(STDERR, 'admin_watchdog self_heal: ' . $e->getMessage() . "\n");
         }
     }
 
