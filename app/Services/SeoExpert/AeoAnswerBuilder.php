@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__.'/../SeoProfessional/AeoAnswerQuality.php';
 /**
  * مسودة أسئلة وإجابات (AEO) من حقول فعلية في صفحة الرحلة، وبناء FAQPage بعد مراجعة بشرية.
  * القواعد:
@@ -6,7 +7,7 @@
  *  2) الإجابة بتقتبس القيمة حرفيًا: ما بنضيفش سعر أو موعد أو سياسة إلغاء أو رقم مش موجود في الدليل.
  *  3) الحقل المفقود ما بيتولّدش له إجابة، بيرجع في `missing` برسالة "بيانات ناقصة: أضف X".
  *  4) مفيش نشر هنا: الدالة بترجّع مسودة أو كود جاهز للنسخ فقط.
- * منطق صرف: بلا شبكة ولا قاعدة بيانات ولا AI. الاستخراج إنجليزي حاليًا؛ اللغات التانية unsupported_language.
+ * منطق صرف: بلا شبكة ولا قاعدة بيانات ولا AI. الاستخراج من أدلة صريحة بالعربية والإنجليزية والألمانية والفرنسية والإيطالية؛ الباقي unsupported_language.
  */
 final class AeoAnswerBuilder
 {
@@ -32,7 +33,8 @@ final class AeoAnswerBuilder
     {
         $lang = strtolower(substr((string) ($page['lang'] ?? ''), 0, 2));
         $url = (string) ($page['url'] ?? '');
-        $base = ['url' => $url, 'readiness' => self::readiness($page), 'note' => self::NOTE];
+        $base = ['url' => $url, 'readiness' => self::readiness($page), 'note' => self::NOTE, 'answer_quality' => AeoAnswerQuality::inspect($page)];
+        if (in_array($lang, ['de','fr','it'], true)) return self::draftEuropean($page, $base, $lang);
         if ($lang !== '' && !in_array($lang, ['en', 'ar'], true)) {
             return $base + ['state' => 'unsupported_language', 'pairs' => [], 'missing' => []];
         }
@@ -74,6 +76,28 @@ final class AeoAnswerBuilder
             }
         }
         return $base + ['state' => $pairs ? 'drafted' : 'no_stated_facts', 'trip' => $name, 'pairs' => array_values($pairs), 'missing' => $missing];
+    }
+
+
+    /** Explicit labels only. Answers quote evidence; no translation creates new commercial facts. */
+    private static function draftEuropean(array $page,array $base,string $lang): array
+    {
+        $name=self::name($page);if($name==='')return $base+['state'=>'no_trip_found','pairs'=>[],'missing'=>[]];
+        $patterns=[
+            'de'=>['duration'=>'Dauer\s*:\s*(\d+(?:[.,]\d+)?\s*(?:Stunden?|Tage?|Nächte?|Minuten?))','cancellation'=>'Stornierung\s*:\s*((?:Kostenlos|Kostenfrei)\s+bis\s+\d+\s*(?:Stunden?|Tage?))','pickup'=>'Abholung\s*:\s*((?:Vom|Ab)\s+(?:Ihrem\s+)?Hotel)','guide'=>'(?:Reiseleitung|Guide)\s*:\s*((?:Lizenzierte[rn]?|Zertifizierte[rn]?|Private[rn]?)\s+[\p{L}-]+)'],
+            'fr'=>['duration'=>'Durée\s*:\s*(\d+(?:[.,]\d+)?\s*(?:heures?|jours?|nuits?|minutes?))','cancellation'=>'Annulation\s*:\s*(Gratuite?\s+jusqu[’\x{0027}]à\s+\d+\s*(?:heures?|jours?))','pickup'=>'Prise en charge\s*:\s*((?:Depuis|À partir de)\s+(?:votre\s+)?(?:hôtel|hébergement))','guide'=>'Guide\s*:\s*((?:Agréé|Certifié|Privé)\s+[\p{L}-]+)'],
+            'it'=>['duration'=>'Durata\s*:\s*(\d+(?:[.,]\d+)?\s*(?:ore|giorni|notti|minuti))','cancellation'=>'Cancellazione\s*:\s*(Gratuita\s+fino a\s+\d+\s*(?:ore|giorni))','pickup'=>'Prelievo\s*:\s*((?:Dal|Dall[’\x{0027}])\s*(?:vostro\s+)?(?:hotel|alloggio))','guide'=>'Guida\s*:\s*((?:Autorizzata|Certificata|Privata)\s+[\p{L}-]+)'],
+        ];
+        $questions=[
+            'de'=>['duration'=>"Wie lange dauert {$name}?",'price'=>"Was kostet {$name}?",'cancellation'=>"Welche Stornierungsbedingungen gelten für {$name}?",'pickup'=>"Welche Abholung bietet {$name}?",'guide'=>"Wer begleitet {$name}?"],
+            'fr'=>['duration'=>"Quelle est la durée de {$name} ?",'price'=>"Quel est le prix de {$name} ?",'cancellation'=>"Quelles sont les conditions d’annulation de {$name} ?",'pickup'=>"Quelle prise en charge propose {$name} ?",'guide'=>"Qui accompagne {$name} ?"],
+            'it'=>['duration'=>"Quanto dura {$name}?",'price'=>"Quanto costa {$name}?",'cancellation'=>"Quali sono le condizioni di cancellazione di {$name}?",'pickup'=>"Quale prelievo offre {$name}?",'guide'=>"Chi accompagna {$name}?"],
+        ];
+        $pairs=[];$text=(string)($page['text']??'');$url=(string)($page['url']??'');
+        foreach($patterns[$lang] as $kind=>$pattern)if(preg_match('~'.$pattern.'~iu',$text,$m))$pairs[$kind]=['id'=>$kind,'kind'=>$kind,'question'=>$questions[$lang][$kind],'answer'=>trim($m[1]),'source'=>'page text: '.$kind.' ('.$url.')','evidence'=>$m[0],'status'=>'draft'];
+        $offer=self::offer($page);if($offer!==null){$amount=trim($offer['currency'].' '.$offer['price']);$pairs['price']=['id'=>'price','kind'=>'price','question'=>$questions[$lang]['price'],'answer'=>$amount,'source'=>'schema: '.$offer['field'],'evidence'=>'offers '.$offer['field'].' = '.$amount,'status'=>'draft'];}
+        $missing=[];foreach(self::ADD as $kind=>[$ar,$en])if(!isset($pairs[$kind]))$missing[]=['kind'=>$kind,'add_ar'=>'بيانات ناقصة: أضف '.$ar,'add_en'=>'Missing explicit source fact: '.$en];
+        return $base+['state'=>$pairs?'drafted':'no_stated_facts','trip'=>$name,'pairs'=>array_values($pairs),'missing'=>$missing];
     }
 
     /**

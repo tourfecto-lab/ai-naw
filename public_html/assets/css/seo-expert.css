@@ -63,3 +63,11 @@
  .se-catalog-modes{gap:4px}.se-catalog-modes .p-btn{padding:10px 8px}
  #seoImpact{gap:20px}
 }
+
+/* Evidence tools share the selected SEO site and stay readable on narrow screens. */
+#seoProfessionalRoot { overflow-wrap: anywhere; min-width: 0; margin-top: 1rem; }
+#seoProfessionalRoot textarea, #seoProfessionalRoot select { box-sizing: border-box; display: block; width: 100%; max-width: 100%; margin-block: .4rem .8rem; }
+#seoProfessionalRoot pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+#seoProfessionalRoot details { margin-block: .8rem; }
+#seoProfessionalRoot summary { cursor: pointer; font-weight: 600; }
+#seoProfessionalRoot button { margin: .3rem; }

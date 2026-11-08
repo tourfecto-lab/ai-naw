@@ -186,3 +186,67 @@ The first suite uses real Django middleware/client requests with a test-only
 in-process cache. The separate Wagtail suite uses a real Page, native theme,
 SQLite and catch-all routing. Tests must not contact a customer website or a
 production Tourfecto API.
+
+## International versions (1.1.0)
+
+The `international` feature applies explicit, source-verified and approved
+per-page hreflang maps from Tourfecto. It does not generate translated URLs or
+change canonicals. Native alternate conflicts are retained unless the exact
+map was approved for replacement. After `tourfecto_refresh`, verify the public
+pages from the Tourfecto locale panel. Approval alone is not delivery evidence.
+Removing the map removes connector-owned alternate tags on fresh responses;
+clear any upstream full-page cache as part of rollback.
+
+## Optional backend outcome receipts (1.1.0)
+
+This is a separate, default-off server integration for your booking application.
+The site developer must wire confirmed business events into a **durable outbox**
+inside the same database transaction as the inquiry/booking/payment. The package
+does not create that outbox or hook checkout automatically. Send asynchronously
+after commit, in booking/payment order, retaining the immutable event until
+acknowledged. Retry with backoff, the same event ID and body, and a fresh request
+timestamp. Never put the signing secret in visitor HTML or JavaScript.
+
+```python
+import os
+
+TOURFECTO_OUTCOMES = {
+    "ENABLED": False,  # Set True after server integration and staging verification.
+    "WEBSITE_ID": 123,
+    "ENDPOINT": "https://your-platform.example/api/seo-professional/outcomes/123",
+    "KEY_ID": os.environ.get("TOURFECTO_OUTCOME_KEY_ID", ""),
+    "SECRET": os.environ.get("TOURFECTO_OUTCOME_SECRET", ""),
+}
+```
+
+Generate credentials once in the selected site's outcome panel. These are
+separate from the SEO read token. In your outbox worker:
+
+```python
+from tourfecto_connector.outcomes import OutcomeDeliveryError, send_event
+
+# This payload must already be durably stored, with opaque IDs and a real UTC time.
+# USD 125.00 uses 12500 integer minor units. Preserve the same payload on retry.
+try:
+    acknowledgement = send_event(stored_event_payload)
+except OutcomeDeliveryError:
+    # Leave the outbox row pending, retry with backoff, and alert after repeated failures.
+    pass
+else:
+    if acknowledgement["received"]:
+        mark_outbox_row_delivered()
+```
+
+Allowed event types are `inquiry`, `booking`, `payment`, `refund`, `cancel`.
+Only payment/refund events carry `payment_id`, `amount_minor`, `currency`.
+Use opaque identifiers of 8–100 ASCII letters/digits/underscore/hyphen; do not
+send names, phone numbers, email addresses, or raw customer data. Event times
+use `YYYY-MM-DDTHH:MM:SSZ`. Refunds must reference the same payment, object and
+currency and cannot exceed the paid amount. A cancellation does not refund money.
+
+Page/channel attribution is optional and requires explicit first-party consent:
+`tracking_consent=True`, a same-site `page_url` without query data, and a
+`channel` of `organic`, `direct`, `referral`, or `unknown`. The platform validates
+the website identity again. Channels are reported by your backend; they are not
+independent proof of organic traffic or SEO causality. Silence does not prove
+zero bookings or complete tracking. No external traffic is sent from middleware.

@@ -292,11 +292,9 @@ class AuditChecksService
         $sitemapUrl = $this->detectSitemapUrl($robotsBody, $origin);
         if ($sitemapUrl !== '') {
             $sm = $this->http($sitemapUrl, 8, false, false);
-            $isXml = $sm['body'] !== null && (stripos($sm['body'], '<urlset') !== false || stripos($sm['body'], '<sitemapindex') !== false);
-            $urlCount = 0;
-            if ($isXml) {
-                $urlCount = substr_count((string) $sm['body'], '<loc>');
-            }
+            $parsedSitemap = SeoTechnicalGraph::sitemap((string)($sm['body'] ?? ''));
+            $isXml = $parsedSitemap['state'] === 'valid';
+            $urlCount = count($parsedSitemap['pages']) + count($parsedSitemap['sitemaps']);
             $this->add('seo', 'sitemap_status', 'صلاحية خريطة الموقع (Sitemap.xml)', $sm['code'] < 400 && $isXml ? 'pass' : 'fail', $isXml ? 'info' : 'medium', $isXml ? "صالح وبيحتوي على {$urlCount} رابط" : "sitemap مش صالح (HTTP {$sm['code']} أو مش XML)");
         } else {
             $this->add('seo', 'sitemap_status', 'صلاحية خريطة الموقع (Sitemap.xml)', 'warn', 'low', 'مفيش sitemap.xml ظاهر');

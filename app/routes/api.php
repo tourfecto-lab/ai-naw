@@ -270,6 +270,13 @@ $router->get('/api/website-optimizer/history', 'WebsiteOptimizerController', 'hi
 $router->get('/api/website-optimizer/fixes', 'WebsiteOptimizerController', 'listFixes', ['AuthMiddleware']);
 $router->post('/api/website-optimizer/fixes/{id}/status', 'WebsiteOptimizerController', 'updateFixStatus', ['AuthMiddleware']);
 // تنفيذ الإصلاحات تلقائي على موقع WordPress (Tourfecto Edge)
+// Owner-scoped SEO workflows; anonymous backend receipts use HMAC, never session authentication.
+$router->get('/api/seo-professional/sites/{website_id}', 'SeoProfessionalController', 'overview', ['AuthMiddleware']);
+$router->post('/api/seo-professional/sites/{website_id}/outcomes', 'SeoProfessionalController', 'outcomes', ['AuthMiddleware']);
+$router->post('/api/seo-professional/sites/{website_id}/workflow', 'SeoProfessionalController', 'workflow', ['AuthMiddleware']);
+$router->post('/api/seo-professional/sites/{website_id}/locales', 'SeoProfessionalController', 'locales', ['AuthMiddleware']);
+$router->post('/api/seo-professional/outcomes/{website_id}', 'SeoProfessionalController', 'receive');
+
 $router->get('/api/edge/rules', 'EdgeFixController', 'rules');
 $router->get('/api/website-optimizer/edge/status', 'EdgeFixController', 'status', ['AuthMiddleware']);
 $router->get('/api/website-optimizer/edge/plugin', 'EdgeFixController', 'plugin', ['AuthMiddleware']);

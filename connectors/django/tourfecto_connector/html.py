@@ -107,6 +107,29 @@ def transform_html(source, page_rules, *, site_url, features="body links", guide
         if "guides" in features.split():
             additions.extend(('<link rel="sitemap" type="application/xml" href="' + escape(site_url + "/guides/sitemap.xml") + '">',
                               '<link rel="alternate" type="text/html" title="Guides" href="' + escape(site_url + "/guides/") + '">'))
+        locale_map = page_rules.get("hreflang", {})
+        locale_seen = set()
+        locale_conflict = False
+        for token in document.tokens:
+            if token["tag"] != "link" or not (head["end"] <= token["start"] < head["close_start"]) or token["protected"]:
+                continue
+            attrs = token["attrs"]
+            if "data-tourfecto-alternate" in attrs:
+                edits.append((token["start"], token["end"], ""))
+                continue
+            code = next((k for k in locale_map if k.lower() == (attrs.get("hreflang") or "").lower()), None)
+            if code is None or "alternate" not in (attrs.get("rel") or "").lower().split():
+                continue
+            if page_rules.get("hreflang_replace") is True:
+                edits.append((token["start"], token["end"], ""))
+            elif attrs.get("href") == locale_map[code]:
+                locale_seen.add(code)
+            else:
+                locale_conflict = True
+        if not locale_conflict:
+            for code, href in locale_map.items():
+                if code not in locale_seen:
+                    additions.append('<link rel="alternate" data-tourfecto-alternate="1" hreflang="' + escape(code) + '" href="' + escape(href) + '">')
         names = {"tourfecto-connector", "tourfecto-connector-features", "tourfecto-connector-platform", "tourfecto-guide-layout"}
         for key in ("description", "viewport"):
             if page_rules.get(key):

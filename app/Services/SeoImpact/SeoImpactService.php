@@ -97,6 +97,7 @@ final class SeoImpactService {
         try {
             $periods=SeoImpactRules::periods($m['change_date'],(int)$m['window_days']);$source=new SeoImpactSources($this->db);$search=$source->search($m,$periods);$analytics=$source->analytics($m,$periods);
             $out=['periods'=>$periods,'search'=>$search,'analytics'=>$analytics,'bookings'=>$this->bookingReport($m,$periods),'ai'=>$this->aiReport($m,$periods),'differences'=>[],'causality_proven'=>false,'collected_at'=>gmdate('c')];
+            try{$external=new SeoExternalOutcomes($this->db);$out['external_outcomes']=['before'=>$external->period($uid,$wid,$m['page_path'],$periods['before']['start'],$periods['before']['end']),'after'=>$external->period($uid,$wid,$m['page_path'],$periods['after']['start'],$periods['after']['end'])];}catch(Throwable $e){$out['external_outcomes']=['state'=>'not_configured_or_unavailable'];}
             foreach(['search'=>['clicks','impressions','ctr','position'],'analytics'=>['sessions','goal_session_rate','key_events','purchase_events']] as $name=>$fields)foreach($fields as $field)$out['differences'][$name][$field]=SeoImpactRules::difference($out[$name]['before'][$field]??null,$out[$name]['after'][$field]??null,in_array($field,['ctr','goal_session_rate'],true));
             $hasComparable=false;foreach($out['differences'] as $diffs)foreach($diffs as $diff)if($diff['state']!=='not_comparable')$hasComparable=true;
             $status=!$periods['ready']?'waiting_period':($hasComparable?'reported':'sources_unavailable');

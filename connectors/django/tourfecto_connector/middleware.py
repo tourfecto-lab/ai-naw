@@ -78,7 +78,7 @@ class TourfectoSeoMiddleware:
             from .views import guides_ready
             ready = guides_ready(config)
             transformed = transform_html(source, fields, site_url=config["SITE_URL"],
-                                         features="body links guides" if ready else "body links",
+                                         features="body links guides international" if ready else "body links international",
                                          guide_layout="configured" if ready else "")
             if transformed != source:
                 response.content = transformed.encode("utf-8")

@@ -14,10 +14,11 @@ final class DjangoContractFixtureDatabase
     {
         $query = strtolower($sql);
         if (str_contains($query, 'information_schema.tables')) {
-            return str_contains($query, "table_name='seo_expert_tasks'") ? [['present'=>1]] : [];
+            return str_contains($query, "table_name='seo_expert_tasks'") || str_contains($query, "table_name='seo_external_locale_maps'") ? [['present'=>1]] : [];
         }
         if (str_contains($query, 'information_schema.columns') || str_contains($query, 'auto_seo_applied_fixes')
             || str_contains($query, 'from seo_expert_sites') || str_contains($query, 'from ai_articles')) return [];
+        if (str_contains($query, 'seo_external_locale_maps')) return $this->withdrawn ? [] : [['map_json'=>json_encode(['en-GB'=>'https://trips.example/trips/red-sea/','de-DE'=>'https://trips.example/de/rotes-meer/']),'replace_existing'=>false]];
         if (str_contains($query, "kind='metadata'")) {
             if ($this->withdrawn) return [];
             return [
