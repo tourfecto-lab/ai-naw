@@ -733,16 +733,24 @@
                 const m = modal('<h3>الباسورد - ' + esc(a.email) + '</h3>' +
                     '<label class="ap-chk" style="display:block;margin:8px 0"><input type="radio" name="acPwM" value="link" checked> ابعتله رابط يعيّن منه باسورد جديد على إيميله (الأفضل)</label>' +
                     '<label class="ap-chk" style="display:block;margin:8px 0"><input type="radio" name="acPwM" value="set"> حط باسورد جديد بنفسك</label>' +
-                    '<div id="acPwBox" style="display:none"><div style="display:flex;gap:8px"><input class="p-input ap-mono" id="acPw" dir="ltr" minlength="8" autocomplete="new-password"><button class="p-btn outline xs" data-gen type="button">توليد</button></div><div class="ap-sub">كل جلسات الحساب هتتقفل. ابعتله الباسورد بطريقة آمنة.</div></div>' +
+                    '<div id="acPwBox" style="display:none"><div style="display:flex;gap:8px"><input class="p-input ap-mono" id="acPw" dir="ltr" minlength="8" autocomplete="new-password"><button class="p-btn outline xs" data-gen type="button">توليد</button></div><div class="ap-sub">8 حروف على الأقل. كل جلسات الحساب هتتقفل. ابعتله الباسورد بطريقة آمنة.</div></div>' +
+                    '<div id="acPwErr" role="alert" style="display:none;color:var(--ap-red,#d92d20);font-size:13px;margin-top:8px"></div>' +
                     '<div class="ap-actions"><button class="p-btn outline" data-x>إلغاء</button><button class="p-btn primary" data-ok>تنفيذ</button></div>');
                 const mode = () => ($('input[name=acPwM]:checked', m.bg) || {}).value;
                 m.bg.addEventListener('change', () => { $('#acPwBox', m.bg).style.display = mode() === 'set' ? 'block' : 'none'; if (mode() === 'set' && !$('#acPw', m.bg).value) $('#acPw', m.bg).value = gen(); });
                 $('[data-gen]', m.bg).onclick = () => { $('#acPw', m.bg).value = gen(); };
                 $('[data-x]', m.bg).onclick = () => m.close();
-                $('[data-ok]', m.bg).onclick = async () => {
-                    const x = await api('/api/admin/insights/accounts/' + uid + '/password', 'POST', { mode: mode(), password: $('#acPw', m.bg).value });
-                    toast(x.message || x.error, x.success ? 'success' : 'error');
-                    if (x.success) m.close();
+                const okBtn = $('[data-ok]', m.bg), errBox = $('#acPwErr', m.bg);
+                const showErr = t => { errBox.textContent = t; errBox.style.display = t ? 'block' : 'none'; };
+                okBtn.onclick = async () => {
+                    showErr('');
+                    const pw = $('#acPw', m.bg).value;
+                    if (mode() === 'set' && pw.length < 8) { showErr('الباسورد لازم يكون 8 حروف على الأقل (انت كاتب ' + pw.length + '). دوس "توليد" لباسورد قوي جاهز.'); return; }
+                    okBtn.disabled = true;
+                    const x = await api('/api/admin/insights/accounts/' + uid + '/password', 'POST', { mode: mode(), password: pw });
+                    okBtn.disabled = false;
+                    if (x.success) { toast(x.message, 'success'); m.close(); }
+                    else { const t = x.message || x.error || 'حصل خطأ، جرب تاني'; showErr(t); toast(t, 'error'); }
                 };
                 return;
             }

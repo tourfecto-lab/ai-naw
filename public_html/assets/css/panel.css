@@ -476,7 +476,7 @@ table.p-table tbody tr:last-child td { border-bottom: none; }
 
 /* ============ Toasts ============ */
 #toastStack {
-    position: fixed; bottom: 22px; left: 22px; z-index: 200;
+    position: fixed; bottom: 22px; left: 22px; z-index: 2000; /* فوق النوافذ (admin-pro: 1300) عشان رسالة الخطأ تظهر وإنت جوه نافذة */
     display: flex; flex-direction: column; gap: 10px;
 }
 .toast {
