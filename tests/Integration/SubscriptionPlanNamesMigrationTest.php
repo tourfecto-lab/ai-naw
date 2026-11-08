@@ -13,7 +13,7 @@ final class SubscriptionPlanNamesMigrationTest extends TestCase
     protected function setUp(): void
     {
         $this->pdo = Database::getInstance()->getConnection();
-        $this->assertSame('tourfecto_test', $this->pdo->query('SELECT DATABASE()')->fetchColumn());
+        $this->assertSame(TOURFECTO_TEST_DB, $this->pdo->query('SELECT DATABASE()')->fetchColumn());
     }
 
     protected function tearDown(): void

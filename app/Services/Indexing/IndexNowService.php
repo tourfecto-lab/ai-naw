@@ -30,11 +30,14 @@ class IndexNowService
         if(!$live)throw new RuntimeException('No verified live indexable URLs');
         return ['payload'=>['host'=>$host,'key'=>$key,'keyLocation'=>$keyLocation,'urlList'=>$live],'skipped'=>$skipped];
     }
+    /** Endpoints are the fixed search-engine list (never customer-supplied); public so tests can pin it. */
+    public static function endpoints(): array { return array_merge(['https://api.indexnow.org/indexnow'],self::ENGINES); }
     private function post(string $endpoint,array $prepared): array {
         $payload=$prepared['payload'];
+        if(!in_array($endpoint,self::endpoints(),true))throw new InvalidArgumentException('IndexNow endpoint is not allowed');
         if($this->transport)$r=($this->transport)(['url'=>$endpoint,'method'=>'POST','body'=>json_encode($payload,JSON_UNESCAPED_SLASHES)]);
         else{
-            $ch=curl_init($endpoint);curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json'],CURLOPT_POSTFIELDS=>json_encode($payload,JSON_UNESCAPED_SLASHES),CURLOPT_TIMEOUT=>15,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_SSL_VERIFYPEER=>true]);curl_exec($ch);$r=['status'=>(int)curl_getinfo($ch,CURLINFO_HTTP_CODE),'error'=>curl_error($ch)];curl_close($ch);
+            $ch=curl_init($endpoint);curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json'],CURLOPT_POSTFIELDS=>json_encode($payload,JSON_UNESCAPED_SLASHES),CURLOPT_TIMEOUT=>15,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS]);curl_exec($ch);$r=['status'=>(int)curl_getinfo($ch,CURLINFO_HTTP_CODE),'error'=>curl_error($ch)];curl_close($ch);
         }
         $status=(int)($r['status']??0);$ok=empty($r['error'])&&in_array($status,[200,202],true);
         return ['success'=>$ok,'status'=>$status,'submitted'=>$ok?count($payload['urlList']):0,'skipped'=>$prepared['skipped'],'error'=>$ok?null:'IndexNow request failed ('.$status.')'];

@@ -28,6 +28,7 @@ class Notification extends Model
         'site_lead_new' => 'leads',
         'ai_chat_new_message' => 'leads',
         'ai_chat_channel_error' => 'system',
+        'seo_auto_failed' => 'system',
         'admin_broadcast' => 'system',
         'wallet_deposit_approved' => 'system',
         'subscription_activated' => 'system',

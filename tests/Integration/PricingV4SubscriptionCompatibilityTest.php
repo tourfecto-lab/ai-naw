@@ -11,7 +11,7 @@ final class PricingV4SubscriptionCompatibilityTest extends TestCase
     protected function setUp(): void
     {
         $this->pdo = Database::getInstance()->getConnection();
-        $this->assertSame('tourfecto_test', $this->pdo->query('SELECT DATABASE()')->fetchColumn());
+        $this->assertSame(TOURFECTO_TEST_DB, $this->pdo->query('SELECT DATABASE()')->fetchColumn());
         $this->clean();
         $statement = $this->pdo->prepare("INSERT INTO users(id,company_name,email,password_hash,status,created_at,updated_at) VALUES (?,'Catalog regression','catalog-v4@tourfecto.test','unused','active',NOW(),NOW())");
         $statement->execute([self::UID]);

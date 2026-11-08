@@ -64,7 +64,7 @@ final class SeoCycleDuplicateGuardsTest extends TestCase
         $cfg = $this->db->getConnection();
         $dsn = null;
         // second connection = the second request of a double click (a different PHP process)
-        $other = new PDO(sprintf('mysql:host=%s;dbname=%s', getenv('DB_HOST') ?: '127.0.0.1', getenv('DB_NAME') ?: 'tourfecto_test'), getenv('DB_USER') ?: 'root', getenv('DB_PASS') ?: '');
+        $other = new PDO(sprintf('mysql:host=%s;dbname=%s', getenv('DB_HOST') ?: '127.0.0.1', TOURFECTO_TEST_DB), getenv('DB_USER') ?: 'root', getenv('DB_PASS') ?: '');
         $name = 'tf_exec_' . substr(hash('sha256', $key), 0, 56);
         $this->assertTrue(ExternalExecution::lock($key), 'first request takes the site lock');
         try {

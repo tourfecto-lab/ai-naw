@@ -292,10 +292,18 @@ class AuditChecksService
         $sitemapUrl = $this->detectSitemapUrl($robotsBody, $origin);
         if ($sitemapUrl !== '') {
             $sm = $this->http($sitemapUrl, 8, false, false);
+            if (self::wasSkipped($sm)) {
+                $this->add('seo', 'sitemap_status', 'صلاحية خريطة الموقع (Sitemap.xml)', 'info', 'info', 'لم يُفحص الـ sitemap لأن وقت الفحص خلص قبل الوصول له؛ أعد الفحص للتأكد (مش مشكلة في موقعك).');
+                $sm = null;
+            }
+            if ($sm !== null) {
             $parsedSitemap = SeoTechnicalGraph::sitemap((string)($sm['body'] ?? ''));
             $isXml = $parsedSitemap['state'] === 'valid';
             $urlCount = count($parsedSitemap['pages']) + count($parsedSitemap['sitemaps']);
             $this->add('seo', 'sitemap_status', 'صلاحية خريطة الموقع (Sitemap.xml)', $sm['code'] < 400 && $isXml ? 'pass' : 'fail', $isXml ? 'info' : 'medium', $isXml ? "صالح وبيحتوي على {$urlCount} رابط" : "sitemap مش صالح (HTTP {$sm['code']} أو مش XML)");
+            }
+        } elseif (self::wasSkipped($this->http(rtrim($origin, '/') . '/sitemap.xml', 6, true, false))) {
+            $this->add('seo', 'sitemap_status', 'صلاحية خريطة الموقع (Sitemap.xml)', 'info', 'info', 'لم يُفحص الـ sitemap لأن وقت الفحص خلص؛ أعد الفحص للتأكد (مش مشكلة في موقعك).');
         } else {
             $this->add('seo', 'sitemap_status', 'صلاحية خريطة الموقع (Sitemap.xml)', 'warn', 'low', 'مفيش sitemap.xml ظاهر');
         }
@@ -345,7 +353,7 @@ class AuditChecksService
                 continue;
             }
             $resolved = $this->resolve($url, $href);
-            $isInternal = stripos($resolved, $host) !== false;
+            $isInternal = self::sameSiteHost($resolved, $host);
             if ($isInternal) {
                 $internal++;
             } else {
@@ -397,7 +405,9 @@ class AuditChecksService
         $httpUrl = 'http://' . $host . (parse_url($url, PHP_URL_PATH) ?? '/');
         $httpProbe = $this->http($httpUrl, 6, true, false);
         $httpsOk = stripos($url, 'https://') === 0;
-        if ($httpsOk) {
+        if ($httpsOk && self::wasSkipped($httpProbe)) {
+            $this->add('availability', 'http_https_redirect', 'إعادة التوجيه HTTP→HTTPS', 'info', 'info', 'لم يُفحص تحويل HTTP→HTTPS لأن وقت الفحص خلص؛ أعد الفحص للتأكد (مش مشكلة في موقعك).');
+        } elseif ($httpsOk) {
             $redirectsToHttps = $httpProbe['code'] >= 300 && $httpProbe['code'] < 400 && stripos((string) $httpProbe['body'], 'https://') !== false;
             // كشف الوجهة من الـ Location هيدر أضمن
             $redirectsToHttps = $this->http($httpUrl, 6, true, true)['headers']['location'] ?? '';
@@ -494,7 +504,7 @@ class AuditChecksService
         if ($setCookie !== null && stripos($setCookie, 'Secure') === false && stripos($this->ctx['url'] ?? '', 'https://') === 0) {
             $insecureCookie = true;
         }
-        $this->add('security', 'secure_cookies', 'أمان الكوكيز (Secure/HttpOnly)', $insecureCookie ? 'warn' : 'pass', $insecureCookie ? 'medium' : 'info', $insecureCookie ? 'كوكيز من غير سمة Secure على HTTPS' : 'الكوكيز مضبوطة أو مفيش كوكيز');
+        $this->add('security', 'secure_cookies', 'أمان الكوكيز (Secure)', $insecureCookie ? 'warn' : 'pass', $insecureCookie ? 'medium' : 'info', $insecureCookie ? 'كوكيز من غير سمة Secure على HTTPS' : 'الكوكيز مضبوطة أو مفيش كوكيز');
     }
 
     // ============================================================
@@ -546,7 +556,7 @@ class AuditChecksService
         }
 
         // aria landmarks
-        $landmarks = preg_match_all('/<(main|nav|banner|contentinfo|aside)\b/i', $html);
+        $landmarks = self::countLandmarks($html);
         $this->add('accessibility', 'aria_landmarks', 'معالم الصفحة (Landmarks)', $landmarks >= 2 ? 'pass' : 'warn', $landmarks >= 2 ? 'info' : 'low', "في {$landmarks} معلم دلالي (main/nav/footer)");
 
         // skip link
@@ -677,6 +687,35 @@ class AuditChecksService
     // ============================================================
     // URL helpers
     // ============================================================
+
+    /**
+     * هل الرابط على نفس موقع العميل؟ مقارنة الدومين نفسه (مع تجاهل www)،
+     * مش بحث نصي: رابط خارجي زي https://other.com/?ref=mysite.com كان بيتحسب داخلي.
+     */
+    public static function sameSiteHost(string $resolvedUrl, string $host): bool
+    {
+        $linkHost = strtolower((string) parse_url($resolvedUrl, PHP_URL_HOST));
+        $siteHost = strtolower($host);
+        if (str_contains($siteHost, '://')) {
+            $siteHost = strtolower((string) parse_url($siteHost, PHP_URL_HOST));
+        }
+        $strip = static fn (string $h): string => preg_replace('/^www\./', '', $h) ?? $h;
+        return $linkHost !== '' && $siteHost !== '' && $strip($linkHost) === $strip($siteHost);
+    }
+
+    /** عدد معالم الصفحة الدلالية (main/nav/header/footer/aside أو role=) في الـ HTML. */
+    /** هل الطلب اتخطّى بسبب ميزانية الوقت (مش فشل حقيقي في موقع العميل)؟ */
+    public static function wasSkipped(array $response): bool
+    {
+        return ($response['error'] ?? '') === 'audit time budget exceeded';
+    }
+
+    public static function countLandmarks(string $html): int
+    {
+        $tags = preg_match_all('/<(main|nav|header|footer|aside)\b/i', $html);
+        $roles = preg_match_all('/\brole=["\'](main|navigation|banner|contentinfo|complementary)["\']/i', $html);
+        return (int) $tags + (int) $roles;
+    }
 
     private function normalizeUrl(string $u): string
     {

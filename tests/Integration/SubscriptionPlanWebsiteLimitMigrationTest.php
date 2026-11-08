@@ -15,7 +15,7 @@ final class SubscriptionPlanWebsiteLimitMigrationTest extends TestCase
     protected function setUp(): void
     {
         $this->pdo = Database::getInstance()->getConnection();
-        $this->assertSame('tourfecto_test', $this->pdo->query('SELECT DATABASE()')->fetchColumn());
+        $this->assertSame(TOURFECTO_TEST_DB, $this->pdo->query('SELECT DATABASE()')->fetchColumn());
         $suffix = bin2hex(random_bytes(5));
         $this->plans = 'test_catalog_plans_' . $suffix;
         $this->display = 'test_catalog_display_' . $suffix;

@@ -27,16 +27,29 @@ try {
 
     // ---------- 1) إعادة الفهرسة (IndexNow) ----------
     $reindexed = 0;
+    $reindexFailed = 0;
     $dueReindex = $scheduler->reindexDueSites(100);
     foreach ($dueReindex as $site) {
         try {
             $res = $scheduler->reindexSite($site);
             if (!empty($res['success'])) {
                 $reindexed++;
+            } else {
+                // الفشل متسجّل على الموقع (والعميل بيشوفه)، وهنا بنعدّه ونكتبه في اللوج كمان
+                $reindexFailed++;
+                if (class_exists('Logger')) {
+                    Logger::warning('Auto SEO scheduler: reindex rejected', ['website_id' => $site['id'], 'error' => $res['error'] ?? 'unknown']);
+                }
             }
         } catch (Throwable $e) {
             if (class_exists('Logger')) {
                 Logger::warning('Auto SEO scheduler: reindex failed', ['website_id' => $site['id'], 'error' => $e->getMessage()]);
+            }
+            $reindexFailed++;
+            try {
+                $scheduler->recordReindexResult($site, ['success' => false, 'error' => $e->getMessage()]);
+            } catch (Throwable $ignored) {
+                // اللوج فوق كفاية لو التسجيل نفسه فشل
             }
         }
     }
@@ -59,9 +72,10 @@ try {
 
     $durationMs = round((microtime(true) - $startedAt) * 1000);
     fwrite(STDOUT, sprintf(
-        "[%s] Auto SEO Scheduler: %d reindexed, %d re-audit jobs enqueued (%dms)\n",
+        "[%s] Auto SEO Scheduler: %d reindexed, %d reindex failed, %d re-audit jobs enqueued (%dms)\n",
         date('Y-m-d H:i:s'),
         $reindexed,
+        $reindexFailed,
         $enqueued,
         $durationMs
     ));

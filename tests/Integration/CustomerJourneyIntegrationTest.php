@@ -18,7 +18,7 @@ final class CustomerJourneyIntegrationTest extends TestCase
             $this->db = Database::getInstance();
             $this->db->query('SELECT 1 FROM visitor_logs LIMIT 1');
             // This table is created lazily by outreach. Do not depend on a previous test.
-            $this->assertSame('tourfecto_test', $this->db->getConnection()->query('SELECT DATABASE()')->fetchColumn());
+            $this->assertSame(TOURFECTO_TEST_DB, $this->db->getConnection()->query('SELECT DATABASE()')->fetchColumn());
             new PlatformOutreachService();
         } catch (Throwable $e) {
             $this->markTestSkipped('DB غير متاحة: ' . $e->getMessage());

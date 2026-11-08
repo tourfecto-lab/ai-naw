@@ -16,7 +16,15 @@ define('TOURFECTO_APP', TOURFECTO_ROOT . '/app');
 define('TOURFECTO_STORAGE', TOURFECTO_ROOT . '/storage');
 define('TOURFECTO_TESTS', __DIR__);
 define('TOURFECTO_TEST_ENV', 'testing');
-define('TOURFECTO_TEST_DB', 'tourfecto_test');
+// اسم قاعدة الاختبار: افتراضيًا tourfecto_test. الجلسات المتوازية تقدر تختار اسمها
+// (مثلاً TOURFECTO_TEST_DB=tourfecto_test_seoquality) عشان ما تتصادمش؛ لازم الاسم يبدأ بـ tourfecto_test
+// حتى مايتشغلش الاختبار على قاعدة حقيقية بالغلط.
+$tfTestDb = (string) (getenv('TOURFECTO_TEST_DB') ?: '');
+if ($tfTestDb === '' || !preg_match('/^tourfecto_test[a-z0-9_]{0,40}$/', $tfTestDb)) {
+    $tfTestDb = 'tourfecto_test';
+}
+define('TOURFECTO_TEST_DB', $tfTestDb);
+unset($tfTestDb);
 
 // ============================================
 // 1.5. تعريف دالة env() قبل تحميل ملفات التكوين

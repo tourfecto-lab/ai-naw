@@ -28,7 +28,7 @@ social publishing, ads, creative studio, CRM, bookings/payments, reputation (Goo
   PHPStan memory when analysed together; baseline `phpstan-wide-baseline.neon`, regenerate with `--generate-baseline`; ~9 min locally;
   app/Services/AutoFix is excluded because it generates WordPress plugin code).
 - Tests: create DB `tourfecto_test`, then
-  `DB_HOST=127.0.0.1 DB_NAME=tourfecto_test DB_USER=root DB_PASS= vendor/bin/phpunit --configuration tests/phpunit.xml`.
+  `DB_HOST=127.0.0.1 DB_NAME=tourfecto_test DB_USER=root DB_PASS= vendor/bin/phpunit --configuration tests/phpunit.xml` (parallel sessions: also set `TOURFECTO_TEST_DB=tourfecto_test_<name>`, otherwise they share and collide).
   `tests/bootstrap.php` applies every `database/migrations/20*.sql` in order (statement by statement, only against
   `tourfecto_test`; `TOURFECTO_TEST_MIGRATION_MODE=legacy` restores `schema.sql` + a manual list). `php tools/migration_report.php`
   lists the failing migration statements; see `docs/ops/MIGRATION_CHAIN_GAPS_AR.md`. Tests run in random order; use `--order-by=random --random-order-seed=N` when comparing runs.
