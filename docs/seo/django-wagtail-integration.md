@@ -34,7 +34,9 @@ Test the actual site's contact forms, booking and checkout flow, sessions, cooki
 
 ## Updates and recovery
 
-Deploy the PHP platform changes, generated classmap and connector package sources together. There is no new database migration or Google/Meta OAuth configuration in this integration. Existing WordPress and PHP downloads remain available.
+Deploy the PHP platform changes, generated classmap and connector package sources together. The Django adapter introduces no new database tables or Google/Meta OAuth configuration. Existing WordPress and PHP downloads remain available.
+
+This release also fixes an incompatibility exposed by the current v4 pricing catalog: the old `subscriptions.plan_name` ENUM rejects paid plan keys such as `content-lite`. Apply `database/migrations/2026_11_08_000003_pricing_v4_subscription_plan_names.sql` through the normal database deployment process before accepting those subscriptions. It widens the legacy column while retaining existing values, defaults, nullability, collation and indexes; existing wider VARCHAR columns are left intact. It does not change catalog prices or enable the closed phase-two chat/ads plans. Tests apply this migration only to the isolated test database; production deployment remains a separate operator step.
 
 Connector refresh validates bounded JSON over verified HTTPS and retains the last valid snapshot only for the configured stale interval. Fresh empty inventories remove old article publications and rules. Withdrawal and rollback become visible after refresh and any site/CDN cache invalidation; inspect the actual page rather than assuming a saved database task is already live.
 
