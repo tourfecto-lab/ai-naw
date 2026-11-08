@@ -72,8 +72,8 @@ class BrainController extends Controller
     {
         if (!$this->isAuthenticated()) return $this->error('Unauthorized', 401);
         try {
-            [$uid, , $action] = $this->decisionAction((int) ($params['id'] ?? 0));
-            return $this->success(['preview' => (new BrainActions($this->db))->preview($uid, $action)]);
+            [$uid, $wid, $action, $row] = $this->decisionAction((int) ($params['id'] ?? 0));
+            return $this->success(['preview' => (new BrainActions($this->db))->preview($uid, $action, $wid, (string) $row['decision_key'])]);
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
         } catch (Throwable $e) {
@@ -93,7 +93,7 @@ class BrainController extends Controller
         if (function_exists('set_time_limit')) @set_time_limit(120);
         try {
             [$uid, $wid, $action, $row] = $this->decisionAction((int) ($params['id'] ?? 0));
-            $result = (new BrainActions($this->db))->run($uid, $action);
+            $result = (new BrainActions($this->db))->run($uid, $action, BrainActions::BATCH, $wid, (string) $row['decision_key']);
             $store = new BrainDecisionStore($this->db);
             // القرار بقى "شغالين عليه"؛ بيتقفل لما الردود تتنشر فعلًا والرقم ينزل
             if ($row['status'] === 'proposed' && $result['drafted'] > 0) {

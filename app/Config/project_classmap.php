@@ -29,6 +29,7 @@ return [
     'BrainController' => dirname(__DIR__,2).'/app/Controllers/BrainController.php',
     'BrainDecisionStore' => dirname(__DIR__,2).'/app/Services/Brain/BrainDecisionStore.php',
     'BrainExecutor' => dirname(__DIR__,2).'/app/Services/Brain/BrainExecutor.php',
+    'BrainSocialDrafts' => dirname(__DIR__,2).'/app/Services/Brain/BrainSocialDrafts.php',
     'BrainActions' => dirname(__DIR__,2).'/app/Services/Brain/BrainActions.php',
     'AiCeoController' => dirname(__DIR__,2).'/app/Controllers/AiCeoController.php',
     'AiCeoStore' => dirname(__DIR__,2).'/app/Services/AiCeo/AiCeoStore.php',

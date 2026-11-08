@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/BrainLeadFollowups.php';
+require_once __DIR__ . '/BrainSocialDrafts.php';
 
 /**
  * تنفيذ العقل جوه الخدمات نفسها (B2+).
@@ -45,12 +46,14 @@ class BrainActions
 
     public static function forDecision(string $key): ?string
     {
+        if (BrainSocialDrafts::tripIdFromKey($key) !== null) return 'social_drafts';
         return self::ACTIONS[$key] ?? null;
     }
 
     /** هيحصل إيه لو صاحب الشركة وافق: عدد اللي هيتكتب، واللي جاهز أصلًا، وأقصى استهلاك ذكاء اصطناعي */
-    public function preview(int $uid, string $action): array
+    public function preview(int $uid, string $action, int $wid = 0, string $key = ''): array
     {
+        if ($action === 'social_drafts') return (new BrainSocialDrafts($this->db))->preview($uid, $wid, $key);
         if ($action === 'lead_followups') return (new BrainLeadFollowups($this->db, $this->noteWriter))->preview($uid);
         if ($action !== 'review_drafts') throw new InvalidArgumentException('Unknown action');
         $ready = (int) ($this->db->query("SELECT COUNT(*) AS c FROM reviews WHERE user_id = ? AND rating <= 3 AND reply_sent_at IS NULL
@@ -63,8 +66,9 @@ class BrainActions
     }
 
     /** يكتب دفعة مسودات ويحطها في طابور الموافقة. مابينشرش حاجة. */
-    public function run(int $uid, string $action, int $limit = self::BATCH): array
+    public function run(int $uid, string $action, int $limit = self::BATCH, int $wid = 0, string $key = ''): array
     {
+        if ($action === 'social_drafts') return (new BrainSocialDrafts($this->db))->run($uid, $wid, $key);
         $limit = max(1, min(self::MAX_DRAFTS, $limit));
         if ($action === 'lead_followups') return (new BrainLeadFollowups($this->db, $this->noteWriter))->run($uid, $limit);
         if ($action !== 'review_drafts') throw new InvalidArgumentException('Unknown action');

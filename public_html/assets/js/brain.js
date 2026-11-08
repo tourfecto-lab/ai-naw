@@ -23,7 +23,7 @@
     const OUTCOME = { improved: ['✓ اتحسّن', '✓ Improved'], unchanged: ['ماتغيرش', 'No change'], worse: ['اتراجع', 'Got worse'] };
     const num = v => v === null || v === undefined ? '—' : Number(v).toLocaleString('en-US');
     // التنفيذ جوه الخدمة: معاينة الأول (هيحصل إيه وبيكلّف قد إيه)، وبعدين تنفيذ بموافقة صريحة
-    const ACT_LABEL = { review_drafts: ['✍️ جهّز ردود التقييمات', '✍️ Draft the review replies'], lead_followups: ['✍️ جهّز رسائل المتابعة', '✍️ Draft the follow-up messages'] };
+    const ACT_LABEL = { review_drafts: ['✍️ جهّز ردود التقييمات', '✍️ Draft the review replies'], lead_followups: ['✍️ جهّز رسائل المتابعة', '✍️ Draft the follow-up messages'], social_drafts: ['✍️ جهّز مسودات بوستات', '✍️ Draft the posts'] };
     let act = null; // {id, preview?, result?, error?, loading?}
     // مسودات متابعة العملاء المحتملين: قوالب جاهزة من غير ذكاء اصطناعي، بتتحط ملاحظة على العميل في الـ CRM ومفيش حاجة بتتبعت
     function leadBox(d) {
@@ -42,8 +42,24 @@
         <div class="br-actions"><button type="button" class="p-btn xs primary" data-act-run="${d.id}">${t('موافق، جهّز المسودات', 'Approve, prepare the drafts')}</button><button type="button" class="p-btn xs outline" data-act-cancel="1">${t('لأ', 'Cancel')}</button></div></div>`;
     }
 
+    function socialBox(d) {
+      if (act.loading) return `<div class="br-act" role="status">${t('بنجهّز المسودات…', 'Preparing drafts…')}</div>`;
+      if (act.error) return `<div class="br-act error" role="alert">${esc(act.error)}</div>`;
+      const p = act.result || act.preview;
+      const open = `<a class="p-btn xs primary" href="${esc(p.review_url)}">${t('افتح السوشيال', 'Open social')}</a>`;
+      if (act.result) return `<div class="br-act done" role="status"><b>✓ ${t(`اتجهّز ${num(p.drafted)} مسودة بوست`, `${num(p.drafted)} post drafts prepared`)}</b>
+        <p>${t('المسودات في صفحة السوشيال من غير حسابات ولا ميعاد. راجع النص وعدّله واختار الحسابات والميعاد بنفسك. مفيش حاجة اتنشرت أو اتجدولت.', 'The drafts are on the social page with no accounts and no date. Review, edit, then pick accounts and a time yourself. Nothing was published or scheduled.')}</p>${open}</div>`;
+      if (!p.will_draft) return `<div class="br-act" role="status"><p>${p.ready_drafts ? t(`فيه ${num(p.ready_drafts)} مسودة جاهزة في السوشيال.`, `${num(p.ready_drafts)} drafts are already waiting on the social page.`) : t('مفيش رحلة تتجهّز ليها مسودات دلوقتي.', 'No trip to prepare drafts for right now.')}</p>${p.ready_drafts ? open : ''}</div>`;
+      return `<div class="br-act"><b>${t('قبل ما نبدأ:', 'Before we start:')}</b><ul>
+        <li>${t(`هنجهّز ${num(p.will_draft)} مسودة بوست لرحلة "${p.trip_name || ''}".`, `We will prepare ${num(p.will_draft)} post drafts for "${p.trip_name || ''}".`)}</li>
+        <li>${t('النص من قوالب جاهزة (من غير ذكاء اصطناعي) ومافيهوش أسعار ولا مواعيد، فمفيش استهلاك من حدود حسابك.', 'Texts come from ready templates (no AI) with no prices or dates, so nothing is used from your plan limits.')}</li>
+        <li>${t('مفيش بوست هيتنشر أو يتجدول لوحده. هتلاقيهم مسودات في السوشيال.', 'Nothing is published or scheduled automatically. You will find them as drafts on the social page.')}</li></ul>
+        <div class="br-actions"><button type="button" class="p-btn xs primary" data-act-run="${d.id}">${t('موافق، جهّز المسودات', 'Approve, prepare the drafts')}</button><button type="button" class="p-btn xs outline" data-act-cancel="1">${t('لأ', 'Cancel')}</button></div></div>`;
+    }
+
     function actionBox(d) {
       if (!act || act.id !== d.id) return '';
+      if (d.service_action === 'social_drafts') return socialBox(d);
       if (d.service_action === 'lead_followups') return leadBox(d);
       if (act.loading) return `<div class="br-act" role="status">${act.progress ? t(`بنكتب الردود… اتكتب ${num(act.progress.done)} من ${num(act.progress.target)}`, `Drafting replies… ${num(act.progress.done)} of ${num(act.progress.target)} done`) : t('بنجهّز…', 'Preparing…')}</div>`;
       if (act.error) return `<div class="br-act error" role="alert">${esc(act.error)}</div>`;
