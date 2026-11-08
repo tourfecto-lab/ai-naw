@@ -1,6 +1,14 @@
 <?php
 // Generated release map. Rebuild via tools/build_project_classmap.php after code changes.
 return [
+    'SeoOutcomeRules' => dirname(__DIR__,2).'/app/Services/SeoProfessional/SeoOutcomeRules.php',
+    'SeoExternalOutcomes' => dirname(__DIR__,2).'/app/Services/SeoProfessional/SeoExternalOutcomes.php',
+    'SeoImprovementWorkflows' => dirname(__DIR__,2).'/app/Services/SeoProfessional/SeoImprovementWorkflows.php',
+    'SeoTechnicalGraph' => dirname(__DIR__,2).'/app/Services/SeoProfessional/SeoTechnicalGraph.php',
+    'SeoPipelineHealth' => dirname(__DIR__,2).'/app/Services/SeoProfessional/SeoPipelineHealth.php',
+    'SeoExternalLocales' => dirname(__DIR__,2).'/app/Services/SeoProfessional/SeoExternalLocales.php',
+    'AeoAnswerQuality' => dirname(__DIR__,2).'/app/Services/SeoProfessional/AeoAnswerQuality.php',
+    'SeoProfessionalController' => dirname(__DIR__,2).'/app/Controllers/SeoProfessionalController.php',
     'DjangoConnectorBundle' => dirname(__DIR__,2).'/app/Services/AutoFix/DjangoConnectorBundle.php',
     'SeoConnectorCapabilities' => dirname(__DIR__,2).'/app/Services/SeoExpert/SeoConnectorCapabilities.php',
     'SeoRenderedPageReader' => dirname(__DIR__,2).'/app/Services/Seo/SeoRenderedPageReader.php',

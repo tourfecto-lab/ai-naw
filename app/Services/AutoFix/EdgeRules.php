@@ -281,6 +281,16 @@ class EdgeRules
         $keyRows=$hasKey?$db->query('SELECT indexnow_key,indexnow_enabled FROM websites WHERE id=?',[$websiteId]):[];
         $key=(string)($keyRows[0]['indexnow_key']??'');
         if(!empty($keyRows[0]['indexnow_enabled'])&&preg_match('/^[a-zA-Z0-9-]{8,128}$/D',$key))$rules['indexnow_key']=$key;
+        // Approved external locale maps are delivered as data to the exact member pages only.
+        try {
+            if($db->query("SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='seo_external_locale_maps'")){
+                require_once dirname(__DIR__).'/SeoProfessional/SeoExternalLocales.php';
+                foreach($db->query("SELECT m.map_json,m.replace_existing FROM seo_external_locale_maps m JOIN websites w ON w.id=m.website_id AND w.user_id=m.user_id WHERE m.website_id=? AND m.state='approved'",[$websiteId]) as $locale){
+                    $map=SeoExternalLocales::map(json_decode($locale['map_json'],true)?:[],'https://'.$siteHost);
+                    foreach($map as $lang=>$url){if($lang==='x-default')continue;$path=rtrim((string)parse_url($url,PHP_URL_PATH),'/')?:'/';$rules['page_rules'][$path]['hreflang']=$map;$rules['page_rules'][$path]['hreflang_replace']=(bool)$locale['replace_existing'];}
+                }
+            }
+        }catch(Throwable $e){error_log('[EdgeRules] external locale rules unavailable');}
         ksort($rules);
         return $rules;
     }
@@ -384,6 +394,43 @@ PHPH;
         return substr(md5(json_encode($rules, JSON_UNESCAPED_UNICODE)), 0, 12);
     }
 
+
+    /** Identical bounded locale renderer in both customer PHP runtimes. */
+    private static function internationalHelpers(): string
+    {
+        return <<<'LOCALES'
+if (!function_exists('tf_edge_apply_locales')) {
+function tf_edge_apply_locales($head, $rules) {
+    $map=$rules['hreflang']??[];
+    $host=(string)parse_url(function_exists('home_url')?home_url('/'):tf_edge_site(),PHP_URL_HOST);
+    $valid=is_array($map)&&count($map)>=2&&count($map)<=6;
+    if($valid)foreach($map as $lang=>$url){
+        $p=is_string($url)?parse_url($url):false;
+        if(!is_string($lang)||!preg_match('/^(?:x-default|[a-z]{2,3}(?:-[a-z]{4})?(?:-[a-z]{2}|-[0-9]{3})?)$/iD',$lang)||!$p||($p['scheme']??'')!=='https'||isset($p['user'])||isset($p['pass'])||isset($p['query'])||isset($p['fragment'])||preg_replace('/^www\./','',strtolower($p['host']??''))!==preg_replace('/^www\./','',strtolower($host))||preg_match('/[\x00-\x20<>"\x27\\\\]/',$url)){$valid=false;break;}
+    }
+    $attribute=static function($tag,$name){
+        if(!preg_match('~\s'.preg_quote($name,'~').'\s*=\s*(?:"([^"]*)"|\x27([^\x27]*)\x27|([^\s>]+))~i',$tag,$m))return null;
+        return html_entity_decode($m[1]!==''?$m[1]:(($m[2]??'')!==''?$m[2]:($m[3]??'')),ENT_QUOTES,'UTF-8');
+    };
+    $seen=[];$conflict=false;$replace=($rules['hreflang_replace']??false)===true;
+    $head=preg_replace_callback('~<!--.*?-->|<(script|style)\b[^>]*>.*?</\1\s*>|<link\b[^>]*>~is',function($m)use($map,$valid,$replace,$attribute,&$seen,&$conflict){
+        $tag=$m[0];if(!preg_match('/^<link\b/i',$tag))return $tag;
+        if(stripos($tag,'data-tourfecto-alternate')!==false)return '';
+        $lang=$attribute($tag,'hreflang');$rel=$attribute($tag,'rel');
+        if(!$valid||$lang===null||!in_array('alternate',preg_split('/\s+/',strtolower($rel??'')),true))return $tag;
+        $code=null;foreach($map as $k=>$v)if(strcasecmp($k,$lang)===0){$code=$k;break;}if($code===null)return $tag;
+        if($replace)return '';
+        if($attribute($tag,'href')===$map[$code])$seen[$code]=true;else $conflict=true;
+        return $tag;
+    },$head);
+    if(!$valid||$conflict)return $head;
+    foreach($map as $lang=>$url)if(!isset($seen[$lang]))$head.='<link rel="alternate" data-tourfecto-alternate="1" hreflang="'.htmlspecialchars($lang,ENT_QUOTES,'UTF-8').'" href="'.htmlspecialchars($url,ENT_QUOTES,'UTF-8').'">'."\n";
+    return $head;
+}
+}
+LOCALES;
+    }
+
     // ------------------------------------------------------------------ كود WordPress
 
     /**
@@ -394,7 +441,7 @@ PHPH;
     {
         $token = self::token($websiteId);
         $endpoint = rtrim($endpoint, '/') . '/index.php?__tf_api=%2Fapi%2Fedge%2Frules';
-        return self::bodyHelpers() . <<<PHP
+        return self::internationalHelpers() . self::bodyHelpers() . <<<PHP
 /* Tourfecto Edge v4 - Page-scoped approved SEO updates. Data only; no remote code execution. */
 if ( defined( 'TF_EDGE_RUNTIME_V4' ) ) { return; }
 if ( function_exists( 'tf_edge_rules' ) ) { add_action( 'admin_notices', function () { if(current_user_can('manage_options'))echo '<div class="notice notice-warning"><p>Tourfecto: disable the old Tourfecto snippet before using connector v4.</p></div>'; } ); return; }
@@ -442,7 +489,7 @@ if ( ! function_exists( 'tf_edge_rules' ) ) {
         if ( tf_edge_is_home() ) { foreach (array('title','description','canonical','robots','viewport','lang','og','jsonld') as \$key) { if(isset(\$all[\$key]))\$page[\$key]=\$all[\$key]; } }
         \$path = tf_edge_current_path();
         if ( isset(\$all['page_rules'][\$path]) && is_array(\$all['page_rules'][\$path]) ) {
-            foreach(array('title','description','canonical','viewport','lang','jsonld','related_links','link_fix') as \$key)if(isset(\$all['page_rules'][\$path][\$key]))\$page[\$key]=\$all['page_rules'][\$path][\$key];
+            foreach(array('title','description','canonical','viewport','lang','jsonld','related_links','link_fix','hreflang','hreflang_replace') as \$key)if(isset(\$all['page_rules'][\$path][\$key]))\$page[\$key]=\$all['page_rules'][\$path][\$key];
         }
         return \$page;
     }
@@ -518,10 +565,10 @@ function tf_edge_normalize_head( \$head, \$rules ) {
         \$head = preg_replace( '/<script\\b[^>]*\\bid=["\\x27]tourfecto-schema["\\x27][^>]*>.*?<\\/script>/is', '', \$head );
         \$extra .= '<script id="tourfecto-schema" type="application/ld+json">' . \$rules['jsonld'] . '</script>' . "\\n";
     }
-    return strtr( \$head, \$protected ) . \$extra;
+    return tf_edge_apply_locales(strtr( \$head, \$protected ) . \$extra, \$rules);
 }
 }
-add_action( 'wp_head', function () { echo '<meta name="tourfecto-connector" content="4"><meta name="tourfecto-connector-features" content="body links">'; }, -100000 );
+add_action( 'wp_head', function () { echo '<meta name="tourfecto-connector" content="4"><meta name="tourfecto-connector-features" content="body links international">'; }, -100000 );
 add_action( 'wp_head', function () {
     if ( tf_edge_has_page_rules() ) {
         \$rules = tf_edge_page_rules();
@@ -668,7 +715,7 @@ function tf_edge_page_rules()
         }
     }
     if (isset($all['page_rules'][$path]) && is_array($all['page_rules'][$path])) {
-        foreach (['title', 'description', 'canonical', 'viewport', 'lang', 'jsonld', 'related_links', 'link_fix'] as $k) {
+        foreach (['title', 'description', 'canonical', 'viewport', 'lang', 'jsonld', 'related_links', 'link_fix', 'hreflang', 'hreflang_replace'] as $k) {
             if (isset($all['page_rules'][$path][$k])) {
                 $page[$k] = $all['page_rules'][$path][$k];
             }
@@ -728,7 +775,7 @@ function tf_edge_apply_head($head, array $r)
     if (!empty($r['jsonld']) && is_string($r['jsonld']) && is_array(json_decode($r['jsonld'], true))) {
         $extra .= '<script id="tourfecto-schema" type="application/ld+json">' . str_replace('</', '<\/', $r['jsonld']) . "</script>\n";
     }
-    return strtr($head, $protected) . $extra;
+    return tf_edge_apply_locales(strtr($head, $protected) . $extra, $r);
 }
 
 TF_EDGE_BODY_HELPERS
@@ -810,7 +857,7 @@ function tf_edge_buffer($html, $override = null)
         }
         $head = strtr(substr($masked, $open, $close - $open), $hidden);
         $head=preg_replace('/<meta\b[^>]*\bname=["\']tourfecto-connector(?:-features)?["\'][^>]*>/i','',$head);
-        $marker = "\n<meta name=\"tourfecto-connector\" content=\"4\"><meta name=\"tourfecto-connector-features\" content=\"body links\">\n";
+        $marker = "\n<meta name=\"tourfecto-connector\" content=\"4\"><meta name=\"tourfecto-connector-features\" content=\"body links international\">\n";
         // كود Tourfecto (الشات وخدمات المنصة): مرة واحدة، ولو الموقع حاطه بنفسه مانكررهوش
         if(TF_SITE_CODE!=='' && stripos($head,'/embed.js?token=')===false)$marker.='<script async src="'.tf_edge_e(TF_SITE_CODE).'"></script>';
         if(!empty(tf_edge_rules()['articles']) && stripos($head,'rel="sitemap"')===false)$marker.='<link rel="sitemap" type="application/xml" href="'.tf_edge_e(tf_edge_site().'/?tf_guides_sitemap=1').'">';
@@ -1016,7 +1063,7 @@ if (in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
     ob_start('tf_edge_buffer');
 }
 PHPCODE;
-        return strtr($code, ['__ENDPOINT__' => addslashes($endpoint), '__TOKEN__' => addslashes($token), '__SITECODE__' => addslashes($siteCode), '__SITE__' => (string) $websiteId, 'TF_EDGE_BODY_HELPERS' => self::bodyHelpers(), 'TF_GUIDE_CONTENT_CLASS'=>preg_replace('/^<\?php\s*/','',file_get_contents(dirname(__DIR__).'/Seo/GuideContent.php'))]);
+        return strtr($code, ['__ENDPOINT__' => addslashes($endpoint), '__TOKEN__' => addslashes($token), '__SITECODE__' => addslashes($siteCode), '__SITE__' => (string) $websiteId, 'TF_EDGE_BODY_HELPERS' => self::internationalHelpers() . self::bodyHelpers(), 'TF_GUIDE_CONTENT_CLASS'=>preg_replace('/^<\?php\s*/','',file_get_contents(dirname(__DIR__).'/Seo/GuideContent.php'))]);
     }
 
     /**

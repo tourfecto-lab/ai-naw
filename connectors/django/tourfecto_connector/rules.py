@@ -165,6 +165,24 @@ def page_fields(raw, config):
             if not re.fullmatch(r"(?:og|twitter):[a-z_:]{2,30}", key):
                 raise RulesError("Invalid social metadata key.")
             result["og"][key] = line(value, 500)
+    if "hreflang" in raw:
+        mapping = raw["hreflang"]
+        if not isinstance(mapping, dict) or not 2 <= len(mapping) <= 6:
+            raise RulesError("Invalid approved locale map.")
+        result["hreflang"] = {}
+        for locale, url in mapping.items():
+            if not isinstance(locale, str) or not re.fullmatch(r"(?:x-default|[a-z]{2,3}(?:-[A-Za-z]{4})?(?:-[A-Za-z]{2}|-[0-9]{3})?)", locale) or not same_site_url(url, config) or urlsplit(url).query:
+                raise RulesError("Locale versions must be explicit same-site HTTPS URLs.")
+            if any(code.lower() == locale.lower() for code in result["hreflang"]):
+                raise RulesError("Duplicate locale code.")
+            if locale != "x-default" and url in (u for c, u in result["hreflang"].items() if c != "x-default"):
+                raise RulesError("Language versions need distinct URLs.")
+            result["hreflang"][locale] = url
+        if len([c for c in mapping if c != "x-default"]) < 2:
+            raise RulesError("At least two language versions are required.")
+        if type(raw.get("hreflang_replace", False)) is not bool:
+            raise RulesError("Locale replacement requires a boolean review flag.")
+        result["hreflang_replace"] = raw.get("hreflang_replace", False)
     # robots/HSTS/redirects deliberately aren't part of this adapter's permissions.
     return result
 

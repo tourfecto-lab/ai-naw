@@ -83,9 +83,9 @@ final class AeoAnswerBuilderTest extends TestCase
         $this->assertSame('no_trip_found', AeoAnswerBuilder::draft($page)['state']);
     }
 
-    public function testNonEnglishAndNoTripPagesAreRefused(): void
+    public function testUnsupportedLanguageAndNoTripPagesAreRefused(): void
     {
-        $this->assertSame('unsupported_language', AeoAnswerBuilder::draft($this->page(self::TEXT, '60.00', 'fr'))['state']);
+        $this->assertSame('unsupported_language', AeoAnswerBuilder::draft($this->page(self::TEXT, '60.00', 'es'))['state']);
         $this->assertSame('no_trip_found', AeoAnswerBuilder::draft(['url' => 'https://x.com/', 'lang' => 'en', 'text' => 'hi', 'schema' => []])['state']);
     }
 
@@ -154,7 +154,7 @@ final class AeoAnswerBuilderTest extends TestCase
         $none = AeoAnswerBuilder::draft(['url' => 'u', 'lang' => 'ar', 'text' => 'رحلة جميلة', 'schema' => $noOffer]);
         $this->assertSame('no_stated_facts', $none['state']);
         $this->assertStringStartsWith('بيانات ناقصة: أضف', $none['missing'][0]['add_ar']);
-        $this->assertSame('unsupported_language', AeoAnswerBuilder::draft(['lang' => 'fr'] + $page)['state']);
+        $this->assertSame('unsupported_language', AeoAnswerBuilder::draft(['lang' => 'es'] + $page)['state']);
     }
 
     public function testArabicIndicDigitsAreCheckedAgainstEvidence(): void

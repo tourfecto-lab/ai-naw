@@ -6,10 +6,14 @@ on:
       - 'connectors/django/**'
       - 'app/Services/AutoFix/**'
       - 'app/Services/SeoExpert/**'
+      - 'app/Services/SeoProfessional/**'
       - 'app/Services/Seo/ContentQualityService.php'
       - 'app/Controllers/EdgeFixController.php'
       - 'public_html/assets/js/seo-expert.js'
       - 'public_html/assets/js/seo-guide.js'
+      - 'public_html/assets/js/seo-professional.js'
+      - 'public_html/assets/css/seo-expert.css'
+      - 'tests/ui/seo-professional.test.js'
       - 'tests/ui/seo-django-connector.test.js'
       - 'tools/django_contract_fixture.php'
       - 'tools/check_django_connector_contract.py'
@@ -20,6 +24,10 @@ on:
       - 'connectors/django/**'
       - 'app/Services/AutoFix/**'
       - 'app/Services/SeoExpert/**'
+      - 'app/Services/SeoProfessional/**'
+      - 'public_html/assets/js/seo-professional.js'
+      - 'public_html/assets/css/seo-expert.css'
+      - 'tests/ui/seo-professional.test.js'
       - 'tools/django_contract_fixture.php'
       - 'tools/check_django_connector_contract.py'
       - '.github/workflows/django-connector.yml'
@@ -100,4 +108,6 @@ jobs:
       - name: Site-scoped setup and capability states
         env:
           NODE_PATH: ${{ github.workspace }}/tools/seo-render/node_modules
-        run: node tests/ui/seo-django-connector.test.js
+        run: |
+          node tests/ui/seo-django-connector.test.js
+          node tests/ui/seo-professional.test.js

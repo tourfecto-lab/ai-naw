@@ -34,8 +34,15 @@ final class AiVisibilityMetrics
             $competitors=$last['competitors']??[];arsort($competitors);
             $providers[$p]=['state'=>$last?'measured_sample':'not_measured','week_start'=>$latest,'stale'=>$latest!==null&&$latest!==$monday,'questions'=>$last['questions']??0,'expected_questions'=>$expected,
                 'partial'=>$last && $expected>0 && $last['questions']<$expected,'share_of_voice'=>$last?$last['mentions']/$last['questions']:null,'citation_rate'=>$last && $last['citation_questions']?$last['citations']/$last['citation_questions']:null,
-                'citation_questions'=>$last['citation_questions']??0,'top_competitors'=>$competitors,'trend'=>$trend,'sample_note'=>'API samples with web search; not consumer app rankings. Changes in question cohorts are not controlled experiments.'];
+                'citation_questions'=>$last['citation_questions']??0,'top_competitors'=>$competitors,'trend'=>$trend,'mention_interval_95'=>self::interval((int)($last['mentions']??0),(int)($last['questions']??0)),'citation_interval_95'=>self::interval((int)($last['citations']??0),(int)($last['citation_questions']??0)), 'interval_basis'=>'Wilson interval over observed questions; one weekly sample per question, correlated answers and model drift limit interpretation.', 'sample_note'=>'API samples with web search; not consumer app rankings. Changes in question cohorts are not controlled experiments.'];
         }
         return ['state'=>$rows?'measured_sample':'not_measured','providers'=>$providers,'position_basis'=>'first mention among configured entities'];
+    }
+    /** Sampling interval, not a promise about future answers or causal impact. */
+    public static function interval(int $successes,int $samples): ?array {
+        if($samples<1||$successes<0||$successes>$samples)return null;
+        $z=1.95996398454;$p=$successes/$samples;$d=1+$z*$z/$samples;
+        $centre=($p+$z*$z/(2*$samples))/$d;$margin=$z*sqrt(($p*(1-$p)+$z*$z/(4*$samples))/$samples)/$d;
+        return ['lower'=>max(0,$centre-$margin),'upper'=>min(1,$centre+$margin),'samples'=>$samples,'successes'=>$successes];
     }
 }

@@ -15,6 +15,7 @@ final class DjangoConnectorBundle
         'tourfecto_connector/apps.py',
         'tourfecto_connector/conf.py',
         'tourfecto_connector/rules.py',
+        'tourfecto_connector/outcomes.py',
         'tourfecto_connector/html.py',
         'tourfecto_connector/middleware.py',
         'tourfecto_connector/views.py',

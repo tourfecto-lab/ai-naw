@@ -49,7 +49,7 @@ final class SeoDiscoveryService {
             if(!$parsed['valid']){$state['warnings'][]='invalid_or_unsafe_sitemap';continue;}
             $state['sitemap_valid']=(int)($state['sitemap_valid']??0)+1;
             $state['sitemap_queue']=array_values(array_unique(array_merge($state['sitemap_queue'],$parsed['sitemaps'])));
-            foreach($parsed['pages'] as $u)if(!isset($state['known_urls'][hash('sha256',$u)]) && count($state['known_urls'])<5000){$state['known_urls'][hash('sha256',$u)]=true;$new[]=$u;$state['sources']['sitemap']++;}
+            foreach($parsed['pages'] as $u){if(count($state['sitemap_pages']??[])<5000)$state['sitemap_pages'][hash('sha256',$u)]=$u;if(!isset($state['known_urls'][hash('sha256',$u)]) && count($state['known_urls'])<5000){$state['known_urls'][hash('sha256',$u)]=true;$new[]=$u;$state['sources']['sitemap']++;}}
         }
         if(count($state['sitemap_seen'])>=30 && $state['sitemap_queue']){$state['warnings'][]='sitemap_limit_30';$state['sitemap_queue']=[];}
         if($wordpress && $state['wordpress_state']==='pending' && microtime(true)<$deadline) {

@@ -153,8 +153,8 @@ final class SeoTourContentAudit
             $u = rtrim(strtolower((string) ($p['url'] ?? '')), '/');
             if ($u === '') continue;
             $byUrl[$u] = $p;
-            $l = strtolower(substr((string) ($p['lang'] ?? ''), 0, 2));
-            if (preg_match('#^/([a-z]{2})(?:-[a-z]{2})?(?:/|$)#i', (string) ($p['page_path'] ?? ''), $m)) $l = strtolower($m[1]);
+            $l = HreflangService::normalize((string) ($p['lang'] ?? '')) ?? '';
+            if ($l === '' && preg_match('#^/([a-z]{2,3}(?:-[a-z]{4})?(?:-[a-z]{2}|-[0-9]{3})?)(?:/|$)#i', (string) ($p['page_path'] ?? ''), $m)) $l = HreflangService::normalize($m[1]) ?? '';
             if ($l !== '') $langs[$l] = ($langs[$l] ?? 0) + 1;
             if (!empty($p['signals']['hreflang'])) $withAlt++;
         }
@@ -175,7 +175,7 @@ final class SeoTourContentAudit
                 $self = rtrim(strtolower((string) $p['url']), '/');
                 if (!array_filter($alts, static fn ($a) => $a['lang'] === 'x-default')) $noDefault++;
                 foreach ($alts as $a) {
-                    if ($a['lang'] !== 'x-default' && !preg_match('/^[a-z]{2}(?:-[a-z]{2})?$/', $a['lang'])) $badCode[$a['lang']] = true;
+                    if ($a['lang'] !== 'x-default' && !HreflangService::language((string)$a['lang'])) $badCode[$a['lang']] = true;
                     $target = rtrim(strtolower($a['href']), '/');
                     if ($target === $self || !isset($byUrl[$target])) continue;
                     $back = array_filter($byUrl[$target]['signals']['hreflang'] ?? [], static fn ($b) => rtrim(strtolower($b['href']), '/') === $self);

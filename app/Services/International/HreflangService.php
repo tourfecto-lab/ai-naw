@@ -2,7 +2,11 @@
 /** Alternates come from approved versions or a multilingual plugin, never URL inference. */
 class HreflangService
 {
-    public static function language(string $language): bool {return (bool)preg_match('/^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/D',$language);}
+    public static function language(string $language): bool {return self::normalize($language)!==null;}
+    public static function normalize(string $language): ?string {
+        if(!preg_match('/^([a-z]{2,3})(?:-([a-z]{4}))?(?:-([a-z]{2}|[0-9]{3}))?$/iD',$language,$m))return null;
+        return strtolower($m[1]).(!empty($m[2])?'-'.ucfirst(strtolower($m[2])):'').(!empty($m[3])?'-'.strtoupper($m[3]):'');
+    }
     public static function map(array $known,?string $default=null): array {
         $out=[];
         foreach($known as $language=>$url){

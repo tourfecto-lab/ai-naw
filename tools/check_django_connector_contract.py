@@ -62,6 +62,8 @@ def main():
         assert page.status_code == 200
         source = page.content.decode()
         assert "Red Sea Diving Trips | Example Liveaboards" in source
+        assert 'hreflang="en-GB" href="https://trips.example/trips/red-sea/"' in source
+        assert 'hreflang="de-DE" href="https://trips.example/de/rotes-meer/"' in source
         assert FORM in source, "A real PHP rule must preserve the native form bytes"
         assert '"name":"Native company"' in source
         assert 'href="https://trips.example/old-trip/"' not in source
@@ -87,6 +89,7 @@ def main():
         del client.cookies["_ga"]
         original = client.get("/trips/red-sea/", secure=True).content.decode()
         assert "<title>Native trip page</title>" in original, "Fresh removed rules must restore native metadata"
+        assert "data-tourfecto-alternate" not in original
         assert FORM in original and '"name":"Native company"' in original
         assert "https://trips.example/guides/red-sea-diving-guide" not in original
     print("PHP/Django contract passed: metadata, forms, merged page rules, themed publication, sitemap, withdrawal and rollback")

@@ -126,7 +126,7 @@ class GuidePublicationTests(SimpleTestCase):
         self.assertIn("tourfecto.E007", {problem.id for problem in connector_checks(None)})
         response = self.client.get("/", secure=True)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'name="tourfecto-connector-features" content="body links"')
+        self.assertContains(response, 'name="tourfecto-connector-features" content="body links international"')
         self.assertNotContains(response, 'content="body links guides"')
         self.assertNotContains(response, 'href="https://example.test/guides/sitemap.xml"')
         self.assertNotContains(response, 'name="tourfecto-guide-layout"')

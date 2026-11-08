@@ -12,7 +12,7 @@ final class TourfectoPluginBundle
             "define( 'TF_EDGE_RUNTIME_V4', true );"=>"define( 'TF_EDGE_RUNTIME_V4', true );\ndefine( 'TF_NATIVE_HEAD_BRIDGE', true );",
             '        return $page;'=>"        return apply_filters( 'tourfecto_page_rules', \$page );",
             'if ( ! tf_edge_has_page_rules() || empty( $rules ) ) { return $head; }'=>"if ( ! tf_edge_has_page_rules() || empty( \$rules ) ) { return apply_filters( 'tourfecto_normalized_head', \$head ); }",
-            'return strtr( $head, $protected ) . $extra;'=>"return apply_filters( 'tourfecto_normalized_head', strtr( \$head, \$protected ) . \$extra );"
+            'return tf_edge_apply_locales(strtr( $head, $protected ) . $extra, $rules);'=>"return tf_edge_apply_locales(apply_filters( 'tourfecto_normalized_head', strtr( \$head, \$protected ) . \$extra ), \$rules);"
         ];
         $bridges['function tf_edge_has_page_rules() { return tf_edge_is_home() || count(tf_edge_page_rules())>0; }']="function tf_edge_has_page_rules() { return apply_filters( 'tourfecto_has_page_rules', tf_edge_is_home() || count(tf_edge_page_rules())>0 ); }";
         foreach($bridges as $old=>$new){if(substr_count($main,$old)!==1)throw new RuntimeException('Native SEO bridge requires the reviewed connector v4 runtime.');$main=str_replace($old,$new,$main);}
