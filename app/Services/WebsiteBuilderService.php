@@ -329,6 +329,11 @@ class WebsiteBuilderService
     public function generateSite(int $userId): array
     {
         // الباقة الأول (حصة توليد المواقع)، والمحفظة لو الحصة خلصت أو مفيش اشتراك
+        // عدد المواقع اللي الباقة بتسمح بيه (نفس الرقم المعروض في صفحة الأسعار)
+        $cap = self::siteCapReached($userId);
+        if ($cap !== null) {
+            return ['success' => false, 'error' => $cap, 'site_limit_reached' => true];
+        }
         $priceCheck = PlanUsage::check($userId, 'website_generation', 'website_generation', 'رصيدك مش كافي لتوليد موقع كامل');
         // الموقع منتج لوحده: أول موقع بيتولّد مجانًا كمعاينة (العميل يشوفه قبل ما يدفع)، والنشر محتاج اشتراك موقع
         $freePreview = false;
@@ -365,10 +370,16 @@ class WebsiteBuilderService
             return ['success' => false, 'error' => 'تعذر فهم رد الذكاء الاصطناعي - جرّب تاني'];
         }
 
+        $itemsKey = $industry === 'hotel' ? 'rooms' : 'tours';
+        // رد الذكاء الاصطناعي من غير رحلات/غرف = موقع فاضي: مانحفظوش ومانخصمش من العميل
+        $content[$itemsKey] = is_array($content[$itemsKey] ?? null) ? array_values(array_filter($content[$itemsKey], 'is_array')) : [];
+        if (!$content[$itemsKey]) {
+            Logger::error('WebsiteBuilder generateSite - AI returned no items', ['user_id' => $userId]);
+            return ['success' => false, 'error' => 'الذكاء الاصطناعي رجّع موقع من غير رحلات أو غرف - جرّب تاني (ماتخصمش منك حاجة)'];
+        }
         $content['industry'] = $industry;
         $content['language'] = $answers['language'];
 
-        $itemsKey = $industry === 'hotel' ? 'rooms' : 'tours';
         $uploadsDir = ROOT_PATH . '/public_html/uploads/generated-sites/' . $userId . '-' . time();
         @mkdir($uploadsDir, 0755, true);
 
@@ -407,6 +418,32 @@ class WebsiteBuilderService
         $this->resetWizard();
 
         return ['success' => true, 'website' => $website->toArray()];
+    }
+
+    /**
+     * لو الباقة النشطة بتحدد عدد مواقع (multiple_websites) والعميل وصله: رسالة المنع، وإلا null.
+     * من غير اشتراك نشط (دفع من المحفظة) مفيش سقف هنا - الحصة والمحفظة بيتحكموا.
+     * @return string|null
+     */
+    public static function siteCapReached(int $userId): ?string
+    {
+        try {
+            if (!class_exists('Subscription') || !Subscription::activeSubscriptionRow($userId)) {
+                return null;
+            }
+            $limit = WebsiteController::websitesLimit($userId);
+            if ($limit < 0) {
+                return null;
+            }
+            $st = Database::getInstance()->getConnection()->prepare('SELECT COUNT(*) FROM generated_websites WHERE user_id=?');
+            $st->execute([$userId]);
+            if ((int) $st->fetchColumn() >= $limit) {
+                return 'وصلت للحد الأقصى لعدد المواقع في باقتك (' . $limit . '). احذف موقع قديم أو رقّي الباقة.';
+            }
+        } catch (Throwable $e) {
+            return null;
+        }
+        return null;
     }
 
     private function buildToursPrompt(array $answers): string

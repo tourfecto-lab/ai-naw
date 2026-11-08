@@ -607,6 +607,10 @@ JS;
             return $this->error('اكتب وصف مختصر الأول', 422);
         }
 
+        if (mb_strlen(trim((string) $this->get('description'))) > 600) {
+            return $this->error('الوصف طويل: اختصره في 600 حرف أو أقل', 422);
+        }
+
         $content = $website->getContent();
         $industry = $content['industry'] ?? 'tours';
         $itemsKey = $industry === 'hotel' ? 'rooms' : 'tours';
@@ -1905,10 +1909,11 @@ HTML;
         // نموذج الحجز المباشر بيظهر بس لو العنصر مرتبط بمنتج حقيقي (crm_products)
         $bookingFormHtml = '';
         $productLinked = $this->db->query(
-            'SELECT id FROM crm_products WHERE website_id = ? AND tour_slug = ? AND is_active = 1 LIMIT 1',
+            'SELECT id, price FROM crm_products WHERE website_id = ? AND tour_slug = ? AND is_active = 1 LIMIT 1',
             [(int) $website->getAttribute('id'), $tourSlug]
         );
-        if (!empty($productLinked)) {
+        // رحلة من غير سعر رقمي ("اتصل بنا" مثلًا) ماينفعش تتحجز أونلاين بسعر صفر: التواصل بالواتساب بس
+        if (!empty($productLinked) && (float) ($productLinked[0]['price'] ?? 0) > 0) {
             $bookingFormHtml = $this->siteBookingFormHtml($slug, $tourSlug, 'tour', (int)$website->getAttribute('user_id'), (int)$productLinked[0]['id']);
         }
 
@@ -2300,16 +2305,21 @@ HTML;
     /** استخراج رقم السعر + العملة من نص حر زي "350$" / "€120" / "1500 جنيه" */
     private function parseItemPrice(string $priceText): array
     {
-        $priceText = trim((string) $priceText);
+        // الأرقام العربية الهندية (٣٥٠) والفاصلة العربية: الموقع العربي غالبًا بيكتب بيها، وكان السعر بيتحول لصفر
+        $priceText = strtr(trim($priceText), ['٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4', '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9', '٫' => '.', '٬' => ',', '،' => ',']);
         $currency = 'USD';
-        if (preg_match($this->siteUi('/جنيه|ج\.م|EGP/i'), $priceText)) {
+        if (preg_match('/جنيه|ج\.م|EGP|LE\b/iu', $priceText)) {
             $currency = 'EGP';
-        } elseif (strpos($priceText, '€') !== false || stripos($priceText, 'euro') !== false) {
+        } elseif (strpos($priceText, '€') !== false || stripos($priceText, 'euro') !== false || stripos($priceText, 'EUR') !== false || strpos($priceText, 'يورو') !== false) {
             $currency = 'EUR';
         } elseif (strpos($priceText, '£') !== false || stripos($priceText, 'gbp') !== false) {
             $currency = 'GBP';
+        } elseif (preg_match('/درهم|AED/iu', $priceText)) {
+            $currency = 'AED';
+        } elseif (preg_match('/ريال|SAR/iu', $priceText)) {
+            $currency = 'SAR';
         }
-        if (preg_match('/(\d+[.,]?\d*)/', $priceText, $m)) {
+        if (preg_match('/(\d+(?:,\d{3})*(?:\.\d+)?|\d+)/', $priceText, $m)) {
             return [(float) str_replace(',', '', $m[1]), $currency];
         }
         return [0.0, $currency];
@@ -2462,10 +2472,10 @@ HTML;
 
         // 1) المنتج المرتبط بالعنصر داخل الموقع ده
         $productRow = $this->db->query(
-            'SELECT id FROM crm_products WHERE website_id = ? AND tour_slug = ? AND is_active = 1 LIMIT 1',
+            'SELECT id, price FROM crm_products WHERE website_id = ? AND tour_slug = ? AND is_active = 1 LIMIT 1',
             [$websiteId, $itemSlug]
         );
-        if (empty($productRow)) {
+        if (empty($productRow) || ($itemType !== 'room' && (float) ($productRow[0]['price'] ?? 0) <= 0)) {
             Logger::warning('Website booking attempt without linked product', ['website_id' => $websiteId, 'slug' => $itemSlug]);
             return $this->error($this->siteUi('هذا العنصر غير متاح للحجز المباشر حاليًا - تواصل عبر واتساب'), 422, ['whatsapp_fallback' => true]);
         }

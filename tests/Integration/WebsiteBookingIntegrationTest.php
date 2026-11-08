@@ -378,4 +378,42 @@ final class WebsiteBookingIntegrationTest extends TestCase
         $this->assertFalse($result['success']);
         $this->assertSame(422, $result['code']);
     }
+    public static function priceTexts(): array
+    {
+        return [
+            'arabic indic digits' => ['٣٥٠ جنيه', 350.0, 'EGP'],
+            'thousands separator' => ['1,500 جنيه', 1500.0, 'EGP'],
+            'decimal' => ['$99.50', 99.5, 'USD'],
+            'dirham' => ['٤٠٠ درهم', 400.0, 'AED'],
+            'riyal' => ['SAR 900', 900.0, 'SAR'],
+            'euro word' => ['120 EUR', 120.0, 'EUR'],
+            'no number' => ['اتصل بنا', 0.0, 'USD'],
+        ];
+    }
+
+    /** @dataProvider priceTexts */
+    public function testParseItemPriceHandlesArabicDigitsAndCurrencies(string $text, float $amount, string $currency): void
+    {
+        [$p, $c] = $this->invokePrivate(self::$controller, 'parseItemPrice', [$text]);
+        $this->assertEquals($amount, $p);
+        $this->assertSame($currency, $c);
+    }
+
+    public function testTourWithoutNumericPriceCannotBeBookedOnlineForZero(): void
+    {
+        $website = (new GeneratedWebsite())->find(self::TEST_WEBSITE_ID);
+        $tour = $website->getContent()['tours'][0];
+        $tour['price'] = 'اتصل بنا';
+        $this->invokePrivate(self::$controller, 'syncTourToProduct', [$website, $tour]);
+        $this->setControllerData(['start_date' => '2026-12-10', 'customer_name' => 'عميل', 'adults_count' => 1, 'children_count' => 0]);
+
+        $result = self::$controller->bookSiteTour(['slug' => self::TEST_SLUG, 'tourSlug' => self::TEST_TOUR_SLUG]);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame(0, (int) self::$pdo->query('SELECT COUNT(*) FROM bookings WHERE user_id = 999003')->fetchColumn());
+    }
+    public function testSiteCapDoesNotBlockWalletOnlyUserWithoutSubscription(): void
+    {
+        $this->assertNull(WebsiteBuilderService::siteCapReached(self::TEST_USER_ID));
+    }
 }
