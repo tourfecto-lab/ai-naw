@@ -160,6 +160,7 @@ ${f('step_gaps', 'الأيام بين الرسايل (مثلًا 3,4)')}${f('pha
 ${f('whatsapp_number', 'رقم واتساب (بكود الدولة، أرقام بس)')}
 ${f('sender_photo_url', 'صورة المرسل في التوقيع (رابط https لصورة مربعة)')}${f('brand_logo_url', 'لوجو الهيدر (فاضي = لوجو Tourfecto)')}
 <label class="gr-f gr-chk"><input type="checkbox" id="s_require_approval" ${st.require_approval !== '0' ? 'checked' : ''}> أوافق بنفسي على أول رسالة لكل شركة قبل ما تتبعت (مستحسن في الأول)</label>
+<label class="gr-f gr-chk"><input type="checkbox" id="s_auto_approve_low_risk" ${st.auto_approve_low_risk === '1' ? 'checked' : ''}> وافق تلقائيًا على الشركات منخفضة الخطورة بس (إيميل عام سليم + منطقة أكدتي أساسها القانوني؛ ألمانيا والنمسا وكندا مستثناة دايمًا)</label>
 <label class="gr-f gr-chk"><input type="checkbox" id="s_ai_opener" ${st.ai_opener !== '0' ? 'checked' : ''}> الذكاء الصناعي يكتب أول سطر مخصوص لكل شركة</label>
 <label class="gr-f gr-chk"><input type="checkbox" id="s_track_opens" ${st.track_opens === '1' ? 'checked' : ''}> تتبع فتح الرسالة (بيقلل الوصول للـ Inbox شوية - الأفضل مقفول)</label>
 </div><button class="p-btn" data-save-settings>حفظ الإعدادات</button></section>
@@ -217,6 +218,7 @@ ${filters.country && Object.keys(cities).length > 1 ? `<select id="grFCity" clas
         out.skip_days = [...root.querySelectorAll('[data-day]:checked')].map(x => x.dataset.day).join(',');
         out.ai_opener = v('s_ai_opener').checked ? '1' : '0';
         out.require_approval = v('s_require_approval').checked ? '1' : '0';
+        out.auto_approve_low_risk = v('s_auto_approve_low_risk').checked ? '1' : '0';
         out.track_opens = v('s_track_opens').checked ? '1' : '0';
         return out;
     };

@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/OutreachNeeds.php';
 require_once __DIR__ . '/OutreachAudit.php';
+require_once __DIR__ . '/OutreachEmailValidator.php';
 
 /**
  * Tourfecto - تسويق المنصة نفسها لشركات السياحة (من لوحة الأدمن)
@@ -29,6 +30,30 @@ class PlatformOutreachService
 
     /** بنتأكد إن دومين الإيميل بيستقبل بريد قبل الإرسال (بيتقفل في الاختبارات) */
     public bool $checkMx = true;
+
+    /** @var callable(string):?bool|null للاختبار: بديل فحص DNS (fn(domain) => true/false/null) */
+    public $mxResolver = null;
+    private ?OutreachEmailValidator $validator = null;
+
+    public function validator(): OutreachEmailValidator
+    {
+        return $this->validator ??= new OutreachEmailValidator($this->pdo, $this->mxResolver);
+    }
+
+    /**
+     * فحص العنوان قبل أي إرسال (تلقائي أو فوري): صيغة، دومين مؤقت، إيميل نظام، ارتد قبل كده، ودومين من غير بريد.
+     * @return string|null سبب الرفض (syntax|disposable|system_address|known_bounced|no_mx) أو null لو سليم
+     */
+    public function preSendCheck(string $email): ?string
+    {
+        $r = $this->validator()->validate($email, $this->checkMx);
+        return $r['ok'] ? null : $r['reason'];
+    }
+
+    private const PRE_SEND_TEXT = [
+        'syntax' => 'شكل الإيميل مش صحيح', 'disposable' => 'الإيميل ده من خدمة إيميل مؤقت', 'system_address' => 'الإيميل ده عنوان نظام مش بيقراه حد',
+        'known_bounced' => 'الإيميل ده ارتد قبل كده', 'no_mx' => 'دومين الإيميل ده مابيستقبلش بريد',
+    ];
 
     /** @var callable(string):string 'down' | 'blocked' | 'error' (لما الصفحة مارجعتش) */
     public $probe = [self::class, 'siteStatus'];
@@ -272,6 +297,8 @@ class PlatformOutreachService
             'whatsapp_number' => '',
             // أول رسالة لكل شركة مابتطلعش غير لما الأدمن يوافق عليها
             'require_approval' => '1',
+            // اختياري ومقفول: يوافق لوحده على الشركات منخفضة الخطورة (إيميل عام سليم + منطقة أكدتي أساسها القانوني). ألمانيا والنمسا وكندا مستثناة دايمًا
+            'auto_approve_low_risk' => '0',
             // بعد ما مسار الاحتياج الأول يخلص من غير رد: كام يوم ونبدأ مسار الاحتياج التاني
             'phase2_gap' => '14',
             // صورة المرسل في التوقيع (رابط https لصورة مربعة) واللوجو في الهيدر - فاضي = لوجو المنصة
@@ -330,6 +357,9 @@ class PlatformOutreachService
                 if ($v !== '' && (strlen($v) < 8 || strlen($v) > 15)) {
                     throw new InvalidArgumentException('رقم الواتساب لازم يكون بكود الدولة، أرقام بس (مثلًا 201142775856)');
                 }
+            }
+            if ($k === 'auto_approve_low_risk') {
+                $v = in_array(strtolower((string) $v), ['1', 'true', 'on', 'yes'], true) ? '1' : '0';
             }
             if ($k === 'phase2_gap') {
                 $v = (string) max(3, min(60, (int) $v));
@@ -1728,8 +1758,18 @@ class PlatformOutreachService
         if ($this->tooManyBounces()) {
             $this->settings->set('outreach_enabled', '0');
             $this->settings->set('outreach_paused_reason', 'bounces');
+            $bp = $this->bounceProtection();
+            $this->settings->set('outreach_paused_sent', (string) $bp['sent']);
+            $this->settings->set('outreach_paused_bounced', (string) $bp['bounced']);
             $res['reason'] = 'paused_bounces';
             return $res;
+        }
+        if (($set['auto_approve_low_risk'] ?? '0') === '1' && ($set['require_approval'] ?? '1') !== '0') {
+            try {
+                $res['auto_approved'] = $this->autoApproveLowRisk($set)['approved'];
+            } catch (Throwable $e) {
+                Logger::warning('Outreach auto-approve failed', ['error' => $e->getMessage()]); // فشلها مايوقفش الإرسال
+            }
         }
         $left = $this->todayLimit($set) - $this->sentToday($set);
         if ($left <= 0) {
@@ -1760,8 +1800,9 @@ class PlatformOutreachService
                 $this->q("UPDATE platform_leads SET status='paused',notes=CONCAT(COALESCE(notes,''),' [same company already handled]') WHERE id=?", [$lead['id']]);
                 continue;
             }
-            if ($this->checkMx && !self::domainAcceptsMail((string) $lead['email'])) {
-                $this->q("UPDATE platform_leads SET status='invalid' WHERE id=?", [$lead['id']]);
+            if ($why = $this->preSendCheck((string) $lead['email'])) {
+                $this->q("UPDATE platform_leads SET status='invalid',next_send_at=NULL,notes=CONCAT(COALESCE(notes,''),?) WHERE id=?", [' [email ' . $why . ']', $lead['id']]);
+                $res['rejected'] = ($res['rejected'] ?? 0) + 1;
                 continue;
             }
             $msg = $this->compose($lead, $step, $set, $ai);
@@ -1795,6 +1836,7 @@ class PlatformOutreachService
                 $res['failed']++;
                 // السيرفر رفض الإيميل نفسه (مش موجود): مانبعتلوش تاني
                 if (preg_match('/\b(550|551|553|554)\b|user unknown|does not exist|no such user|mailbox unavailable|invalid recipient/i', (string) ($r['error'] ?? ''))) {
+                    $this->validator()->suppress((string) $lead['email'], 'smtp_rejected');
                     $this->q("UPDATE platform_leads SET status='bounced' WHERE id=?", [$lead['id']]);
                 }
             }
@@ -1947,6 +1989,9 @@ class PlatformOutreachService
             if (!$b || !$b['permanent'] || $targets === []) {
                 continue;
             }
+            foreach ($targets as $addr) {
+                $this->validator()->suppress((string) $addr, 'hard_bounce'); // ممنوع نبعتله تاني أبدًا
+            }
             $in = implode(',', array_fill(0, count($targets), '?'));
             $n = $this->q("UPDATE platform_leads SET status='bounced',next_send_at=NULL WHERE LOWER(email) IN ({$in}) AND status NOT IN ('bounced','signed_up','unsubscribed','replied','interested','invalid')", $targets)->rowCount();
             $res['bounced'] += $n;
@@ -1969,6 +2014,62 @@ class PlatformOutreachService
         } catch (Throwable $e) {
             // قراءة الارتداد مش لازم توقف الإرسال
         }
+    }
+
+    /**
+     * موافقة تلقائية على الشركات منخفضة الخطورة بس (اختياري، مقفول افتراضيًا). الشروط كلها لازم تتحقق:
+     * - مفيش إيقاف بسبب الارتداد حاليًا
+     * - الدولة معروفة وليست ألمانيا ولا النمسا ولا كندا (محتاجين موافقة مسبقة دايمًا)
+     * - إيميل عام للشركة (info@…) عدّى فحص الصيغة والدومين المؤقت والـ MX وقايمة المرتد
+     * - بوابة SalesEngine القانونية بتوافق (المنطقة أكدتي أساسها القانوني + العنوان البريدي + مفيش اعتراض)
+     * - الموافق عليهم اللي لسه ماتبعتلهمش مايزيدوش عن ضعف الحد اليومي
+     * @return array{approved:int,checked:int,rejected:int}
+     */
+    public function autoApproveLowRisk(array $set): array
+    {
+        $out = ['approved' => 0, 'checked' => 0, 'rejected' => 0];
+        if ($this->tooManyBounces() || !class_exists('SalesEngine')) {
+            return $out;
+        }
+        $backlog = (int) $this->q("SELECT COUNT(*) FROM platform_leads WHERE approved=1 AND step=0 AND status='new'")->fetchColumn();
+        $room = 2 * max(1, (int) $set['daily_limit']) - $backlog;
+        if ($room <= 0) {
+            return $out;
+        }
+        $rows = $this->q("SELECT id,email,country FROM platform_leads WHERE approved=0 AND step=0 AND status='new' AND track IS NOT NULL AND email IS NOT NULL
+            AND country IS NOT NULL AND country NOT IN ('DE','AT','CA') ORDER BY (rating IS NULL), reviews DESC, id LIMIT " . (int) min(300, $room * 3))->fetchAll(PDO::FETCH_ASSOC);
+        $ids = [];
+        foreach ($rows as $r) {
+            if (count($ids) >= $room) {
+                break;
+            }
+            if (in_array(strtoupper((string) $r['country']), ['DE', 'AT', 'CA'], true) || SalesCompliance::region((string) $r['country']) === 'ca') {
+                continue;
+            }
+            $out['checked']++;
+            if (!SalesCompliance::isRoleEmail((string) $r['email'])) {
+                continue; // إيميل شخص: يفضل لموافقتك اليدوية
+            }
+            if ($why = $this->preSendCheck((string) $r['email'])) {
+                $this->q("UPDATE platform_leads SET status='invalid',notes=CONCAT(COALESCE(notes,''),?) WHERE id=?", [' [email ' . $why . ']', $r['id']]);
+                $out['rejected']++;
+                continue;
+            }
+            $ids[] = (int) $r['id'];
+        }
+        if ($ids) {
+            $out['approved'] = $this->approve($ids); // البوابة القانونية جوّه approve()
+        }
+        return $out;
+    }
+
+    /** أرقام حماية الارتداد (آخر 7 أيام) للوحة الصحة */
+    public function bounceProtection(): array
+    {
+        $sent = (int) $this->q("SELECT COUNT(*) FROM platform_lead_messages WHERE status='sent' AND sent_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)")->fetchColumn();
+        $bounced = (int) $this->q("SELECT COUNT(*) FROM platform_leads WHERE status='bounced' AND updated_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)")->fetchColumn();
+        return ['sent' => $sent, 'bounced' => $bounced, 'rate' => $sent > 0 ? round($bounced / $sent * 100, 1) : 0.0, 'limit' => 8.0, 'min_sent' => 30,
+            'tripped' => $this->tooManyBounces(), 'suppressed' => $this->validator()->suppressedCount()];
     }
 
     /** لو أكتر من 8% من رسايل آخر أسبوع رجعت: نوقف قبل ما الدومين يتحرق */
@@ -4453,9 +4554,11 @@ class PlatformOutreachService
             // نسبة الارتداد عالية: حماية سمعة الدومين، نفس قاطع الإرسال التلقائي
             throw new InvalidArgumentException('الإرسال متوقف مؤقتًا لأن نسبة الإيميلات المرتدة عالية: راجعي قايمة الإيميلات قبل ما تبعتي');
         }
-        if ($send === null && $this->checkMx && !self::domainAcceptsMail((string) $l['email'])) {
-            $this->q("UPDATE platform_leads SET status='invalid' WHERE id=?", [$leadId]);
-            throw new InvalidArgumentException('دومين الإيميل ده مابيستقبلش بريد');
+        if ($why = $this->preSendCheck((string) $l['email'])) {
+            if ($why !== 'known_bounced') {
+                $this->q("UPDATE platform_leads SET status='invalid' WHERE id=?", [$leadId]);
+            }
+            throw new InvalidArgumentException(self::PRE_SEND_TEXT[$why] ?? 'الإيميل مش صالح');
         }
         $set = $this->getSettings();
         $msg = $this->compose($l, 1, $set, static fn () => null);
@@ -4495,6 +4598,7 @@ class PlatformOutreachService
         if (!$ok) {
             $this->q('UPDATE platform_leads SET step=0 WHERE id=? AND step=1 AND last_sent_at IS NULL', [$leadId]);
             if (preg_match('/\b(550|551|553|554)\b|user unknown|does not exist|no such user|mailbox unavailable|invalid recipient/i', (string) ($res['error'] ?? ''))) {
+                $this->validator()->suppress((string) $l['email'], 'smtp_rejected');
                 $this->q("UPDATE platform_leads SET status='bounced' WHERE id=?", [$leadId]);
             }
             throw new InvalidArgumentException('الإيميل ماتبعتش: ' . mb_substr((string) ($res['error'] ?? 'خطأ في الإرسال'), 0, 200));

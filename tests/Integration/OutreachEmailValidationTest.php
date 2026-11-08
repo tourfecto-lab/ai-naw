@@ -1,0 +1,184 @@
+<?php
+
+/**
+ * فحص الإيميل قبل الإرسال، منع العناوين اللي ارتدت، والموافقة التلقائية الاختيارية (مقفولة افتراضيًا).
+ * من غير إرسال حقيقي ولا DNS حقيقي (الـ resolver متحقن).
+ */
+
+use PHPUnit\Framework\TestCase;
+
+final class OutreachEmailValidationTest extends TestCase
+{
+    private ?Database $db = null;
+    private SystemSettingsService $settings;
+    private array $saved = [];
+    private const KEYS = ['sales_basis_other', 'sales_basis_eu', 'outreach_company_address', 'outreach_auto_approve_low_risk'];
+
+    protected function setUp(): void
+    {
+        try {
+            $app = dirname(__DIR__, 2) . '/app';
+            if (!defined('APP_ENV')) foreach (['app.php', 'database.php', 'encryption.php'] as $cfg) if (file_exists($app . '/Config/' . $cfg)) require_once $app . '/Config/' . $cfg;
+            if (!class_exists('Database')) require_once $app . '/Core/Database.php';
+            $this->db = Database::getInstance();
+        } catch (Throwable $e) {
+            $this->markTestSkipped('DB غير متاحة: ' . $e->getMessage());
+        }
+        $boot = new PlatformOutreachService();
+        $boot->validator()->suppressedCount(); // بيعمل جداول الفحص
+        (new OutreachEmailValidator($this->db->getConnection()))->domainAccepts('boot.evtest.example');
+        $this->settings = new SystemSettingsService();
+        foreach (self::KEYS as $k) $this->saved[$k] = $this->settings->get($k, '');
+        $this->clean();
+    }
+
+    protected function tearDown(): void
+    {
+        if (!$this->db) return;
+        $this->clean();
+        foreach ($this->saved as $k => $v) $this->settings->set($k, (string) $v);
+    }
+
+    private function clean(): void
+    {
+        $this->db->query("DELETE FROM platform_leads WHERE domain LIKE '%.evtest.example'");
+        $this->db->query("DELETE FROM platform_email_suppression WHERE email LIKE '%@%.evtest.example'");
+        $this->db->query("DELETE FROM platform_mx_cache WHERE domain LIKE '%.evtest.example'");
+    }
+
+    private function svc(?callable $mx = null): PlatformOutreachService
+    {
+        $svc = new PlatformOutreachService(null, null, fn () => null);
+        $svc->mxResolver = $mx ?? fn () => true;
+        $svc->checkMx = true;
+        return $svc;
+    }
+
+    private function lead(string $name, string $country, string $email, string $status = 'new'): int
+    {
+        $host = substr(strrchr($email, '@'), 1);
+        $this->db->query("INSERT INTO platform_leads(source,company,email,domain,country,status,track,token,language) VALUES('t',?,?,?,?,?,'seo',?,'en')", [$name, $email, $host, $country, $status, bin2hex(random_bytes(16))]);
+        return (int) $this->db->query('SELECT id FROM platform_leads WHERE email=? ORDER BY id DESC LIMIT 1', [$email])[0]['id'];
+    }
+
+    public function testValidatorRejectsBadSyntaxDisposableAndSystemAddresses(): void
+    {
+        $v = new OutreachEmailValidator(null, fn () => true);
+        $this->assertSame('syntax', $v->validate('not-an-email')['reason']);
+        $this->assertSame('syntax', $v->validate('a..b@x.com')['reason']);
+        $this->assertSame('syntax', $v->validate('a@localhost')['reason']);
+        $this->assertSame('disposable', $v->validate('x@mailinator.com')['reason']);
+        $this->assertSame('disposable', $v->validate('x@sub.yopmail.com')['reason']);
+        $this->assertSame('system_address', $v->validate('postmaster@tours.com')['reason']);
+        $this->assertSame('system_address', $v->validate('no-reply@tours.com')['reason']);
+        $ok = $v->validate('Info@Nile-Tours.com');
+        $this->assertTrue($ok['ok']);
+        $this->assertTrue($ok['role'], 'info@ is a company role address: allowed and flagged low-risk');
+        $this->assertFalse($v->validate('sara.ahmed@nile-tours.com')['role']);
+    }
+
+    public function testNoMxIsRejectedButDnsOutageIsNotHeldAgainstTheCompany(): void
+    {
+        $this->assertSame('no_mx', (new OutreachEmailValidator(null, fn () => false))->validate('a@dead-domain.com')['reason']);
+        $this->assertTrue((new OutreachEmailValidator(null, fn () => null))->validate('a@maybe.com')['ok'], 'unknown DNS result must not reject');
+        $this->assertTrue((new OutreachEmailValidator(null, fn () => false))->validate('a@dead-domain.com', false)['ok'], 'DNS check can be skipped');
+    }
+
+    public function testMxLookupIsCachedInTheDatabase(): void
+    {
+        $pdo = $this->db->getConnection();
+        $calls = 0;
+        $r = function () use (&$calls) { $calls++; return true; };
+        $this->assertTrue((new OutreachEmailValidator($pdo, $r))->domainAccepts('cached.evtest.example'));
+        $this->assertTrue((new OutreachEmailValidator($pdo, $r))->domainAccepts('cached.evtest.example'));
+        $this->assertSame(1, $calls, 'second validator instance reads the DB cache, no new DNS query');
+    }
+
+    public function testHardBounceSuppressesTheAddressForGood(): void
+    {
+        $svc = $this->svc();
+        $id = $this->lead('Gone Tours', 'EG', 'info@gone.evtest.example', 'contacted');
+        $raw = "From: Mail Delivery System <Mailer-Daemon@x.test>\nSubject: Undelivered Mail Returned to Sender\n\nX-Failed-Recipients: info@gone.evtest.example\n550 5.1.1 user unknown";
+        $r = $svc->checkBounces(static fn () => [$raw]);
+        $this->assertSame(1, $r['bounced']);
+        $this->assertTrue($svc->validator()->isSuppressed('info@gone.evtest.example'));
+        $this->assertSame('known_bounced', $svc->preSendCheck('INFO@gone.evtest.example'));
+        // الشركة اتمسحت وانضافت تاني بنفس العنوان: لسه ممنوع
+        $this->db->query('DELETE FROM platform_leads WHERE id=?', [$id]);
+        $id2 = $this->lead('Gone Tours Again', 'EG', 'info@gone.evtest.example');
+        try {
+            $svc->sendLeadEmailNow($id2, '', fn () => ['success' => true]);
+            $this->fail('a hard-bounced address must never be emailed again');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('ارتد', $e->getMessage());
+        }
+    }
+
+    public function testInstantSendRefusesDisposableAndNoMxWithoutSending(): void
+    {
+        $sent = 0;
+        $send = function () use (&$sent) { $sent++; return ['success' => true]; };
+        $a = $this->lead('Temp', 'EG', 'info@mailinator.com');
+        $this->db->query("UPDATE platform_leads SET domain='tmp.evtest.example' WHERE id=?", [$a]);
+        $b = $this->lead('Dead', 'EG', 'info@dead.evtest.example');
+        foreach ([[$a, $this->svc()], [$b, $this->svc(fn () => false)]] as [$id, $svc]) {
+            try {
+                $svc->sendLeadEmailNow($id, '', $send);
+                $this->fail('must be refused');
+            } catch (InvalidArgumentException $e) {
+                $this->assertNotSame('', $e->getMessage());
+            }
+        }
+        $this->assertSame(0, $sent);
+    }
+
+    public function testAutoApproveIsOffByDefaultAndSavedAsBoolean(): void
+    {
+        $this->assertSame('0', PlatformOutreachService::defaults()['auto_approve_low_risk']);
+        $s = $this->svc()->saveSettings(['auto_approve_low_risk' => 'on']);
+        $this->assertSame('1', $s['auto_approve_low_risk']);
+        $s = $this->svc()->saveSettings(['auto_approve_low_risk' => 'garbage']);
+        $this->assertSame('0', $s['auto_approve_low_risk']);
+    }
+
+    public function testAutoApproveOnlyLowRiskConfirmedRegionsAndNeverDeAtCa(): void
+    {
+        $this->settings->set('sales_basis_other', '1');
+        $this->settings->set('sales_basis_eu', '1');
+        $this->settings->set('outreach_company_address', 'Tourfecto Ltd, 12 Example Street, Cairo, Egypt');
+        $ok = $this->lead('Ok Tours', 'EG', 'info@ok.evtest.example');
+        $personal = $this->lead('Personal Tours', 'EG', 'sara.ahmed@personal.evtest.example');
+        $de = $this->lead('DE Tours', 'DE', 'info@de.evtest.example');
+        $at = $this->lead('AT Tours', 'AT', 'info@at.evtest.example');
+        $ca = $this->lead('CA Tours', 'CA', 'info@ca.evtest.example');
+        $disp = $this->lead('Disposable', 'EG', 'info@dead.evtest.example');
+        $svc = $this->svc(fn (string $d) => $d !== 'dead.evtest.example');
+        $r = $svc->autoApproveLowRisk($svc->getSettings());
+        $appr = fn (int $id) => (int) $this->db->query('SELECT approved FROM platform_leads WHERE id=?', [$id])[0]['approved'];
+        $this->assertSame(1, $appr($ok));
+        $this->assertSame(0, $appr($personal), 'personal addresses stay for manual approval');
+        $this->assertSame(0, $appr($de));
+        $this->assertSame(0, $appr($at));
+        $this->assertSame(0, $appr($ca));
+        $this->assertSame(0, $appr($disp));
+        $this->assertSame('invalid', $this->db->query('SELECT status FROM platform_leads WHERE id=?', [$disp])[0]['status'], 'failed validation is parked as invalid');
+        $this->assertGreaterThanOrEqual(1, $r['approved']);
+    }
+
+    public function testAutoApproveDoesNothingWhenRegionBasisIsNotConfirmed(): void
+    {
+        $this->settings->set('sales_basis_other', '0');
+        $this->settings->set('outreach_company_address', 'Tourfecto Ltd, 12 Example Street, Cairo, Egypt');
+        $id = $this->lead('Unconfirmed', 'EG', 'info@unconfirmed.evtest.example');
+        $svc = $this->svc();
+        $svc->autoApproveLowRisk($svc->getSettings());
+        $this->assertSame(0, (int) $this->db->query('SELECT approved FROM platform_leads WHERE id=?', [$id])[0]['approved']);
+    }
+
+    public function testBounceProtectionReportsNumbersForTheHealthPage(): void
+    {
+        $bp = $this->svc()->bounceProtection();
+        foreach (['sent', 'bounced', 'rate', 'limit', 'tripped', 'suppressed'] as $k) $this->assertArrayHasKey($k, $bp);
+        $this->assertSame(8.0, $bp['limit']);
+    }
+}
