@@ -36,6 +36,10 @@ return [
         'file' => 'admin_watchdog.php', 'when' => '*/10 * * * *', 'group' => 'core',
         'title' => 'حارس الأدمن: يختبر التكاملات ويبعتلك تنبيه لو حاجة وقعت', 'enabled' => true, 'max_minutes' => 9,
     ],
+    'owner_digest' => [
+        'file' => 'owner_digest.php', 'when' => '*/30 8-21 * * *', 'group' => 'core',
+        'title' => 'ملخص المالك اليومي: بيتبعت مرة في اليوم بس لو فيه حاجة محتاجة قرارك (وبعيد عن ساعات الهدوء)', 'enabled' => true, 'max_minutes' => 5,
+    ],
     'scrub_logs' => [
         'file' => 'scrub_logs.php', 'when' => '40 3 * * *', 'group' => 'core',
         'title' => 'تنظيف اللوجات من الباسوردات والتوكنات', 'enabled' => true, 'max_minutes' => 20,

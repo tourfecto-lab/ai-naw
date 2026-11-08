@@ -26,7 +26,7 @@
         if (sec < 129600) return 'من ' + Math.round(sec / 3600) + ' ساعة';
         return 'من ' + Math.round(sec / 86400) + ' يوم';
     };
-    const ST = { ok: ['green', 'تمام'], warn: ['orange', 'محتاج نظرة'], fail: ['red', 'مشكلة'], pending: ['gray', 'لسه'], off: ['gray', 'موقوف'] };
+    const ST = { protected: ['blue', 'محمي'], ok: ['green', 'تمام'], warn: ['orange', 'محتاج نظرة'], fail: ['red', 'مشكلة'], pending: ['gray', 'لسه'], off: ['gray', 'موقوف'] };
     const dot = s => '<span class="ai-dot ' + esc(s) + '"></span>';
 
     function modal(html, wide) {
@@ -98,7 +98,7 @@
                 (i.last_check_ok === null ? '<span class="p-cell-muted">لسه</span>' : (i.last_check_ok ? pill('شغال', 'green') : pill('بيفشل', 'red'))) + '</td><td class="p-cell-muted" style="max-width:340px">' + esc(i.last_check_message || '') + (i.last_checked_at ? '<br><small>' + esc(ago(i.last_checked_at)) + '</small>' : '') + '</td></tr>');
             root.innerHTML =
                 '<div class="ai-banner ' + d.overall + '"><div class="ai-banner-ico">' + (d.overall === 'ok' ? '✓' : (d.overall === 'warn' ? '!' : '×')) + '</div><div><b>' + esc(banner[0]) + '</b><div>' + esc(banner[1]) + '</div></div>' +
-                '<span class="ap-spacer"></span><div class="ai-banner-counts"><span>' + dot('ok') + d.counts.ok + '</span><span>' + dot('warn') + d.counts.warn + '</span><span>' + dot('fail') + d.counts.fail + '</span></div>' +
+                '<span class="ap-spacer"></span><div class="ai-banner-counts"><span>' + dot('ok') + d.counts.ok + '</span><span>' + dot('warn') + d.counts.warn + '</span><span>' + dot('fail') + d.counts.fail + '</span>' + (d.counts.protected ? '<span title="حماية تلقائية شغالة، مش مشكلة">' + dot('protected') + d.counts.protected + '</span>' : '') + '</div>' +
                 (d.alerts && d.alerts.total ? '<a class="p-btn outline xs" href="/admin/alerts">' + d.alerts.total + ' تنبيه مفتوح</a>' : '') + '</div>' +
                 '<div class="ap-bar"><span class="ap-sub">آخر تحديث: ' + esc(dt(d.generated_at)) + '</span><span class="ap-spacer"></span>' +
                 (can('settings.manage') ? '<button class="p-btn outline xs" data-check>اختبر كل التكاملات دلوقتي</button>' : '') + '<button class="p-btn outline xs" data-refresh>تحديث</button></div>' +

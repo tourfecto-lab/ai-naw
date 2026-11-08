@@ -376,6 +376,7 @@
             '<section class="ap-panel ap-hero" id="apHero"><div class="ap-hero-side"><div><h2 class="ap-hero-title">' + esc(t('map.title')) + '</h2><div class="ap-hero-big ap-num" id="apHeroBig">&nbsp;</div><div class="ap-hero-sub" id="apHeroSub"></div></div><div class="ap-hero-list" id="apHeroList"></div><div class="ap-hero-legend" id="apHeroLegend"></div></div><div class="ap-map" id="apMap" role="img" aria-label="' + esc(t('map.title')) + '"></div></section>' +
             '<section class="ap-panel ap-pulse" id="apPulse" aria-live="polite">' + new Array(5).fill('<div class="ap-kpi">' + skel(76) + '</div>').join('') + '</section>' +
             '<section class="ap-panel ap-minis" id="apMinis">' + new Array(6).fill('<div class="ap-mini">' + skel(34) + '</div>').join('') + '</section>' +
+            section('apAutopilot', 'الطيار الآلي: إيه اللي المنصة عملته لوحدها وإيه اللي محتاجك') +
             '<div class="ap-grid main">' +
             '<section class="ap-panel" id="apTrend"><div class="ap-panel-head"><h3>' + esc(t('trend')) + '</h3><div class="ap-tabs" role="tablist">' +
             METRICS.map(m => '<button type="button" role="tab" data-metric="' + m[0] + '" aria-selected="' + (m[0] === S.metric) + '">' + esc(t(m[1])) + '</button>').join('') + '</div></div>' +
@@ -383,7 +384,7 @@
             '<section class="ap-panel ap-attn" id="apAttn"><div class="ap-panel-head"><h3>' + esc(t('attention')) + '</h3></div><div class="ap-panel-body">' + skel(150) + '</div></section></div>' +
             '<div class="ap-grid thirds">' + section('apFeed', t('activity')) + section('apFunnel', t('funnel')) + section('apHealth', t('health')) + '</div>' +
             '<div class="ap-grid halves">' + section('apTraffic', t('traffic')) + section('apAI', t('ai')) + '</div>';
-        ['apFeed', 'apFunnel', 'apHealth', 'apTraffic', 'apAI'].forEach(id => { body(id).innerHTML = skel(120); });
+        ['apFeed', 'apFunnel', 'apHealth', 'apTraffic', 'apAI', 'apAutopilot'].forEach(id => { body(id).innerHTML = skel(120); });
         // الفيد والتنبيهات بيرسموا قوايمهم بـ padding خاص، فنصفّر padding الحاوية بعد أول رسم
         ['apFeed', 'apAttn'].forEach(id => { body(id).dataset.flush = '1'; });
     }
@@ -532,6 +533,23 @@
             '<div class="ap-checks">' + res.data.checks.map(k => '<div class="ap-check"><span class="ap-dot ' + (k.status === 'ok' ? '' : k.status) + '"></span><span>' + esc(t('h.' + k.key)) + '</span><span class="v">' + esc(k.value) + '</span></div>').join('') + '</div></div>';
     }
 
+    // الطيار الآلي: نفس محتوى رسالة المالك اليومية (بيظهر حتى لو الرسالة صامتة)
+    function renderAutopilot(res) {
+        const root = body('apAutopilot');
+        if (!res || !res.success) { root.innerHTML = failed('autopilot'); return; }
+        const d = res.data, list = a => a.map(x => '<li>' + esc(x) + '</li>').join('');
+        const owner = d.needs_owner_all || [];
+        root.innerHTML = '<div class="ap-grid halves">' +
+            '<div><b>اشتغل لوحده</b><ul>' + (list(d.ran || []) || '<li>—</li>') + '</ul>' +
+            '<b>اتصلّح لوحده (آخر 24 ساعة)</b><ul>' + (list(d.fixed || []) || '<li>مفيش حاجة احتاجت إصلاح</li>') + '</ul>' +
+            ((d.protected || []).length ? '<b>اتحمى تلقائيًا (مش مشكلة)</b><ul>' + list(d.protected) + '</ul>' : '') + '</div>' +
+            '<div><b>محتاج قرارك (' + owner.length + ')</b>' + (owner.length
+                ? '<ol>' + owner.map(i => '<li>' + esc(i.title) + (i.action ? '<br><small>← ' + esc(i.action) + '</small>' : '') + ' <a href="' + esc(i.link) + '">افتح</a></li>').join('') + '</ol>'
+                : '<div class="ap-clear"><b>كله تمام</b>مفيش حاجة محتاجاك دلوقتي، ومش هتوصلك رسالة النهارده.</div>') +
+            ((d.parked_jobs || []).length ? '<small>مهام مركونة: ' + d.parked_jobs.length + ' (اتوقفت عمدًا ومش هتتعاد تلقائيًا)</small>' : '') +
+            '<div><small>' + (d.last_sent ? 'آخر رسالة اتبعتتلك: ' + esc(d.last_sent) : 'لسه ما اتبعتلكش ملخص') + '</small></div></div></div>';
+    }
+
     function applyBadges(items, total) {
         $$('.ap-badge').forEach(b => b.remove());
         const by = {};
@@ -551,11 +569,12 @@
     async function loadAll(only) {
         const refreshBtn = $('#apRefresh'); if (refreshBtn) refreshBtn.classList.add('spin');
         const want = n => !only || only === n;
-        const [ov, at, ac, he] = await Promise.all([
+        const [ov, at, ac, he, apd] = await Promise.all([
             want('overview') ? getJSON('/api/admin/pro/overview?range=' + S.range) : null,
             want('attn') ? getJSON('/api/admin/pro/attention') : null,
             want('feed') ? getJSON('/api/admin/pro/activity?limit=20') : null,
             want('health') ? getJSON('/api/admin/pro/health') : null,
+            want('autopilot') ? getJSON('/api/admin/insights/autopilot') : null,
         ]);
         if (ov) {
             if (ov.success) {
@@ -565,6 +584,7 @@
         if (at) renderAttention(at);
         if (ac) renderFeed(ac);
         if (he) renderHealth(he);
+        if (apd) renderAutopilot(apd);
         S.updatedAt = Date.now(); tickUpdated();
         if (refreshBtn) refreshBtn.classList.remove('spin');
     }

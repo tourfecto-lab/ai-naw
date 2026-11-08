@@ -719,6 +719,7 @@ $router->group('/api/admin', function ($router) {
     $router->delete('/partner-keys/{id}', 'PartnerKeyController', 'revoke', ['AuthMiddleware', 'AdminMiddleware']);
     // ===== لوحة الأدمن الاحترافية (AdminInsightsController) =====
     $router->get('/insights/health', 'AdminInsightsController', 'health', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->get('/insights/autopilot', 'AdminInsightsController', 'autopilot', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/insights/health/check-integrations', 'AdminInsightsController', 'checkIntegrations', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/insights/health/apply-schema', 'AdminInsightsController', 'applySchema', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/insights/cleanup', 'AdminInsightsController', 'cleanupPreview', ['AuthMiddleware', 'AdminMiddleware']);

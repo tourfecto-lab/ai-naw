@@ -64,6 +64,9 @@ class AdminAlertService
         $health = (new PlatformHealthService($this->db))->report();
         foreach ($health['sections'] as $sec) {
             foreach ($sec['checks'] as $c) {
+                if (!empty($c['loop'])) {
+                    continue; // حلقة أخطاء: ليها تنبيه واحد مخصوص (ErrorLoopDetector) تحت
+                }
                 if ($c['status'] === 'fail' || ($c['status'] === 'warn' && in_array($c['key'], self::WARN_ALERTS, true))) {
                     $found['health.' . $c['key']] = [
                         'severity' => $c['status'] === 'fail' ? 'critical' : 'warning',
@@ -76,6 +79,14 @@ class AdminAlertService
         }
         foreach ($this->businessEvents() as $k => $a) {
             $found[$k] = $a;
+        }
+        // غلط واحد بيتكرر كتير = تنبيه واحد (مش 96 خطأ خام)؛ بيتقفل لوحده لما يوقف
+        try {
+            foreach ((new ErrorLoopDetector())->alerts() as $k => $a) {
+                $found[$k] = $a;
+            }
+        } catch (Throwable $e) {
+            error_log('[AdminAlertService] error loops: ' . $e->getMessage());
         }
 
         $opened = 0;
@@ -202,6 +213,31 @@ class AdminAlertService
         $ids = implode(',', array_map(fn ($r) => (int) $r['id'], $rows));
         $this->db->exec("UPDATE admin_alerts SET notified_at = NOW() WHERE id IN ($ids)");
         return count($rows);
+    }
+
+    /**
+     * رسالة واحدة للمالك (إيميل + واتساب لو متظبط) من غير إشعارات داخل اللوحة. بيستخدمها ملخص المالك اليومي.
+     * @return array{sent:bool}
+     */
+    public function deliver(string $subject, string $html, string $waText): array
+    {
+        $cfg = $this->settings();
+        if (!$cfg['enabled']) {
+            return ['sent' => false];
+        }
+        $admins = $this->q("SELECT id, email FROM users WHERE role IN ('admin','super_admin') AND deleted_at IS NULL");
+        $emails = $cfg['emails'] !== '' ? explode(',', $cfg['emails']) : array_column($admins, 'email');
+        $sent = false;
+        if (class_exists('Mailer') && $emails) {
+            foreach (array_slice(array_unique($emails), 0, 10) as $to) {
+                $r = (new Mailer())->context('owner_digest')->send(trim($to), 'Tourfecto Admin', $subject, $html);
+                $sent = $sent || !empty($r['success']);
+            }
+        }
+        if ($cfg['whatsapp'] !== '') {
+            $sent = $this->whatsapp($cfg['whatsapp'], $waText) || $sent;
+        }
+        return ['sent' => $sent];
     }
 
     private function whatsapp(string $to, string $body): bool
