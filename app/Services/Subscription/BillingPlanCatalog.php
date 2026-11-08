@@ -249,6 +249,8 @@ class BillingPlanCatalog
                 if ($currency !== self::currency($y['currency'])) continue;
                 $features=self::features($m);
                 if ($features !== self::features($y)) continue;
+                // سعر صفر = ضبط ناقص من الأدمن: كان بيظهر «$0 / شهر» وبيتفعّل بالمحفظة من غير خصم، فنخفيه لحد ما يتسعّر
+                if (self::price($m['price']) <= 0 || self::price($y['price']) <= 0) continue;
                 $plans[$key]=['id'=>$key,'db_id'=>$labels[$key]['id']??null,'name'=>$labels[$key]['name']??$m['name']??$key,
                     'price_monthly'=>self::price($m['price']),'price_yearly'=>self::price($y['price']),
                     'currency'=>$currency,'currency_symbol'=>$currency.' ', 'features'=>$features,

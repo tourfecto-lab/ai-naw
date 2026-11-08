@@ -20,4 +20,22 @@ final class TrialPlanAdminProgressTest extends TestCase
         $this->assertIsArray($p['value']);
         $this->assertGreaterThanOrEqual(1, $p['day']);
     }
+
+    public function testPlanIncludesLiveContentTaskAndMarksItDone(): void
+    {
+        $service = new TrialPlanService();
+        $uid = 999778;
+        $db = Database::getInstance();
+        $db->query('DELETE FROM ai_articles WHERE user_id = ?', [$uid]);
+        $ends = date('Y-m-d H:i:s', strtotime('+2 days'));
+        $before = $service->adminProgress($uid, $ends);
+        try {
+            $db->query("INSERT INTO ai_articles (user_id, topic) VALUES (?, 'trial-article-test')", [$uid]);
+            $after = $service->adminProgress($uid, $ends);
+        } finally {
+            $db->query('DELETE FROM ai_articles WHERE user_id = ?', [$uid]);
+        }
+        $this->assertSame($before['done'] + 1, $after['done'], 'توليد مقال بيعلّم مهمة المحتوى «خلصت»');
+        $this->assertContains(1, array_map(fn ($v) => $v[0], $after['value']), 'المقال بيظهر في «اللي المنصة عملته لك»');
+    }
 }

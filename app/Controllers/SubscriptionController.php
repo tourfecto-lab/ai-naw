@@ -1039,6 +1039,30 @@ JS;
         return $this->renderPlansPage();
     }
 
+    /**
+     * سطور مميزات الباقة في صفحة /plans. الصفر معناه إن الميزة مش داخلة في الباقة (أو الخدمة لسه
+     * مقفولة لحد مراجعة Meta/Google)، فمنعرضش "0 رسالة" كأنها ميزة، زي ما بتعمل /pricing.
+     * @return list<string>
+     */
+    public static function planFeatureLines(string $key, array $f): array
+    {
+        $n = static fn ($v) => number_format((int) $v);
+        $lines = [];
+        $sites = (int) ($f['multiple_websites'] ?? 0);
+        if ($sites > 0) $lines[] = '🌐 حتى ' . $n($sites) . ' ' . ($sites > 1 ? 'مواقع' : 'موقع');
+        if ((int) ($f['ai_analysis'] ?? 0) > 0) $lines[] = '🤖 ' . $n($f['ai_analysis']) . ' تحليل AI شهريًا';
+        if ((int) ($f['competitor_analysis'] ?? 0) > 0) $lines[] = '🏁 ' . $n($f['competitor_analysis']) . ' تحليل منافسين';
+        // باقات المحتوى: حصصها الفعلية (مقالات وصور وفيديو...)
+        foreach (['website_generations' => 'توليد موقع بالذكاء الاصطناعي', 'articles' => 'مقال في الشهر', 'media_images' => 'صورة بالذكاء الاصطناعي في الشهر', 'media_videos' => 'فيديو بالذكاء الاصطناعي في الشهر'] as $k => $label) {
+            if (str_starts_with($key, 'content-') && (int) ($f[$k] ?? 0) > 0) $lines[] = '✨ ' . $n($f[$k]) . ' ' . $label;
+        }
+        $lines[] = (int) ($f['chat_credits'] ?? 0) > 0 ? '💬 ' . $n($f['chat_credits']) . ' رسالة شات' : '💬 الشات الذكي للرسائل: قريبًا';
+        $lines[] = (int) ($f['review_credits'] ?? 0) > 0 ? '⭐ ' . $n($f['review_credits']) . ' رد على مراجعات' : '⭐ الردود الذكية على التقييمات: قريبًا';
+        $lines[] = !empty($f['auto_pilot']) ? '✔ إرسال تلقائي بدون مراجعة' : '○ يتطلب موافقتك على الردود';
+        $lines[] = !empty($f['advanced_analytics']) ? '✔ تحليلات متقدمة' : '○ تحليلات أساسية';
+        return $lines;
+    }
+
     private function renderPlansPage(): array
     {
         // تصحيح: بقت الباقات قابلة للتعديل من لوحة الأدمن بدل الثابت الجامد.
@@ -1061,15 +1085,7 @@ JS;
             $f = $plan['features'];
             $keySafe = htmlspecialchars($key, ENT_QUOTES, 'UTF-8');
 
-            $featureItems = [
-                "🤖 {$f['ai_analysis']} تحليل AI شهريًا",
-                "🏁 {$f['competitor_analysis']} تحليل منافسين",
-                "💬 {$f['chat_credits']} رسالة شات",
-                "⭐ {$f['review_credits']} رد على مراجعات",
-                "🌐 حتى {$f['multiple_websites']} " . ($f['multiple_websites'] > 1 ? 'مواقع' : 'موقع'),
-                $f['auto_pilot'] ? "✔ إرسال تلقائي بدون مراجعة" : "○ يتطلب موافقتك على الردود",
-                $f['advanced_analytics'] ? "✔ تحليلات متقدمة" : "○ تحليلات أساسية",
-            ];
+            $featureItems = self::planFeatureLines((string) $key, $f);
             $featuresHtml = implode('', array_map(fn ($i) => '<li>' . htmlspecialchars($i, ENT_QUOTES, 'UTF-8') . '</li>', $featureItems));
 
             $whatsappMonthly = $this->buildWhatsAppSubscribeLink($plan['name'], $priceMonthly, 'شهري', $currencySymbol);
