@@ -851,10 +851,11 @@ class ReviewRequestService
     {
         try {
             $rows = $this->db->query(
-                "SELECT b.id, b.user_id, b.customer_name, b.customer_phone, b.customer_email, b.start_date
+                "SELECT b.id, b.user_id, b.customer_name, b.customer_phone, b.customer_email,
+                        COALESCE(b.end_date, b.start_date) AS start_date
                    FROM bookings b
                   WHERE b.status IN ('confirmed','completed')
-                    AND b.start_date BETWEEN ? AND ?
+                    AND COALESCE(b.end_date, b.start_date) BETWEEN ? AND ?
                     AND (COALESCE(b.customer_phone,'') <> '' OR COALESCE(b.customer_email,'') <> '')
                     AND NOT EXISTS (SELECT 1 FROM review_requests r WHERE r.booking_id = b.id)
                   ORDER BY b.id LIMIT 200",

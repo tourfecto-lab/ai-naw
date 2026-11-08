@@ -679,7 +679,7 @@ class BookingController extends Controller
             }
         }
         return $this->success(['updated' => $done, 'skipped' => $skipped],
-            'اتحدّث ' . $done . ' يوم' . ($skipped ? ' - واتساب ' . count($skipped) . ' يوم فيهم حجوزات أكتر من السعة الجديدة' : ''));
+            'اتحدّث ' . $done . ' يوم' . ($skipped ? ' - وبعدنا ' . count($skipped) . ' يوم لأن فيهم حجوزات أكتر من السعة الجديدة' : ''));
     }
 
     private const PAGE_HTML = <<<'HTML'
