@@ -166,7 +166,7 @@ class TrialFollowUpService
             $seen[$bare] = true;
             $count = count(array_filter($log, fn ($x) => preg_replace('/^www\./', '', strtolower((string) ($x['host'] ?? ''))) === $bare));
             $reg = $this->rows(
-                "SELECT u.id FROM users u WHERE u.deleted_at IS NULL AND (LOWER(u.email) LIKE ? OR EXISTS (SELECT 1 FROM websites w WHERE w.user_id = u.id AND LOWER(w.url) LIKE ?)) LIMIT 1",
+                "SELECT u.id FROM users u WHERE u.deleted_at IS NULL AND (LOWER(u.email) LIKE ? OR EXISTS (SELECT 1 FROM websites w WHERE w.user_id = u.id AND LOWER(w.main_url) LIKE ?)) LIMIT 1",
                 ['%@' . $bare, '%' . $bare . '%']
             );
             $out[] = ['host' => $bare, 'score' => (int) ($r['score'] ?? 0), 'lang' => (string) ($r['lang'] ?? ''), 'at' => (string) ($r['at'] ?? ''), 'times' => $count,
