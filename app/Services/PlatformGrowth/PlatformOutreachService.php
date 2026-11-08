@@ -3599,7 +3599,34 @@ class PlatformOutreachService
      * محادثة المساعد، وتسجيلها في المنصة. بيتفتح لما الموظفة تدوس «السجل» على كارت الشركة.
      * @return array<int,array{at:string,icon:string,text:string,by:?string}>
      */
-    public function leadTimeline(int $leadId): array
+    /** IP الزائر للموظف العادي ناقص آخر جزء (الفريق بس يشوفه كامل) */
+    public static function maskIp(string $ip): string
+    {
+        if ($ip === '') {
+            return '؟';
+        }
+        if (str_contains($ip, ':')) {
+            return implode(':', array_slice(explode(':', $ip), 0, 3)) . ':…';
+        }
+        $p = explode('.', $ip);
+        return count($p) === 4 ? $p[0] . '.' . $p[1] . '.' . $p[2] . '.x' : '؟';
+    }
+
+    /** الموظف العادي يشوف سجل الشركة اللي ليه أو اللي لسه محدش خدها بس؛ من عنده صلاحية الفريق يشوف الكل */
+    public function leadVisibleTo(int $leadId, int $userId, bool $all): bool
+    {
+        if ($all) {
+            return true;
+        }
+        $this->ensureDeskOwner();
+        $owner = $this->q('SELECT desk_user_id FROM platform_leads WHERE id=?', [$leadId])->fetch(PDO::FETCH_ASSOC);
+        if (!$owner) {
+            return true; // مفيش شركة: السجل فاضي أصلًا
+        }
+        return empty($owner['desk_user_id']) || (int) $owner['desk_user_id'] === $userId;
+    }
+
+    public function leadTimeline(int $leadId, bool $maskIp = false): array
     {
         $l = $this->q('SELECT id, token, report_viewed_at, report_last_at, report_views, whatsapp_at, signup_user_id FROM platform_leads WHERE id=?', [$leadId])->fetch(PDO::FETCH_ASSOC);
         if (!$l) {
@@ -3638,7 +3665,7 @@ class PlatformOutreachService
                 $where = trim(((string) $v['city'] !== '' ? $v['city'] . '، ' : '') . (string) $v['country'], '، ');
                 $ev[] = ['at' => $v['created_at'], 'icon' => '👀', 'text' => ((int) $v['counted'] ? 'فتح التقرير' : 'فتح التقرير بعد الإرسال بثواني (معاينة، مش محسوب)')
                     . ' · ' . ($v['detail'] ?: $v['device']) . ($where !== '' ? ' · ' . $where : '') . ($v['isp'] ? ' · ' . $v['isp'] : '') . ($netLbl !== '' ? ' (' . $netLbl . ')' : '')
-                    . ' · IP ' . ($v['ip'] ?: '؟') . ' · جهاز ' . $v['ip_hash'] . $tag((string) $v['ip'], false), 'by' => null];
+                    . ' · IP ' . ($maskIp ? self::maskIp((string) $v['ip']) : ($v['ip'] ?: '؟')) . ' · جهاز ' . $v['ip_hash'] . $tag((string) $v['ip'], false), 'by' => null];
             }
             // فتحات أقدم من سجل الأجهزة: بنجيبها من سجل زوار الموقع (نفس صفحة التقرير، بالـ IP والجهاز والمكان)
             $minAt = $this->q('SELECT MIN(created_at) FROM platform_report_views WHERE lead_id=?', [$leadId])->fetchColumn() ?: null;
@@ -3655,7 +3682,7 @@ class PlatformOutreachService
                 $netLbl = ['hosting' => 'سيرفر أو VPN (غالبًا مش إنسان)', 'mobile' => 'شبكة موبايل', 'fixed' => 'إنترنت منزل أو شركة'][$net] ?? '';
                 $where = trim(((string) ($g['city'] ?: $h['city']) !== '' ? ($g['city'] ?: $h['city']) . '، ' : '') . (string) ($g['country'] ?: $h['country']), '، ');
                 $ev[] = ['at' => $h['created_at'], 'icon' => '👀', 'text' => 'فتح التقرير · ' . self::deviceDetail($h['ua']) . ($where !== '' ? ' · ' . $where : '')
-                    . (!empty($g['isp']) ? ' · ' . $g['isp'] : '') . ($netLbl !== '' ? ' (' . $netLbl . ')' : '') . ' · IP ' . ($h['ip'] ?: '؟') . $tag($h['ip'], $h['auth']), 'by' => null];
+                    . (!empty($g['isp']) ? ' · ' . $g['isp'] : '') . ($netLbl !== '' ? ' (' . $netLbl . ')' : '') . ' · IP ' . ($maskIp ? self::maskIp((string) $h['ip']) : ($h['ip'] ?: '؟')) . $tag($h['ip'], $h['auth']), 'by' => null];
             }
         } catch (Throwable $e) {
             // الجدول لسه مااتعملش: نكمل بالقديم
@@ -4323,6 +4350,9 @@ class PlatformOutreachService
         if ($l['status'] === 'unsubscribed') {
             throw new InvalidArgumentException('الشركة دي ألغت الاشتراك: ممنوع التواصل معاها');
         }
+        if ($this->isRemovedOnRequest($l + ['email' => $email !== '' ? $email : null])) {
+            throw new InvalidArgumentException('الشركة دي (الدومين أو الإيميل أو الرقم) اتشالت من قاعدة الشركات بطلبها: ممنوع التواصل');
+        }
         // اختيار الموظفة للإيميل والرقم بيغلب اللي كان متخزّن (لو لسه ماتبعتلهاش حاجة)
         if ((int) $l['step'] === 0 && (string) ($l['desk_action'] ?? '') === '') {
             try {
@@ -4383,6 +4413,23 @@ class PlatformOutreachService
      * @param callable|null $send للاختبار: fn(email,name,subject,html,headers):array
      * @return array{sent:bool,to:string,subject:string}
      */
+    /** الشركة (إيميلها أو دومينها أو رقمها) اتحذفت بطلبها؟ ممنوع التواصل حتى لو لسه ليها صف تاني في الجدول */
+    private function isRemovedOnRequest(array $l): bool
+    {
+        try {
+            if (!class_exists('TourismBusinessDb')) {
+                return false;
+            }
+            return (new TourismBusinessDb())->isSuppressed(
+                !empty($l['email']) ? (string) $l['email'] : null,
+                !empty($l['domain']) ? (string) $l['domain'] : null,
+                !empty($l['phone']) ? (string) $l['phone'] : null
+            );
+        } catch (Throwable $e) {
+            return false; // جدول الحذف مش موجود
+        }
+    }
+
     public function sendLeadEmailNow(int $leadId, string $subject = '', ?callable $send = null): array
     {
         $r = $this->q('SELECT * FROM platform_leads WHERE id=?', [$leadId])->fetch(PDO::FETCH_ASSOC);
@@ -4398,6 +4445,13 @@ class PlatformOutreachService
         }
         if ((int) $l['step'] >= 1) {
             throw new InvalidArgumentException('اتبعتلها إيميل قبل كده');
+        }
+        if ($this->isRemovedOnRequest($l)) {
+            throw new InvalidArgumentException('الشركة دي اتشالت بطلبها: ممنوع التواصل');
+        }
+        if ($send === null && $this->tooManyBounces()) {
+            // نسبة الارتداد عالية: حماية سمعة الدومين، نفس قاطع الإرسال التلقائي
+            throw new InvalidArgumentException('الإرسال متوقف مؤقتًا لأن نسبة الإيميلات المرتدة عالية: راجعي قايمة الإيميلات قبل ما تبعتي');
         }
         if ($send === null && $this->checkMx && !self::domainAcceptsMail((string) $l['email'])) {
             $this->q("UPDATE platform_leads SET status='invalid' WHERE id=?", [$leadId]);
@@ -4425,10 +4479,21 @@ class PlatformOutreachService
         if ($set['reply_to'] !== '') {
             $headers['Reply-To'] = $set['reply_to'];
         }
-        $res = $send((string) $l['email'], (string) $l['company'], $subject, (string) $msg['html'], $headers);
+        // حجز ذري: ضغطتين متتاليتين (أو موظفين) ماينفعش يبعتوا الإيميل مرتين
+        if ($this->q('UPDATE platform_leads SET step=1 WHERE id=? AND step=0', [$leadId])->rowCount() < 1) {
+            throw new InvalidArgumentException('اتبعتلها إيميل قبل كده');
+        }
+        try {
+            $res = $send((string) $l['email'], (string) $l['company'], $subject, (string) $msg['html'], $headers);
+        } catch (Throwable $e) {
+            // مزوّد الإيميل وقع أو رمى استثناء: نسجّلها فشل ونرجّع الحجز عشان تتجرّب تاني
+            Logger::error('Instant outreach email provider threw', ['lead' => $leadId, 'error' => $e->getMessage()]);
+            $res = ['success' => false, 'error' => 'provider error'];
+        }
         $ok = !empty($res['success']);
         $this->q('INSERT INTO platform_lead_messages(lead_id,step,subject,status,error,track,to_email,body_html) VALUES(?,?,?,?,?,?,?,?)', [$leadId, 1, mb_substr($subject, 0, 255), $ok ? 'sent' : 'failed', $ok ? null : mb_substr((string) ($res['error'] ?? ''), 0, 500), $msg['track'] ?? null, (string) $l['email'], (string) $msg['html']]);
         if (!$ok) {
+            $this->q('UPDATE platform_leads SET step=0 WHERE id=? AND step=1 AND last_sent_at IS NULL', [$leadId]);
             if (preg_match('/\b(550|551|553|554)\b|user unknown|does not exist|no such user|mailbox unavailable|invalid recipient/i', (string) ($res['error'] ?? ''))) {
                 $this->q("UPDATE platform_leads SET status='bounced' WHERE id=?", [$leadId]);
             }
