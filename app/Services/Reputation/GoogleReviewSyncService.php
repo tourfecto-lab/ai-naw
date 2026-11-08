@@ -188,6 +188,7 @@ class GoogleReviewSyncService
         // كل الصفحات (قبل كده كانت أول 50 تقييم بس، فالقديم ماكانش بيتسحب أبدًا)
         $newCount = 0;
         $failed = 0;
+        $foreignDup = 0;
         $lastFailure = '';
         $websiteId = (int) $connection->getAttribute('website_id');
         $userId = (int) $connection->getAttribute('user_id');
@@ -266,6 +267,12 @@ class GoogleReviewSyncService
                 }
             }
 
+            if (!empty($processed['duplicate'])) {
+                // متسجل قبل كده (غالبًا على موقع تاني): مش جديد ومش فشل، والمزامنة تكمّل
+                $pageNew--;
+                $foreignDup++;
+                continue;
+            }
             if (empty($processed['success'])) {
                 // قبل كده كانت بتتعد "جديدة" حتى لو الحفظ فشل، فالعميل يشوف رقم ومايلاقيش التقييمات
                 $failed++;
@@ -278,7 +285,7 @@ class GoogleReviewSyncService
         $pageToken = $result['next_page_token'] ?? null;
         $pages++;
         // مزامنة عادية: صفحة كلها متسجلة قبل كده يبقى وصلنا للقديم المحفوظ (إلا لو لسه ناقص تقييمات)
-        if (!$firstSync && $pageNew === 0 && $this->storedCount($websiteId) >= (int) ($result['total'] ?? 0)) break;
+        if (!$firstSync && $pageNew === 0 && ($this->storedCount($websiteId) + $foreignDup) >= (int) ($result['total'] ?? 0)) break;
         } while ($pageToken && $pages < 40);
 
         // المشاعر اللي ماتتفقش مع النجوم (5 نجوم «محايد» / نجمة واحدة من غير مشاعر) بتتصلح من النجوم

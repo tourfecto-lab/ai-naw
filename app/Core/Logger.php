@@ -73,12 +73,76 @@ class Logger
             $context = LogRedactor::context($context);
         }
 
+        // نفس الخطأ بالظبط بيتكرر من job كل كام دقيقة: نكتبه مرة، ونعدّ الباقي ونكتب العدد بعد فترة الهدوء
+        if (self::$logLevels[$level] >= self::$logLevels['error'] && self::$logLevels[$level] <= self::$logLevels['warning']) {
+            $repeats = self::throttleRepeat($level, $message, $context);
+            if ($repeats < 0) {
+                return;
+            }
+            if ($repeats > 0) {
+                $context['repeated_suppressed'] = $repeats;
+            }
+        }
+
         $timestamp = date('Y-m-d H:i:s');
         $contextString = !empty($context) ? ' ' . json_encode($context, JSON_UNESCAPED_UNICODE) : '';
 
         $logMessage = "[{$timestamp}] [{$level}] {$message}{$contextString}\n";
 
         file_put_contents(self::$logPath, $logMessage, FILE_APPEND | LOCK_EX);
+    }
+
+    /** مدة الهدوء قبل ما نكتب نفس الخطأ تاني (ثواني) */
+    public static $repeatWindow = 900;
+
+    /**
+     * يمنع غرق السجل بنفس الخطأ المتكرر. الحالة بتتخزن في ملف عشان تشتغل بين عمليات cron المختلفة.
+     * @return int -1 = اكتم السطر، 0 = اكتبه عادي، N>0 = اكتبه ومعاه إن N سطر مماثل اتكتم قبله
+     */
+    private static function throttleRepeat(string $level, string $message, array $context): int
+    {
+        try {
+            $sig = $context['message'] ?? $context['error'] ?? '';
+            $key = sha1($level . '|' . $message . '|' . (is_scalar($sig) ? (string) $sig : json_encode($sig)) . '|' . (string) ($context['sql'] ?? ''));
+            $file = dirname(self::$logPath) . '/.log-repeat-state.json';
+            $fh = @fopen($file, 'c+');
+            if (!$fh) {
+                return 0;
+            }
+            $result = 0;
+            if (flock($fh, LOCK_EX)) {
+                $raw = stream_get_contents($fh);
+                $state = $raw ? json_decode($raw, true) : [];
+                if (!is_array($state)) {
+                    $state = [];
+                }
+                $now = time();
+                foreach ($state as $k => $row) {
+                    if (!isset($row['t']) || $now - (int) $row['t'] > max(self::$repeatWindow * 4, 3600)) {
+                        unset($state[$k]);
+                    }
+                }
+                if (isset($state[$key]) && $now - (int) $state[$key]['t'] < self::$repeatWindow) {
+                    $state[$key]['n'] = (int) $state[$key]['n'] + 1;
+                    $result = -1;
+                } else {
+                    $result = isset($state[$key]) ? (int) $state[$key]['n'] : 0;
+                    $state[$key] = ['t' => $now, 'n' => 0];
+                }
+                if (count($state) > 300) {
+                    $state = array_slice($state, -300, null, true);
+                }
+                ftruncate($fh, 0);
+                rewind($fh);
+                fwrite($fh, json_encode($state));
+                fflush($fh);
+                flock($fh, LOCK_UN);
+            }
+            fclose($fh);
+            return $result;
+        } catch (\Throwable $e) {
+            return 0;
+        }
     }
 
     /**

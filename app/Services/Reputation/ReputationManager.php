@@ -95,8 +95,24 @@ class ReputationManager
                 ];
             }
 
+            // نفس التقييم الخارجي متسجل قبل كده (المفتاح الفريد على المنصة + المعرف، من غير الموقع):
+            // مش خطأ ولا بنلمس الرد ولا الحالة - بس no-op عشان المزامنة تكمّل وماتعيدش المحاولة للأبد
+            $dupId = $this->handleDuplicateReview($userId, $websiteId, $webhookData);
+            if ($dupId > 0) {
+                return ['success' => true, 'review_id' => $dupId, 'duplicate' => true, 'reply_generated' => false, 'reply_sent' => false, 'message' => 'Duplicate review ignored.'];
+            }
+
             // حفظ المراجعة
-            $reviewId = $this->saveReview($userId, $websiteId, $webhookData);
+            try {
+                $reviewId = $this->saveReview($userId, $websiteId, $webhookData);
+            } catch (Exception $e) {
+                // سباق (طلبين في نفس اللحظة): التقييم اتسجل بين الفحص والإدخال
+                $dupId = self::isDuplicateKeyError($e) ? $this->handleDuplicateReview($userId, $websiteId, $webhookData) : 0;
+                if ($dupId > 0) {
+                    return ['success' => true, 'review_id' => $dupId, 'duplicate' => true, 'reply_generated' => false, 'reply_sent' => false, 'message' => 'Duplicate review ignored.'];
+                }
+                throw $e;
+            }
 
             if (!$reviewId) {
                 return [
@@ -405,6 +421,39 @@ class ReputationManager
     {
         $ts = is_numeric($value) ? (int) $value : (is_string($value) && trim($value) !== '' ? strtotime($value) : false);
         return date('Y-m-d H:i:s', $ts ?: time());
+    }
+
+    public static function isDuplicateKeyError(Throwable $e): bool
+    {
+        return (string) $e->getCode() === '23000' && (stripos($e->getMessage(), 'Duplicate entry') !== false || stripos($e->getMessage(), '1062') !== false);
+    }
+
+    /**
+     * لو التقييم ده (منصة + معرف خارجي) متسجل فعلًا يرجّع id بتاعه وإلا 0. مابيعدّلش حاجة في الصف
+     * (لا الرد ولا الحالة ولا تعديلات العميل) - غير إنه لو الموقع القديم اتمسح وصاحب الصف هو نفسه
+     * صاحب الربط بينقل التقييم للموقع الحالي عشان يظهر للعميل.
+     */
+    private function handleDuplicateReview(int $userId, int $websiteId, array $data): int
+    {
+        $ext = $data['platform_review_id'] ?? null;
+        if ($ext === null || $ext === '') {
+            return 0;
+        }
+        $platform = (string) ($data['platform'] ?? 'tripadvisor');
+        $row = $this->db->query("SELECT id, user_id, website_id FROM reviews WHERE source_platform = ? AND external_review_id = ? LIMIT 1", [$platform, (string) $ext])[0] ?? null;
+        if (!$row) {
+            return 0;
+        }
+        if ((int) $row['website_id'] !== $websiteId && (int) $row['user_id'] === $userId) {
+            try {
+                $alive = $this->db->query("SELECT id FROM websites WHERE id = ? AND user_id = ? LIMIT 1", [(int) $row['website_id'], $userId]);
+                if (empty($alive)) {
+                    $this->db->query("UPDATE reviews SET website_id = ? WHERE id = ?", [$websiteId, (int) $row['id']]);
+                }
+            } catch (Throwable $e) {
+            }
+        }
+        return (int) $row['id'];
     }
 
     /**
