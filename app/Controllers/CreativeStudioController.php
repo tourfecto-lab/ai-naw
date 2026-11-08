@@ -760,11 +760,8 @@ JS;
                 GenerationOptions::text($this->get('request_key', ''),'request_key',80)
             );
             return $this->success(['item' => GenerationOptions::publicItem($item->toArray())], 'تم استلام طلب التوليد', 201);
-        } catch (InvalidArgumentException $e) {
-            return $this->error('راجع الوصف وإعدادات الصورة والرصيد، أو انتظر اكتمال الطلبات الجارية.',422);
         } catch (Throwable $e) {
-            Logger::error('requestMedia Error', ['message' => $e->getMessage()]);
-            return $this->error('تعذر إنشاء طلب التوليد', 500);
+            return $this->generationRequestFailure($e, 'image');
         }
     }
 
@@ -793,12 +790,60 @@ JS;
                 GenerationOptions::text($this->get('request_key', ''),'request_key',80)
             );
             return $this->success(['item' => GenerationOptions::publicItem($item->toArray())], 'بدأ توليد الفيديو', 201);
-        } catch (InvalidArgumentException $e) {
-            return $this->error('راجع الوصف والإعدادات والرصيد، أو انتظر اكتمال الطلبات الجارية.',422);
         } catch (Throwable $e) {
-            Logger::error('requestVideo Error', ['message' => $e->getMessage()]);
-            return $this->error('تعذر إنشاء طلب توليد الفيديو', 500);
+            return $this->generationRequestFailure($e, 'video');
         }
+    }
+
+    /**
+     * رسالة مفهومة + reason للعميل حسب السبب الحقيقي لرفض طلب التوليد (بدل رسالة عامة واحدة لكل حاجة).
+     * الرسائل التقنية بتفضل في اللوج بس.
+     */
+    public static function generationFailureInfo(Throwable $e, string $kind): array
+    {
+        $m = $e->getMessage();
+        $video = $kind === 'video';
+        if ($e instanceof InvalidArgumentException) {
+            if (strpos($m, 'انتظر اكتمال') === 0) {
+                return [429, 'busy', 'عندك طلبات توليد شغّالة دلوقتي. استنى لما تخلص (هتلاقيها في المكتبة) وبعدين ابعت طلب جديد.'];
+            }
+            if ($m === 'Quote changed or insufficient funds') {
+                return [422, 'quote_changed', 'السعر أو رصيدك اتغيّر من وقت ما حسبنا التكلفة. اضغط "تحديث التكلفة" وأكّد الطلب من جديد.'];
+            }
+            if ($m === 'Wallet charge requires an approved quote') {
+                return [422, 'quote_required', 'حصة باقتك خلصت والطلب ده هيتخصم من المحفظة. اضغط "تحديث التكلفة" وعلّم على الموافقة وكمّل.'];
+            }
+            if (strpos($m, 'الرصيد أو الحصة غير كافيين') === 0 || $m === 'Reservation unavailable') {
+                return [422, 'insufficient_funds', $video
+                    ? 'حصة الفيديو في باقتك خلصت ورصيد المحفظة مش كفاية. اشحن المحفظة أو رقّي باقتك وجرّب تاني.'
+                    : 'حصة الصور في باقتك خلصت ورصيد المحفظة مش كفاية. اشحن المحفظة أو رقّي باقتك وجرّب تاني.'];
+            }
+            if ($m === 'Pricing unavailable') {
+                return [422, 'pricing_unavailable', $video
+                    ? 'توليد الفيديو مش متاح على حسابك دلوقتي: اشترك في باقة فيها فيديو، أو تواصل مع الدعم لتفعيل الدفع من المحفظة.'
+                    : 'توليد الصور مش متاح على حسابك دلوقتي: اشترك في باقة فيها صور، أو تواصل مع الدعم لتفعيل الدفع من المحفظة.'];
+            }
+            if ($m === 'Reference editing requires Gemini') {
+                return [422, 'reference_unavailable', 'تعديل الصورة بصورة مرجعية مش متاح دلوقتي. جرّب من غير صورة مرجعية.'];
+            }
+            return [422, 'settings', $video
+                ? 'راجع الوصف (8 حروف على الأقل) وإعدادات الفيديو، أو اضغط "تحديث التكلفة" وجرّب تاني.'
+                : 'راجع الوصف (8 حروف على الأقل) وإعدادات الصورة، أو اضغط "تحديث التكلفة" وجرّب تاني.'];
+        }
+        if ($e instanceof RuntimeException && (strpos($m, 'Generation provider not configured') === 0 || strpos($m, 'Generation queue unavailable') === 0)) {
+            return [422, 'unavailable', 'خدمة التوليد واقفة مؤقتًا من عندنا ولم يُخصم أي رصيد. جرّب بعد شوية، ولو استمرت كلّم الدعم.'];
+        }
+        return [500, 'error', $video ? 'تعذر إنشاء طلب توليد الفيديو. جرّب تاني بعد لحظة، ولم يُخصم أي رصيد.' : 'تعذر إنشاء طلب التوليد. جرّب تاني بعد لحظة، ولم يُخصم أي رصيد.'];
+    }
+
+    private function generationRequestFailure(Throwable $e, string $kind): array
+    {
+        [$status, $reason, $message] = self::generationFailureInfo($e, $kind);
+        if ($status >= 500 || $reason === 'unavailable') {
+            Logger::error($kind === 'video' ? 'requestVideo Error' : 'requestMedia Error', ['message' => $e->getMessage()]);
+        }
+        // الرسالة العربية الجاهزة لازم توصل للعميل: error() بيستبدل أي 5xx برسالة عامة
+        return $this->error($message, $status, ['reason' => $reason]);
     }
 
     /** Configuration and credit estimate only; does not call paid provider APIs. */

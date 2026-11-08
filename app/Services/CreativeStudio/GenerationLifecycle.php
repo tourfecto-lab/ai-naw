@@ -34,7 +34,8 @@ class GenerationLifecycle
         'quota'=>'خدمة التوليد تجاوزت الحصة أو تحتاج تفعيل الفوترة، ولم يُخصم أي رصيد. تواصل مع الدعم برقم الطلب؛ لا يلزم تغيير الوصف.',
         'auth'=>'خدمة التوليد تحتاج مراجعة المفتاح أو صلاحيات الحساب من الإدارة، ولم يُخصم أي رصيد. تواصل مع الدعم برقم الطلب.',
         'model'=>'نموذج التوليد غير متاح حاليًا ولم يُخصم أي رصيد. تحتاج الإدارة مراجعة إعداد النموذج.',
-        'uncertain'=>'تعذر تأكيد نتيجة طلب التوليد ولم يُخصم أي رصيد. تواصل مع الدعم برقم الطلب قبل إعادة المحاولة.',
+        'busy'=>'مزود التوليد مشغول دلوقتي (ضغط طلبات) ولم يُخصم أي رصيد. استنى دقيقتين وأعد المحاولة بنفس الوصف.',
+        'uncertain'=>'الطلب أخد وقت أطول من المتوقع ولم يُخصم أي رصيد. اتأكد إن مفيش نتيجة ظاهرة في المكتبة وأعد المحاولة بعد دقيقتين؛ ولو اتكرر كلّم الدعم برقم الطلب.',
         'stalled'=>'توقف الطلب لفترة طويلة فتم إلغاؤه وإرجاع الرصيد المحجوز بالكامل. يمكنك إعادة المحاولة الآن.',
         'video_expired'=>'تعذر تنزيل الفيديو من المزود قبل انتهاء صلاحية رابطه، ولم يُخصم أي رصيد. أعد إنشاء الطلب.',
         'quality'=>'النتيجة لم تجتز فحص الجودة التلقائي بعد محاولة تصحيح، ولم يُخصم أي رصيد. جرّب وصفًا أبسط بعنصر رئيسي واحد.',
@@ -47,7 +48,8 @@ class GenerationLifecycle
         if(preg_match('/CREATIVE_VIDEO_EXPIRED/',$diagnostic))return $m['video_expired'];
         if(preg_match('/CREATIVE_QA_REJECTED/',$diagnostic))return $m['quality'];
         if(preg_match('/safety|blocked|moderation|content.policy|content_policy|raiMediaFiltered|فلاتر السلامة|PROHIBITED_CONTENT|IMAGE_SAFETY|responsible ai/i',$diagnostic))return $m['safety'];
-        if(preg_match('/quota|billing|insufficient_quota|resource_exhausted|HTTP\s*429|rate.limit/i',$diagnostic))return $m['quota'];
+        if(preg_match('/insufficient_quota|exceeded your current quota|billing|resource_exhausted|quota/i',$diagnostic))return $m['quota'];
+        if(preg_match('/HTTP\s*429|rate.limit|too many requests|overloaded|HTTP\s*503/i',$diagnostic))return $m['busy'];
         if(preg_match('/HTTP\s*(401|403)|permission.denied|unauthenticated|verification|not configured/i',$diagnostic))return $m['auth'];
         if(preg_match('/HTTP\s*404|model.*not.found/i',$diagnostic))return $m['model'];
         if(preg_match('/timeout|timed out|outcome uncertain|Interrupted.*request|Interrupted video start/i',$diagnostic))return $m['uncertain'];

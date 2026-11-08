@@ -20,12 +20,14 @@ window.CreativeStudioPro = (() => {
         quota:'The generation service reached its quota or needs billing enabled; nothing was charged. Contact support with the request number; no need to change your brief.',
         auth:'The generation service needs its key or account permissions reviewed by the admin; nothing was charged. Contact support with the request number.',
         model:'The generation model is currently unavailable and nothing was charged. The admin needs to review the model setting.',
-        uncertain:'The result could not be confirmed and nothing was charged. Contact support with the request number before retrying.',
+        busy:'The generation provider is busy right now and nothing was charged. Wait a couple of minutes and try again with the same brief.',
+        uncertain:'The request took longer than expected and nothing was charged. Check the library for a result, then try again in a couple of minutes; contact support with the request number if it repeats.',
         stalled:'The request stopped progressing for too long, so it was cancelled and the reserved credit was fully returned. You can try again now.',
         video_expired:'The video could not be downloaded before the provider link expired; nothing was charged. Create the request again.',
         quality:'The result did not pass the automatic quality check after a correction attempt; nothing was charged. Try a simpler brief with one main subject.',
         generic:'The generation did not complete and nothing was charged. Contact support with the request number to review the cause.'
     };
+    const requestErrorEn={busy:'You already have generation requests running. Wait for them to finish (see the library), then send a new one.',quote_changed:'The price or your balance changed since the cost was calculated. Refresh the quote and confirm again.',quote_required:'Your plan allowance is used up and this request would be charged to your wallet. Refresh the quote, tick the approval and continue.',insufficient_funds:'Your plan allowance is used up and your wallet balance is not enough. Top up your wallet or upgrade your plan, then try again.',pricing_unavailable:'This generation is not available on your account right now: subscribe to a plan that includes it, or contact support.',reference_unavailable:'Editing from a reference image is not available right now. Try without a reference image.',unavailable:'Generation is temporarily paused on our side and nothing was charged. Try again shortly.',settings:'Check the brief (at least 8 characters) and the settings, or refresh the quote and try again.'};
     const quoteMatches=(quote,data)=>Boolean(quote&&quote.ok&&typeof quote.hash==='string'&&/^[a-f0-9]{64}$/.test(quote.hash)&&quote.fingerprint===JSON.stringify(data));
     function init(P, userId) {
         const esc = P.esc;
@@ -266,7 +268,7 @@ window.CreativeStudioPro = (() => {
             try{
                 if(!tokens[kind]||tokens[kind].fingerprint!==fingerprint){const bytes=new Uint8Array(18);crypto.getRandomValues(bytes);tokens[kind]={fingerprint,key:Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')};}
                 const r=await P.fetchJSON(kind==='image'?'/api/creative-studio/media':'/api/creative-studio/video',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...d,brand_id:brandId,request_key:tokens[kind].key,quote_hash:quote.hash})});
-                if(!r.success){message(t('لم يُقبل الطلب. راجع الرصيد والإعدادات وانتظر إذا لديك طلبان جاريان.','Request not accepted. Check credits and settings, and wait if two jobs are already in progress.'));return;}
+                if(!r.success){const known=r.details?.reason;if(known==='quote_changed'||known==='quote_required'){quotes[kind]=null;clearTimeout(quoteTimers[kind]);refreshQuote(kind);}message(known&&en()&&requestErrorEn[known]?requestErrorEn[known]:(r.error||t('لم يُقبل الطلب. راجع الرصيد والإعدادات وانتظر إذا لديك طلبان جاريان.','Request not accepted. Check credits and settings, and wait if two jobs are already in progress.')));return;}
                 tokens[kind]=null;document.getElementById(kind==='image'?'mediaModal':'genVideoModal').classList.remove('open');P.toast(t('تم استلام طلبك؛ تابع المراحل في المكتبة.','Request received; follow its stages in the library.'),'success');
                 currentFilter='all';document.getElementById('csFilter').value='all';epoch++;loading=false;items=[];nextCursor=null;load();window.refreshPlanUsage?.();window.refreshWalletBadge?.();
             }catch(e){message(t('انقطع الاتصال. أعد الإرسال بنفس الإعدادات للتحقق من الطلب دون إنشاء نسخة مكررة.','Connection interrupted. Submit the same settings again to recover the request without a duplicate.'));}
