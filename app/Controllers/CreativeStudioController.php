@@ -917,7 +917,7 @@ JS;
     public function mediaContent(array $params=[]): array
     {
         if(!$this->isAuthenticated())return $this->error('Unauthorized',401);
-        try{$row=PrivateMedia::owned((int)$this->user['id'],(int)($params['id']??0));if($row['status']!=='completed')throw new InvalidArgumentException('Unavailable');$thumb=$this->get('thumbnail',0);if(!in_array($thumb,[0,1,'0','1'],true))throw new InvalidArgumentException('Invalid thumbnail');$path=(string)($thumb?($row['thumbnail_path']?:$row['file_path']):$row['file_path']);PrivateMedia::stream($path,(int)$row['id']);exit;}catch(Throwable $e){return $this->error('الملف غير متاح',404);}
+        try{$row=PrivateMedia::owned((int)$this->user['id'],(int)($params['id']??0));if($row['status']!=='completed')throw new InvalidArgumentException('Unavailable');$thumb=$this->get('thumbnail',0);if(!in_array($thumb,[0,1,'0','1'],true))throw new InvalidArgumentException('Invalid thumbnail');$path=(string)($thumb?($row['thumbnail_path']?:$row['file_path']):$row['file_path']);if($thumb&&!PrivateMedia::available($path))$path=(string)$row['file_path'];PrivateMedia::stream($path,(int)$row['id']);exit;}catch(Throwable $e){return $this->error('الملف غير متاح',404);}
     }
     public function publishContent(array $params=[]): array
     {

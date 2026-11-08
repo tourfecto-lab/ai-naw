@@ -64,6 +64,9 @@ class GenerationLifecycle
             if(!$row)throw new RuntimeException('Media row missing');
             if($row['status']==='completed')return false;
             if($row['status']!=='generating')throw new RuntimeException('Asset no longer active');
+            // مانعلّمش النتيجة "مكتملة" ولا نخصم قبل ما نتأكد إن الملف موجود فعلًا على قرص السيرفر ده
+            $fp=(string)$item->getAttribute('file_path');
+            if($fp!==''&&PrivateMedia::valid($fp)&&!PrivateMedia::available($fp))throw new RuntimeException('Generated file missing on disk');
             if(!(int)$row['usage_charged']){
                 $meta=json_decode((string)$item->getAttribute('generation_meta'),true)?:[];
                 $source=isset($meta['billing'])?CreativePricing::settle($item,$meta['billing'],$feature):(class_exists('PlanUsage')?PlanUsage::charge((int)$item->getAttribute('user_id'),$feature,$feature,'Creative media #'.(int)$item->getAttribute('id')):'failed');

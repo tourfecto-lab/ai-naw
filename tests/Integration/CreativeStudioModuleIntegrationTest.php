@@ -375,6 +375,22 @@ final class CreativeStudioModuleIntegrationTest extends TestCase
         $this->assertSame('1:1', $fake->calls[0]['aspect_ratio']);
     }
 
+    public function testCompleteRefusesWhenGeneratedFileIsMissingOnDisk(): void
+    {
+        $id = $this->insertMediaItem(['user_id' => 999600, 'type' => 'social_image', 'prompt' => 'P', 'status' => 'generating',
+            'file_path' => '/uploads/media/media_' . 'x' . '_ffffffffffffffffffffffff.jpg']);
+        $item = (new MediaItem())->find($id);
+        try {
+            GenerationLifecycle::complete($item, 'media_image');
+            $this->fail('completion must be refused when the file is not on this server disk');
+        } catch (RuntimeException $e) {
+            $this->assertSame('Generated file missing on disk', $e->getMessage());
+        }
+        $row = self::$pdo->query('SELECT status, usage_charged FROM media_items WHERE id = ' . $id)->fetch(PDO::FETCH_ASSOC);
+        $this->assertSame('generating', $row['status']);
+        $this->assertSame(0, (int) $row['usage_charged']);
+    }
+
     public function testMediaJobAiFailureMarksFailed(): void
     {
         $id = $this->insertMediaItem(['user_id' => 999600, 'type' => 'social_image', 'prompt' => 'P', 'aspect_ratio' => '1:1', 'status' => 'generating']);

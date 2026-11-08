@@ -74,6 +74,8 @@ class GenerationOptions
         $out['usage']=is_array($billing)?array_intersect_key($billing,array_flip(['source','amount','currency','key','settled'])):null;
         foreach(['file_path','thumbnail_path'] as $key){$p=$out[$key]??null;$out[$key]=is_string($p)&&(PrivateMedia::valid($p)||PrivateMedia::socialFile($p))?PrivateMedia::preview($out['id'],$key==='thumbnail_path'):null;}
         if(($out['status']??'')!=='completed'||!empty($out['deleted_at'])){$out['file_path']=null;$out['thumbnail_path']=null;}
+        // نتيجة مكتملة في الداتابيز لكن ملفها مش على القرص (اتولّدت على سيرفر/مجلد تاني أو اتمسحت): الواجهة تعرض "مش متاحة" بدل صورة مكسورة
+        $out['file_missing']=($out['status']??'')==='completed'&&empty($out['deleted_at'])&&!PrivateMedia::available((string)($row['file_path']??''));
         $out['is_favorite']=(bool)($out['is_favorite']??false);
         $out['error_message']=($out['status']??'')==='failed'?self::publicError($row['error_message']??null):null;
         // نوع السبب عشان الواجهة الإنجليزي تعرض نفس الرسالة بلغتها

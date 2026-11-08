@@ -15,6 +15,13 @@ class PrivateMedia
         foreach([self::directory(),ROOT_PATH.'/public_html/uploads/media'] as $dir){$full=$dir.'/'.$name;$base=realpath($dir);$actual=realpath($full);if($base&&$actual&&dirname($actual)===$base&&is_file($actual)&&!is_link($dir)&&!is_link($full))return $actual;}
         throw new RuntimeException('Asset unavailable');
     }
+    /** هل الملف موجود فعلًا على قرص السيرفر ده؟ (الصف في الداتابيز لوحده مايكفيش: المخزن الخاص مرتبط بمجلد الموقع) */
+    public static function available(?string $path): bool
+    {
+        if(!is_string($path)||$path==='')return false;
+        if(self::socialFile($path)!==null)return true;
+        try{self::resolve($path);return true;}catch(Throwable $e){return false;}
+    }
     public static function owned(int $userId,int $id,bool $includeTrash=false): array
     {
         $s=Database::getInstance()->getConnection()->prepare('SELECT * FROM media_items WHERE id=? AND user_id=?'.($includeTrash?'':' AND deleted_at IS NULL'));$s->execute([$id,$userId]);$row=$s->fetch(PDO::FETCH_ASSOC);if(!$row)throw new InvalidArgumentException('Asset unavailable');return $row;
