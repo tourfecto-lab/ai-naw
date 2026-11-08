@@ -274,6 +274,7 @@ $router->get('/api/edge/rules', 'EdgeFixController', 'rules');
 $router->get('/api/website-optimizer/edge/status', 'EdgeFixController', 'status', ['AuthMiddleware']);
 $router->get('/api/website-optimizer/edge/plugin', 'EdgeFixController', 'plugin', ['AuthMiddleware']);
 $router->get('/api/website-optimizer/edge/php-connector', 'EdgeFixController', 'phpConnector', ['AuthMiddleware']);
+$router->get('/api/website-optimizer/edge/django-connector', 'EdgeFixController', 'djangoConnector', ['AuthMiddleware']);
 $router->post('/api/website-optimizer/edge/php-auto-install', 'EdgeFixController', 'phpAutoInstall', ['AuthMiddleware']);
 $router->post('/api/website-optimizer/fixes/{id}/edge-preview', 'EdgeFixController', 'preview', ['AuthMiddleware']);
 $router->post('/api/website-optimizer/fixes/{id}/edge-apply', 'EdgeFixController', 'apply', ['AuthMiddleware']);

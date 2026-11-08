@@ -49,10 +49,10 @@ class SeoExpertPageContext extends PageContext
         return ['http'=>$r['code'],'body'=>$body,'headers'=>$headers,'error'=>$r['error']!==''?'fetch_failed':null,'error_detail'=>(string)$r['error'],'final_url'=>$r['url']?:$url];
     }
     /** Bounded same-site XML reads. A sitemap entry is discovery evidence, never proof of Google indexing. */
-    public function publicationSitemap(string $siteUrl,string $articleUrl,bool $connector): array
+    public function publicationSitemap(string $siteUrl,string $articleUrl,bool $connector,string $platform=''): array
     {
         $origin=parse_url($siteUrl);$base=rtrim($siteUrl,'/');
-        $pending=$connector?[$base.'/?tf_guides_sitemap=1',$base.'/tourfecto-guides-sitemap.xml']:[$base.'/wp-sitemap.xml',$base.'/sitemap_index.xml',$base.'/sitemap.xml'];
+        $pending=$connector?($platform==='django'?[$base.'/guides/sitemap.xml']:[$base.'/?tf_guides_sitemap=1',$base.'/tourfecto-guides-sitemap.xml']):[$base.'/wp-sitemap.xml',$base.'/sitemap_index.xml',$base.'/sitemap.xml'];
         $seen=[];$read=false;$failed=false;$deadline=microtime(true)+12;
         while($pending && count($seen)<5 && microtime(true)<$deadline){
             $url=array_shift($pending);if(isset($seen[$url]))continue;$seen[$url]=true;

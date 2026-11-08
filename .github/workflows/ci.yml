@@ -85,7 +85,7 @@ jobs:
           DB_USER: root
           DB_PASS: ''
           # عدد جمل الهجرات الفاشلة المعروفة على MariaDB 10.11 (docs/ops/MIGRATION_CHAIN_GAPS_AR.md). نزّله كل ما فجوة تتقفل.
-          MAX_MIGRATION_FAILURES: '62'
+          MAX_MIGRATION_FAILURES: '48'
         run: |
           php tools/migration_report.php --json > migration_report.json || true
           count=$(php -r '$d=json_decode(file_get_contents("migration_report.json"),true); echo count($d["failures"] ?? [1]);')

@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__.'/SeoKeywordConflictReview.php';
+require_once __DIR__.'/SeoConnectorCapabilities.php';
 require_once __DIR__.'/SeoExpertPageContext.php';
 require_once __DIR__.'/SeoDiscoveryService.php';
 require_once __DIR__.'/SeoOpportunityService.php';
@@ -77,17 +78,18 @@ class SeoExpertService
         });
     }
     public function probe(int $uid,int $wid): array{
-        $site=$this->site($uid,$wid);try{$ctx=(new SeoExpertPageContext())->fresh($site['main_url']);}catch(Throwable $e){$ctx=['ok'=>false,'error'=>'inspection_unavailable'];}$metrics=$this->metrics($uid,$wid,$site);
+        $site=$this->site($uid,$wid);try{$ctx=($this->reader??new SeoExpertPageContext())->fresh($site['main_url']);}catch(Throwable $e){$ctx=['ok'=>false,'error'=>'inspection_unavailable'];}$metrics=$this->metrics($uid,$wid,$site);
         $publishing=['state'=>'not_connected'];$r=$this->connection($uid,$wid,'wordpress');
-        if($r){try{$credentials=(new Encryption())->decrypt($r['access_token']);[$name,$password]=array_pad(explode(':',$credentials,2),2,'');if(!WordPressConnector::hostsEqual((string)parse_url($site['main_url'],PHP_URL_HOST),(string)parse_url($r['external_location_id'],PHP_URL_HOST)))throw new RuntimeException('target_mismatch');$res=$this->publisher()->testConnection($r['external_location_id'],$name,$password);$publishing=['state'=>!empty($res['success'])?'authenticated':'unavailable','note'=>'Authentication is verified; actual publication permissions are checked by WordPress when publishing.'];}catch(Throwable $e){$publishing=['state'=>'unavailable'];}}
-        $observed=!empty($ctx['ok'])&&($ctx['connector_version']??'')==='4';$cacheStale=false;
+        if($r&&SeoConnectorCapabilities::platform($ctx)!=='django'){try{$credentials=(new Encryption())->decrypt($r['access_token']);[$name,$password]=array_pad(explode(':',$credentials,2),2,'');if(!WordPressConnector::hostsEqual((string)parse_url($site['main_url'],PHP_URL_HOST),(string)parse_url($r['external_location_id'],PHP_URL_HOST)))throw new RuntimeException('target_mismatch');$res=$this->publisher()->testConnection($r['external_location_id'],$name,$password);$publishing=['state'=>!empty($res['success'])?'authenticated':'unavailable','note'=>'Authentication is verified; actual publication permissions are checked by WordPress when publishing.'];}catch(Throwable $e){$publishing=['state'=>'unavailable'];}}
+        $observed=SeoConnectorCapabilities::observed($ctx);$cacheStale=false;
         // كاش الصفحات ممكن يرجّع نسخة قديمة من قبل تركيب الموصل: نقرا نسخة بتتجاوز الكاش، ولو العلامة فيها نقول إن الكاش قديم بدل "مش متركّب"
-        if(!$observed&&!empty($ctx['ok'])&&!empty($ctx['wordpress'])){try{$bypass=(new SeoExpertPageContext())->fresh(PageContext::freshAuditUrl($site['main_url']));if(!empty($bypass['ok'])&&($bypass['connector_version']??'')==='4'){$observed=true;$cacheStale=true;}}catch(Throwable $e){error_log('[SeoExpertService] connector cache bypass check failed: '.$e->getMessage());}}
+        if(!$observed&&!empty($ctx['ok'])){try{$bypass=($this->reader??new SeoExpertPageContext())->fresh(PageContext::freshAuditUrl($site['main_url']));if(SeoConnectorCapabilities::observed($bypass)){$observed=true;$cacheStale=true;$ctx=$bypass;}}catch(Throwable $e){error_log('[SeoExpertService] connector cache bypass check failed: '.$e->getMessage());}}
         $retried=$observed?$this->retryAfterConnector($uid,$wid):0;
+        if(SeoConnectorCapabilities::platform($ctx)==='django')$publishing=SeoConnectorCapabilities::publishingObservation($ctx);
         // علامة الموصّل في الصفحة بتثبت إنه مركّب بس؛ آخر سحب للقواعد هو اللي بيثبت إنه شغّال فعلًا
         $pull=['minutes'=>null,'stale'=>true];
         try{$pr=$this->q('SELECT last_seen_at FROM edge_connections WHERE website_id=?',[$wid])->fetch(PDO::FETCH_ASSOC);$pull=EdgeFixController::freshness($pr['last_seen_at']??null);}catch(Throwable $e){}
-        return ['connector'=>['state'=>$observed?'publicly_observed':(empty($ctx['ok'])||!empty($ctx['coming_soon'])?'page_unavailable':'not_observed'),'checked_at'=>gmdate('c'),'retried'=>$retried,'pull_minutes'=>$pull['minutes'],'pull_stale'=>$observed&&$pull['stale'],'cache_stale'=>$cacheStale],'metrics'=>$metrics,'publishing'=>$publishing];
+        return ['connector'=>['state'=>$observed?'publicly_observed':(empty($ctx['ok'])||!empty($ctx['coming_soon'])?'page_unavailable':'not_observed'),'checked_at'=>gmdate('c'),'retried'=>$retried,'pull_minutes'=>$pull['minutes'],'pull_stale'=>$observed&&$pull['stale'],'cache_stale'=>$cacheStale,'platform'=>SeoConnectorCapabilities::platform($ctx),'features'=>SeoConnectorCapabilities::features($ctx)],'metrics'=>$metrics,'publishing'=>$publishing];
     }
     /**
      * تعديلات العنوان/الوصف اللي العميل وافق عليها ووقفت لأن ملف الربط ماكانش شغال:
@@ -279,7 +281,7 @@ class SeoExpertService
                 if($existing)return $this->detail($uid,(int)$run['id'])+['revised_task_id'=>(int)$existing,'publication_revision_saved'=>true];
             }
             if(!in_array($run['status'],['draft','completed'],true)||(int)($input['version']??0)!==(int)$run['version'])throw new InvalidArgumentException('Plan changed; reload and preview again.');
-            if(!SeoPublicationRevision::eligible($task,$site['main_url']))throw new InvalidArgumentException('Only an active article published by this site’s PHP connector can be revised here.');
+            if(!SeoPublicationRevision::eligible($task,$site['main_url']))throw new InvalidArgumentException('Only an active article published by this site’s server-side connector can be revised here.');
             (new BusinessHubService($this->db))->assertRevision($uid,$wid,$snapshot['brief']??[]);
             $qualityService=new ContentQualityService($this->db);$quality=$qualityService->ready()?$this->q('SELECT * FROM seo_content_quality WHERE website_id=? AND user_id=? AND source_key=? FOR UPDATE',[$wid,$uid,'task:'.$id])->fetch(PDO::FETCH_ASSOC):false;
             if($quality&&(int)(json_decode($quality['brief_json'],true)['profile_version']??0)!==(int)$snapshot['brief']['shared_profile']['version'])throw new InvalidArgumentException('The article facts changed. Review the current business profile first.');
@@ -531,9 +533,9 @@ Target {$range} characters. ".($long?'Google cuts the extra text in search resul
     }
     /** @return string 'plain' (العلامة ظاهرة في الصفحة العادية) | 'cache_stale' (ظاهرة بس لو الكاش اتتجاوز) | 'missing' */
     private function connectorSeen(array $ctx,string $url): string{
-        if(($ctx['connector_version']??'')==='4')return 'plain';
-        if(empty($ctx['wordpress'])||$url==='')return 'missing';
-        try{$bypass=(new SeoExpertPageContext())->fresh(PageContext::freshAuditUrl($url));return !empty($bypass['ok'])&&($bypass['connector_version']??'')==='4'?'cache_stale':'missing';}catch(Throwable $e){return 'missing';}
+        if(SeoConnectorCapabilities::observed($ctx))return 'plain';
+        if(empty($ctx['ok'])||$url==='')return 'missing';
+        try{$bypass=($this->reader??new SeoExpertPageContext())->fresh(PageContext::freshAuditUrl($url));return SeoConnectorCapabilities::observed($bypass)?'cache_stale':'missing';}catch(Throwable $e){return 'missing';}
     }
     private function hygieneTasks(array $r,array $pages,array $snapshot,array $site): void{
         $ar=($snapshot['brief']['language']??'en')==='ar';$byUrl=[];foreach($pages as $p)$byUrl[$p['url']]=$p;$sources=$snapshot['link_source']??[];$n=0;
@@ -755,7 +757,7 @@ Target {$range} characters. ".($long?'Google cuts the extra text in search resul
                 if(($snapshot['metrics']['gsc']['state']??'')!=='measured')$this->task($r,'connection','seo',$pages[0],'Connect and verify Search Console','Use the Search Console connection button, select this site property and grant access. Recheck the connection and run a new cycle to measure actual clicks and impressions.','gsc_connection',null,'needs_client');
                 $connectorSeen=$this->connectorSeen($pages[0],(string)$pages[0]['url']);
                 if($connectorSeen==='cache_stale')$this->task($r,'connection','seo',$pages[0],'Clear your site cache so the connector is visible','The Tourfecto connector is installed (it is visible when the page is read without the cache), but your site cache still serves an older copy of this page. Clear the page cache (Nginx, WP Rocket, LiteSpeed or your host cache), then recheck. Until then changes made through the connector will not reach visitors and cannot be verified.','connector',null,'needs_client');
-                elseif($connectorSeen==='missing')$this->task($r,'connection','seo',$pages[0],'Install the server-side connector','WordPress: download, install and activate the site-specific Tourfecto plugin. Custom PHP site: download tourfecto-connect.php, upload it to the site root and require it on the first line of a file every page loads. Then refresh the public page and check connections. Non-PHP sites need a developer adapter; a browser script alone is not treated as server-side execution.','connector',null,'needs_client');
+                elseif($connectorSeen==='missing')$this->task($r,'connection','seo',$pages[0],'Install the server-side connector','WordPress: download, install and activate the site-specific Tourfecto plugin. Custom PHP site: download tourfecto-connect.php, upload it to the site root and require it on the first line of a file every page loads. Then refresh the public page and check connections. Django/Wagtail: download the site-specific Django connector, install its middleware, configure the shared cache and scheduled rules refresh, and check the public page. Other non-PHP sites need a developer adapter; a browser script alone is not treated as server-side execution.','connector',null,'needs_client');
                 $this->q("UPDATE seo_expert_runs SET status='draft',plan_json=?,summary=?,version=version+1,updated_at=UTC_TIMESTAMP() WHERE id=?",[json_encode($plan,JSON_THROW_ON_ERROR),$plan['summary'],$id]);if(!ServiceUsageReservation::settle($r['usage_token'],'completed'))throw new RuntimeException('Usage settlement failed');
             });
             $settled=true;$stage='post_plan';
@@ -813,7 +815,7 @@ Target {$range} characters. ".($long?'Google cuts the extra text in search resul
      * بعد تطبيق التعديلات: الصفحات المعدلة والمقالات الجديدة بتتبعت فورًا لـ Bing وYandex وNaver وSeznam (IndexNow)،
      * ولـ Baidu لو الموقع ليه مفتاح Baidu (السوق الصيني). جوجل بيعرفها من خريطة الموقع.
      */
-    private function notifySearchEngines(int $uid,int $wid,int $id): void{
+    protected function notifySearchEngines(int $uid,int $wid,int $id): void{
         $site=$this->site($uid,$wid);$host=strtolower((string)parse_url($site['main_url'],PHP_URL_HOST));$urls=[];
         foreach($this->q("SELECT page_url,published_url FROM seo_expert_tasks WHERE run_id=? AND user_id=? AND status IN ('active','verified','publishing')",[$id,$uid])->fetchAll(PDO::FETCH_ASSOC) as $t)foreach([$t['published_url'],$t['page_url']] as $u)if(is_string($u)&&$u!==''&&strtolower((string)parse_url($u,PHP_URL_HOST))===$host)$urls[$u]=true;
         $urls=array_slice(array_keys($urls),0,100);if(!$urls)return;
@@ -1006,11 +1008,13 @@ Target {$range} characters. ".($long?'Google cuts the extra text in search resul
         if(!SeoEditorialReview::approved($t)){$this->needsClient($t,'Review this article and explicitly approve its facts before publication. Automatic checks do not replace editorial review.');return;}
         $uid=(int)$r['user_id'];$wid=(int)$r['website_id'];
         (new ContentQualityService($this->db))->assertTaskCurrent($uid,$wid,$t);
-        $conn=$this->connection($uid,$wid,'wordpress');
+        $conn=$this->connection($uid,$wid,'wordpress');$home=null;
+        // A saved WordPress login must not override a current Django installation on the same domain.
+        if($conn){try{$site=$this->site($uid,$wid);$home=($this->reader??new SeoExpertPageContext())->fresh($site['main_url']);if(SeoConnectorCapabilities::platform($home)==='django')$conn=null;}catch(Throwable $e){$home=null;}}
         if(!$conn){
-            // موقع PHP مربوط بملف tourfecto-connect.php: المقال بيتنشر من خلاله على /guides/{slug}
-            $site=$this->site($uid,$wid);$home=($this->reader??new SeoExpertPageContext())->fresh($site['main_url']);
-            if(!empty($home['ok'])&&($home['connector_version']??'')==='4' && empty($home['wordpress']) && !preg_match('/wp-content|wp-includes|wp-json/i',json_encode($home))){
+            // الموصّل يعرض المقالات المعتمدة على /guides/{slug}. Django يعلن دعمه بعد تهيئة المسارات والقوالب.
+            $site=$this->site($uid,$wid);$home??=($this->reader??new SeoExpertPageContext())->fresh($site['main_url']);
+            if(SeoConnectorCapabilities::canPublishGuides($home) && (SeoConnectorCapabilities::platform($home)==='django'||!preg_match('/wp-content|wp-includes|wp-json/i',json_encode($home)))){
                 $slug=self::articleSlug((string)$t['title']);
                 $taken=$this->q("SELECT COUNT(*) FROM seo_expert_tasks WHERE website_id=? AND kind='content' AND id<>? AND (published_url LIKE ? OR published_url LIKE ?)",[$wid,$t['id'],'%/guides/'.$slug,'%tf_article='.$slug])->fetchColumn();
                 if($taken)$slug.='-'.(int)$t['id'];
@@ -1021,11 +1025,11 @@ Target {$range} characters. ".($long?'Google cuts the extra text in search resul
                     foreach(ArticleImagePicker::rankPages((string)$t['title'],(string)$t['expected_value'],$snapshot['pages']??[]) as $pageUrl){if(!WordPressConnector::hostsEqual((string)parse_url($pageUrl,PHP_URL_HOST),(string)parse_url($site['main_url'],PHP_URL_HOST)))continue;$ctx=rtrim($pageUrl,'/')===rtrim($site['main_url'],'/')?$home:$reader->fresh($pageUrl);if(!empty($ctx['ok'])&&($image=ArticleImagePicker::fromContext($ctx)))break;}
                     if(!$image)$image=ArticleImagePicker::fromContext($home);
                 }catch(Throwable $e){$image=null;}
-                $this->q("UPDATE seo_expert_tasks SET status='active',is_active=1,external_post_id=NULL,published_url=?,before_json=?,updated_at=UTC_TIMESTAMP() WHERE id=?",[$url,json_encode(['article_image'=>$image],JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE),$t['id']]);
+                $this->q("UPDATE seo_expert_tasks SET status='active',is_active=1,external_post_id=NULL,published_url=?,before_json=?,updated_at=UTC_TIMESTAMP() WHERE id=?",[$url,json_encode(['article_image'=>$image,'connector_platform'=>SeoConnectorCapabilities::platform($home)],JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE),$t['id']]);
                 if ((new ContentQualityService($this->db))->ready()) (new ContentQualityService($this->db))->published($uid,$wid,'task:'.$t['id'],$url,(string)$t['expected_value']);
                 return;
             }
-            $this->needsClient($t,'Connect WordPress publishing or install tourfecto-connect.php (PHP sites), then request another execution. No article was published.');return;
+            $this->needsClient($t,SeoConnectorCapabilities::platform($home)==='django'?SeoConnectorCapabilities::missingGuidesReason():'Connect WordPress publishing, install tourfecto-connect.php on a PHP site, or configure the Django/Wagtail connector with themed /guides/ routes, then request another execution. No article was published.');return;
         }
         $site=$this->site($uid,$wid);$target=(string)$conn['external_location_id'];if(!WordPressConnector::hostsEqual((string)parse_url($site['main_url'],PHP_URL_HOST),(string)parse_url($target,PHP_URL_HOST))||!str_starts_with($target,'https://'))throw new RuntimeException('Publishing target mismatch');
         [$username,$password]=array_pad(explode(':',(new Encryption())->decrypt($conn['access_token']),2),2,'');if(!$username||!$password)throw new RuntimeException('Publishing credentials unavailable');
@@ -1150,7 +1154,8 @@ Target {$range} characters. ".($long?'Google cuts the extra text in search resul
                 }
                 if($t['kind']==='content'){
                     $expected=SeoVerificationState::content((string)$t['expected_value'],true);$observed=SeoVerificationState::content((string)($ctx['text']??''));$viaConnector=empty($t['external_post_id'])&&(str_contains((string)$t['published_url'],'/guides/')||str_contains((string)$t['published_url'],'tf_article='));
-                    if($viaConnector&&(empty($ctx['ok'])||!str_contains(self::normalizeText((string)($ctx['title']??'')),self::normalizeText((string)$t['title'])))){
+                    $publicationBefore=json_decode((string)($t['before_json']??''),true)?:[];$connectorPlatform=(string)($publicationBefore['connector_platform']??$ctx['connector_platform']??'php');
+                    if($viaConnector&&$connectorPlatform!=='django'&&(empty($ctx['ok'])||!str_contains(self::normalizeText((string)($ctx['title']??'')),self::normalizeText((string)$t['title'])))){
                         // لو السيرفر مش بيوجّه /guides/ لـ PHP، نجرب الرابط البديل اللي بيعدّي على index.php دايمًا
                         $alt=str_contains((string)$t['published_url'],'tf_article=')?(string)$t['published_url']:rtrim((string)$this->site($uid,$wid)['main_url'],'/').'/?tf_article='.rawurlencode(basename((string)parse_url((string)$t['published_url'],PHP_URL_PATH)));$altCtx=$reader->freshPublication($alt);
                         if(!empty($altCtx['ok'])&&str_contains(self::normalizeText((string)($altCtx['title']??'')),self::normalizeText((string)$t['title']))){$ctx=$altCtx;$url=$alt;$this->q('UPDATE seo_expert_tasks SET published_url=? WHERE id=?',[$alt,$t['id']]);
@@ -1159,10 +1164,10 @@ Target {$range} characters. ".($long?'Google cuts the extra text in search resul
                     $storedBody=$viaConnector?(string)$t['expected_value']:$this->publishedBody($uid,$wid,(int)$t['external_post_id']);
                     $whole=$expected!==''&&$storedBody!==null&&str_contains(SeoVerificationState::content($storedBody,$viaConnector),$expected);
                     $found=$whole&&!empty($ctx['ok'])&&WordPressConnector::hostsEqual((string)parse_url($url,PHP_URL_HOST),(string)parse_url($ctx['final_url']??'',PHP_URL_HOST))&&str_contains(self::normalizeText((string)$ctx['title']),self::normalizeText((string)$t['title']))&&str_contains($observed,$expected);
-                    $check=['state'=>$found?'verified':'not_seen','reason'=>$found?($viaConnector?'Published through tourfecto-connect.php; the public page exposes the approved title and text.':'WordPress contains the approved body and the public page exposes its title and text.'):'Full publication verification is incomplete. Review content, WordPress read permission or public-page cache.','observed'=>['public_title'=>$ctx['title']??null,'approved_body_matches'=>$whole]];
+                    $check=['state'=>$found?'verified':'not_seen','reason'=>$found?($viaConnector?'Published through the server-side connector; the public page exposes the approved title and text.':'WordPress contains the approved body and the public page exposes its title and text.'):'Full publication verification is incomplete. Review content, WordPress read permission or public-page cache.','observed'=>['public_title'=>$ctx['title']??null,'approved_body_matches'=>$whole]];
                     $qualityRows=(new ContentQualityService($this->db))->ready()?$this->q('SELECT * FROM seo_content_quality WHERE website_id=? AND user_id=? AND source_key=?',[$wid,$uid,'task:'.$t['id']])->fetchAll(PDO::FETCH_ASSOC):[];
                     $auditTask=$t;$auditTask['published_url']=$url;
-                    try{$sitemap=$reader->publicationSitemap($this->site($uid,$wid)['main_url'],$url,$viaConnector);}catch(Throwable $e){$sitemap=['state'=>'not_measured'];}
+                    try{$sitemap=$reader->publicationSitemap($this->site($uid,$wid)['main_url'],$url,$viaConnector,$connectorPlatform);}catch(Throwable $e){$sitemap=['state'=>'not_measured'];}
                     try{$ctx['related_link_checks']=$reader->publicationLinks($ctx['tf_related']??[],$this->site($uid,$wid)['main_url']);}catch(Throwable $e){$ctx['related_link_checks']=[];}
                     $check['publication_quality']=SeoPublicationAudit::inspect($auditTask,$ctx,$qualityRows[0]??[],$sitemap);
                     if($check['publication_quality']['state']!=='complete')$check['reason'].=' Publication quality checks need review; see canonical, schema, links and sitemap details.';

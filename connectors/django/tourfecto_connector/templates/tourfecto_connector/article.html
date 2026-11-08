@@ -1,0 +1,10 @@
+{% comment %}EXAMPLE: copy to your project; change extends/block names to your real site layout.{% endcomment %}
+{% extends "base.html" %}
+{% block title %}{{ tourfecto_article.title }}{% endblock %}
+{% block content %}
+<article data-tourfecto-guide>
+  <h1>{{ tourfecto_article.title }}</h1>
+  {% if tourfecto_article.published_at %}<p><time datetime="{{ tourfecto_article.published_at }}">{{ tourfecto_article.published_at }}</time></p>{% endif %}
+  {{ tourfecto_article.body_html }}
+</article>
+{% endblock %}

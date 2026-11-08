@@ -177,6 +177,7 @@ class EdgeFixController extends Controller
             'stale' => $fresh['stale'],
             'snippet' => EdgeRules::snippet($websiteId, $this->appUrl()),
             'plugin_url' => '/api/website-optimizer/edge/plugin?website_id=' . $websiteId,
+            'django_connector_url' => '/api/website-optimizer/edge/django-connector?website_id=' . $websiteId,
             'csrf_token'=>Csrf::token(),
             'capabilities' => FixCapability::all(),
         ]);
@@ -244,6 +245,47 @@ class EdgeFixController extends Controller
         header('Content-Length: ' . strlen($code));
         header('Cache-Control: no-store');
         echo $code;
+        exit;
+    }
+
+    /** GET /api/website-optimizer/edge/django-connector?website_id= - site-owned Django/Wagtail source package. */
+    public function djangoConnector(array $params = []): array
+    {
+        if (!$this->isAuthenticated()) return $this->error('Unauthorized', 401);
+        $websiteId = filter_var($this->get('website_id', 0), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($websiteId === false) return $this->error('Not found', 404);
+        $site = $this->db->query('SELECT id, main_url FROM websites WHERE id = ? AND user_id = ? LIMIT 1', [$websiteId, $this->uid()]);
+        if (empty($site)) return $this->error('Not found', 404);
+        try {
+            require_once __DIR__ . '/../Services/AutoFix/DjangoConnectorBundle.php';
+            $url = trim((string) $site[0]['main_url']);
+            // Older website records can contain a bare domain. Explicit HTTP/other schemes are never upgraded silently.
+            if (!str_contains($url, '://') && !str_starts_with($url, '//')) $url = 'https://' . $url;
+            $archive = $this->djangoConnectorArchive($websiteId, DjangoConnectorBundle::siteOrigin($url));
+        } catch (InvalidArgumentException $e) {
+            return $this->error('يحتاج ربط Django إلى رابط HTTPS صحيح للموقع والمنصة.', 422);
+        } catch (Throwable $e) {
+            return $this->error('تعذر تجهيز حزمة Django. تأكد من رفع جميع ملفات الربط.', 503);
+        }
+        return $this->sendDjangoArchive($archive);
+    }
+
+    /** No network call or database write occurs when a customer downloads this package. */
+    protected function djangoConnectorArchive(int $websiteId, string $siteUrl): string
+    {
+        require_once __DIR__ . '/../Services/AutoFix/DjangoConnectorBundle.php';
+        return DjangoConnectorBundle::archive(DjangoConnectorBundle::files($websiteId, $this->appUrl(), $siteUrl));
+    }
+
+    protected function sendDjangoArchive(string $archive): array
+    {
+        header('Content-Type: application/zip');
+        header('Content-Disposition: attachment; filename="tourfecto-django-connector.zip"');
+        header('Content-Length: ' . strlen($archive));
+        header('Cache-Control: no-store, private');
+        header('Pragma: no-cache');
+        header('X-Content-Type-Options: nosniff');
+        echo $archive;
         exit;
     }
 
