@@ -565,10 +565,32 @@ class PlatformOutreachController extends Controller
         header('Cache-Control: private, no-store');
         try {
             $all = $this->canSeeTeam() && (string) $this->get('all', '') === '1';
-            return $this->success(['items' => $this->service()->reportOpenAlerts(['name' => $this->staffName(), 'user_id' => (int) ($this->user['id'] ?? 0), 'all' => $all])]);
+            $staff = ['name' => $this->staffName(), 'user_id' => (int) ($this->user['id'] ?? 0), 'all' => $all];
+            $svc = $this->service();
+            $requests = [];
+            try {
+                $requests = $svc->connectRequestAlerts($staff);
+            } catch (Throwable $e) {
+                Logger::error('Connect requests alert failed', ['error' => $e->getMessage()]);
+            }
+            return $this->success(['items' => $svc->reportOpenAlerts($staff), 'connect' => $requests]);
         } catch (Throwable $e) {
             Logger::error('Desk opens alert failed', ['error' => $e->getMessage()]);
             return $this->success(['items' => []]);
+        }
+    }
+
+    /** POST /api/admin/outreach-desk/connect-requests/{id}/handled : الموظفة خدت طلب الربط (بيختفي من تنبيهات الكل) */
+    public function deskConnectHandled(array $params = []): array
+    {
+        if ($e = $this->guard()) {
+            return $e;
+        }
+        try {
+            return $this->success(['handled' => $this->service()->connectRequestHandled((int) ($params['id'] ?? 0), $this->staffLabel())]);
+        } catch (Throwable $e) {
+            Logger::error('Connect request handled failed', ['error' => $e->getMessage()]);
+            return $this->error('تعذر التحديث', 503);
         }
     }
 

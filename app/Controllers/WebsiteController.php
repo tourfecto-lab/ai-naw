@@ -1250,6 +1250,34 @@ JS;
      * كل اللي يخص «ربط موقعك» في مكان واحد: كود المنصة، شات الموقع، النشر، Search Console، Analytics، التوثيق.
      * check=1 بيفتح الصفحة الرئيسية مرة واحدة عشان نشوف الأكواد متركّبة فعلًا ولا لأ.
      */
+    /** POST /api/websites/{id}/connect-help - العميل بيطلب من فريق Tourfecto يربط موقعه معاه (بيظهر للموظفة كتنبيه فوري في مكتب التواصل) */
+    public function connectHelp(array $params): array
+    {
+        $userId = $this->userId();
+        if (!$userId) {
+            return $this->error('غير مسجل دخول', 401);
+        }
+        if ($e = $this->verifyCsrf()) {
+            return $e;
+        }
+        if ($e = $this->rateLimitGuard('user', 'website_connect_help', 5, 3600)) {
+            return $e;
+        }
+        $website = (new Website())->find((int) ($params['id'] ?? 0));
+        if (!$website || (int) $website->getAttribute('user_id') !== (int) $userId) {
+            return $this->error('الموقع غير موجود', 404);
+        }
+        try {
+            $r = (new PlatformOutreachService())->connectHelpRequest((int) $userId, (int) $website->getAttribute('id'));
+            return $this->success($r);
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            Logger::error('Connect help request failed', ['error' => $e->getMessage()]);
+            return $this->error('تعذر إرسال الطلب', 503);
+        }
+    }
+
     public function connectStatus(array $params): array
     {
         $userId = $this->userId();

@@ -127,6 +127,15 @@
                     : L('اختار تحت: مدونة جاهزة من غير مبرمج (الأسهل)، أو في مدونة موقعك بملف جاهز للمبرمج، أو تنسخ المقالات بنفسك.', 'Pick below: a ready blog with no developer (easiest), your own blog with a ready file for your developer, or copy articles yourself.'))
                 + (state.platform ? '<button type="button" class="p-btn ghost xs" data-hub-wp>' + L('موقعي ووردبريس فعلًا', 'My site is WordPress') + '</button>' : ''));
         }
+        // مش مربوط: عرض مساعدة فريقنا (أغلب أصحاب الشركات مالهمش مبرمج): بنربطه معاهم على واتساب أو مكالمة في 10 دقايق
+        if (!linked) {
+            html += '<div class="tf-hub-help" style="margin-top:14px;padding:12px 14px;border:1px dashed var(--panel-border,#94a3b8);border-radius:10px">'
+                + '<b>' + L('🙋 مش عارف تربطه؟ فريقنا يربطه معاك', 'Not sure how? Our team connects it with you') + '</b>'
+                + muted(L('ابعتلنا الطلب وواحد من الفريق هيكلّمك ويربط الموقع معاك خطوة بخطوة في حوالي 10 دقايق، مجانًا.', 'Send the request and one of our team will contact you and connect the site with you step by step in about 10 minutes, free of charge.'))
+                + (state.helpSent ? '<div class="pill green">' + L('وصل طلبك ✓ هنكلّمك قريب', 'Request received ✓ we will contact you soon') + '</div>'
+                    : '<button type="button" class="p-btn primary sm" data-hub-help>' + L('اطلب مساعدة الفريق', 'Ask the team to help') + '</button>')
+                + (state.helpErr ? '<div class="p-cell-muted" style="color:var(--panel-danger,#dc2626);font-size:13px;margin-top:6px">' + esc(state.helpErr) + '</div>' : '') + '</div>';
+        }
         root.innerHTML = html;
         // تحت الكارت: ويزارد ووردبريس لووردبريس بس، وطرق النشر التانية للأنظمة التانية (أو لو صاحب موقع PHP طلبها)
         var wp = document.getElementById('siteConnect'), other = document.getElementById('siteConnectCms');
@@ -148,6 +157,15 @@
             return;
         }
         if (e.target.closest('[data-hub-recheck]')) { state.status = null; render(); loadStatus(); return; }
+        var hb = e.target.closest('[data-hub-help]');
+        if (hb) {
+            hb.disabled = true; state.helpErr = '';
+            api('/api/websites/' + id + '/connect-help', {}).then(function (r) {
+                if (r && r.success) state.helpSent = true; else state.helpErr = (r && (r.error || r.message)) || L('تعذر إرسال الطلب، جرّب بعد شوية', 'Could not send the request, try again shortly');
+                render();
+            });
+            return;
+        }
         if (e.target.closest('[data-hub-wp]')) { state.showWp = true; render(); return; }
         if (e.target.closest('[data-hub-other]')) { state.showOther = true; render(); return; }
         var ftp = e.target.closest('[data-hub-ftp]');

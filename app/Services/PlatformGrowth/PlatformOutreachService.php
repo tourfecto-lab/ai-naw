@@ -146,6 +146,21 @@ class PlatformOutreachService
             KEY idx_prv_lead (lead_id)
         ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         $this->addColumns('platform_report_views', ['ip' => 'VARCHAR(45) NULL', 'detail' => 'VARCHAR(120) NULL', 'country' => 'VARCHAR(60) NULL', 'city' => 'VARCHAR(80) NULL', 'isp' => 'VARCHAR(120) NULL', 'net' => 'VARCHAR(10) NULL']);
+        // عميل ضغط «ساعدوني أربط موقعي»: بيظهر للموظفة كتنبيه فوري عشان تربطه معاه وهو لسه متحمّس
+        $this->pdo->exec("CREATE TABLE IF NOT EXISTS platform_connect_requests (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            user_id INT NOT NULL,
+            website_id INT NOT NULL DEFAULT 0,
+            domain VARCHAR(190) NOT NULL DEFAULT '',
+            name VARCHAR(190) NOT NULL DEFAULT '',
+            email VARCHAR(190) NOT NULL DEFAULT '',
+            phone VARCHAR(50) NOT NULL DEFAULT '',
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            handled_at DATETIME NULL,
+            handled_by VARCHAR(120) NULL,
+            KEY idx_pcr_user (user_id),
+            KEY idx_pcr_open (handled_at, created_at)
+        ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         // سجل محادثة المساعد الذكي محفوظ لكل شركة: لو موظفة كلّمته النهارده عن شركة، وموظفة تانية (أو هي تاني) فتحته تاني بعد كده عن نفس الشركة، بيكون شايف كل الكلام اللي فات
         $this->pdo->exec("CREATE TABLE IF NOT EXISTS platform_assistant_chat (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -2207,6 +2222,53 @@ class PlatformOutreachService
             ];
         }
         return $out;
+    }
+
+    /**
+     * العميل (صاحب الموقع) طلب مساعدة الفريق في ربط موقعه. طلب مفتوح واحد بس لكل عميل (الضغط المتكرر مابيعملش تنبيهات زيادة).
+     * @return array{ok:bool,already:bool}
+     */
+    public function connectHelpRequest(int $userId, int $websiteId): array
+    {
+        $u = $this->q('SELECT id, email, phone, company_name, first_name, last_name FROM users WHERE id=? AND deleted_at IS NULL', [$userId])->fetch(PDO::FETCH_ASSOC);
+        if (!$u) {
+            throw new InvalidArgumentException('الحساب مش موجود');
+        }
+        $w = $websiteId > 0 ? $this->q('SELECT id, main_url FROM websites WHERE id=? AND user_id=?', [$websiteId, $userId])->fetch(PDO::FETCH_ASSOC) : null;
+        if (!$w) {
+            throw new InvalidArgumentException('الموقع مش موجود');
+        }
+        if ($this->q('SELECT 1 FROM platform_connect_requests WHERE user_id=? AND handled_at IS NULL LIMIT 1', [$userId])->fetchColumn()) {
+            return ['ok' => true, 'already' => true];
+        }
+        $domain = strtolower((string) preg_replace('/^www\./i', '', (string) parse_url((string) $w['main_url'], PHP_URL_HOST)));
+        $name = trim((string) ($u['company_name'] ?? '')) !== '' ? (string) $u['company_name'] : trim(((string) ($u['first_name'] ?? '')) . ' ' . ((string) ($u['last_name'] ?? '')));
+        $this->q('INSERT INTO platform_connect_requests(user_id,website_id,domain,name,email,phone) VALUES(?,?,?,?,?,?)', [$userId, (int) $w['id'], mb_substr($domain, 0, 190), mb_substr($name !== '' ? $name : (string) $u['email'], 0, 190), mb_substr((string) $u['email'], 0, 190), mb_substr((string) ($u['phone'] ?? ''), 0, 50)]);
+        return ['ok' => true, 'already' => false];
+    }
+
+    /**
+     * طلبات الربط المفتوحة (آخر 7 أيام) للمكتب: اسم العميل وموقعه ورقمه وإيميله ورسالة واتساب جاهزة. أي موظفة تقدر تاخد الطلب.
+     * @return array<int,array<string,mixed>>
+     */
+    public function connectRequestAlerts(array $staff = [], int $limit = 20): array
+    {
+        $limit = max(1, min(50, $limit));
+        $sender = !empty($staff['name']) ? (string) $staff['name'] : 'فريق Tourfecto';
+        $rows = $this->q("SELECT id, user_id, domain, name, email, phone, created_at FROM platform_connect_requests WHERE handled_at IS NULL AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) ORDER BY id DESC LIMIT {$limit}")->fetchAll(PDO::FETCH_ASSOC);
+        $out = [];
+        foreach ($rows as $r) {
+            $digits = preg_match('/^\s*(\+|00)/', (string) $r['phone']) ? self::deskPhone((string) $r['phone'], null) : self::deskPhone((string) $r['phone'], 'EG');
+            $msg = "أهلاً {$r['name']} 👋 معاك {$sender} من Tourfecto. شفت إنكم طلبتوا مساعدة في ربط موقعكم" . ($r['domain'] !== '' ? " ({$r['domain']})" : '') . ". أنا جاهز أربطه معاكم دلوقتي خطوة بخطوة في حوالي 10 دقايق. تحبوا نبدأ حالًا؟";
+            $out[] = ['id' => (int) $r['id'], 'user_id' => (int) $r['user_id'], 'name' => (string) $r['name'], 'domain' => (string) $r['domain'], 'email' => (string) $r['email'], 'phone' => $digits !== '' ? '+' . $digits : (string) $r['phone'],
+                'created_at' => (string) $r['created_at'], 'message' => $msg, 'wa_url' => $digits !== '' ? 'https://wa.me/' . $digits . '?text=' . rawurlencode($msg) : ''];
+        }
+        return $out;
+    }
+
+    public function connectRequestHandled(int $id, string $by): bool
+    {
+        return $this->q('UPDATE platform_connect_requests SET handled_at=NOW(), handled_by=? WHERE id=? AND handled_at IS NULL', [mb_substr($by, 0, 120), $id])->rowCount() > 0;
     }
 
     /** وصف مختصر للجهاز والمتصفح من يوزر-إيجنت الفتح (للتشخيص بس) */

@@ -243,13 +243,20 @@
     const opSeenGet = () => { try { return JSON.parse(store.get('dk-op-seen') || '[]'); } catch (e) { return []; } };
     const opSeenAdd = keys => { store.set('dk-op-seen', JSON.stringify(Array.from(new Set(opSeenGet().concat(keys))).slice(-300))); };
     const opNotified = new Set();
+    let cnAlerts = [];
+    const cnAlertHtml = () => {
+        if (!cnAlerts.length) return '';
+        const rows = cnAlerts.slice(0, 4).map((a, i) => `<div class="dk-line"><b>${esc(a.name)}</b> <span class="dk-b" dir="ltr">${esc(a.domain)}</span> <span class="dk-muted">طلب ${esc(rel(a.created_at))}${a.phone ? ' · ' + esc(a.phone) : ' · ' + esc(a.email)}</span>
+            ${a.wa_url ? `<button class="dk-btn primary xs" data-cn-wa="${i}">💬 واتساب: ابدأي الربط</button>` : ''}<button class="dk-btn xs" data-cn-done="${i}">✅ خدت الطلب</button></div>`).join('');
+        return `<div class="dk-banner bad dk-cn-alert">🙋 <b>${cnAlerts.length === 1 ? 'عميل طلب' : cnAlerts.length + ' عملاء طلبوا'} مساعدة في ربط موقعه:</b> كلميه دلوقتي واربطي الموقع معاه (10 دقايق)${rows}</div>`;
+    };
     const opAlertHtml = () => {
-        if (!opAlerts.length) return '';
+        if (!opAlerts.length) return cnAlertHtml();
         const rows = opAlerts.slice(0, 4).map((a, i) => `<div class="dk-line"><b>${esc(a.company)}</b> <span class="dk-b ${a.views >= 3 ? 'hot' : ''}">👀 ${num(a.views)} ${a.views === 1 ? 'مرة' : 'مرات'}</span> <span class="dk-muted">آخر فتح ${esc(rel(a.last_at))}${a.by ? ' · بعتلها ' + esc(a.by) : ''}</span>
             ${a.wa_url ? `<button class="dk-btn primary xs" data-op-wa="${i}">💬 واتساب برسالة متابعة</button>` : '<span class="dk-b">مفيش رقم</span>'}<button class="dk-btn xs" data-op-copy="${i}">📋 نسخ</button></div>`).join('');
         const more = opAlerts.length > 4 ? `<div class="dk-muted">و${opAlerts.length - 4} شركة كمان في تبويب «مين فتح»</div>` : '';
         const perm = typeof Notification !== 'undefined' && Notification.permission === 'default' ? '<button class="dk-btn xs" data-op-perm>🔔 فعّلي تنبيهات المتصفح</button>' : '';
-        return `<div class="dk-banner good dk-op-alert">👀 <b>${opAlerts.length === 1 ? 'شركة فتحت' : opAlerts.length + ' شركات فتحوا'} التقرير دلوقتي:</b> كلميها وهي لسه شايفاه${rows}${more}<button class="dk-btn xs" data-op-dismiss>تمام</button>${perm}</div>`;
+        return cnAlertHtml() + `<div class="dk-banner good dk-op-alert">👀 <b>${opAlerts.length === 1 ? 'شركة فتحت' : opAlerts.length + ' شركات فتحوا'} التقرير دلوقتي:</b> كلميها وهي لسه شايفاه${rows}${more}<button class="dk-btn xs" data-op-dismiss>تمام</button>${perm}</div>`;
     };
     const opAlertCheck = async () => {
         if (document.hidden && opAlerts.length === 0 && opNotified.size > 0) return;
@@ -258,6 +265,8 @@
             const seen = new Set(opSeenGet());
             const fresh = (d.items || []).filter(i => !seen.has(i.key) && Date.now() - new Date(String(i.last_at).replace(' ', 'T') + 'Z').getTime() < 26 * 3600 * 1000 && !['subscribed', 'not_interested', 'wrong_number'].includes(i.action));
             opAlerts = fresh;
+            const cnPrev = cnAlerts.length; cnAlerts = d.connect || [];
+            if (cnAlerts.length > cnPrev && !document.hidden) suBeep();
             const slot = root.querySelector('.dk-op-alert-slot'); if (slot) slot.innerHTML = opAlertHtml();
             const brandNew = fresh.filter(i => !opNotified.has(i.key));
             if (brandNew.length) {
@@ -899,6 +908,8 @@
                 if (t.dataset.staffOpen !== undefined) { staffUi.userId = 0; return await openStaff(); }
                 if (t.dataset.suDismiss !== undefined) { suSeenAdd(suAlerts.map(x => x.id)); suAlerts = []; document.title = document.title.replace(/^🎉 /, ''); const sl = root.querySelector('.dk-su-alert-slot'); if (sl) sl.innerHTML = ''; return; }
                 if (t.dataset.suOpen !== undefined) { const first = suAlerts[0]; suSeenAdd(suAlerts.map(x => x.id)); suAlerts = []; document.title = document.title.replace(/^🎉 /, ''); const sl = root.querySelector('.dk-su-alert-slot'); if (sl) sl.innerHTML = ''; dkTab = 'signups'; store.set('dk-tab', dkTab); render(); await loadSignups(); const card = first && root.querySelector('.dk-su[data-su="' + first.id + '"]'); (card || root.querySelector('.dk-su-box'))?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+                if (t.dataset.cnWa !== undefined) { const a = cnAlerts[Number(t.dataset.cnWa)]; if (a?.wa_url) window.open(a.wa_url, '_blank', 'noopener'); return; }
+                if (t.dataset.cnDone !== undefined) { const a = cnAlerts[Number(t.dataset.cnDone)]; if (!a) return; try { await api('/api/admin/outreach-desk/connect-requests/' + a.id + '/handled', {}); } catch (e) { toast(e.message, true); return; } cnAlerts = cnAlerts.filter(x => x.id !== a.id); const sl = root.querySelector('.dk-op-alert-slot'); if (sl) sl.innerHTML = opAlertHtml(); toast('اتسجّل إنك خدتي الطلب ✅', false); return; }
                 if (t.dataset.opDismiss !== undefined) { opSeenAdd(opAlerts.map(x => x.key)); opAlerts = []; const sl = root.querySelector('.dk-op-alert-slot'); if (sl) sl.innerHTML = ''; return; }
                 if (t.dataset.opWa !== undefined) { const a = opAlerts[Number(t.dataset.opWa)]; if (a?.wa_url) { window.open(a.wa_url, '_blank', 'noopener'); opSeenAdd([a.key]); opAlerts = opAlerts.filter(x => x.key !== a.key); const sl = root.querySelector('.dk-op-alert-slot'); if (sl) sl.innerHTML = opAlertHtml(); } return; }
                 if (t.dataset.opCopy !== undefined) { const a = opAlerts[Number(t.dataset.opCopy)]; toast(a && await copy(a.message) ? 'اتنسخت الرسالة ✅' : 'مقدرتش أنسخ', false); return; }
