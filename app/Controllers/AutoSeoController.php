@@ -331,6 +331,11 @@ class AutoSeoController extends Controller
         document.getElementById('aseoSteps').style.display = hub === 'active' ? 'none' : '';
         document.getElementById('aseoHubManaged').style.display = hub === 'active' ? '' : 'none';
 
+        const health = d.health || {};
+        const healthHtml = [health.audit_error ? ['فحص الموقع التلقائي', health.audit_error, health.audit_error_at] : null,
+            health.indexnow_error ? ['إبلاغ محركات البحث (IndexNow)', health.indexnow_error, health.indexnow_error_at] : null]
+            .filter(Boolean).map(h => `<div role="alert" style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:10px;padding:10px 12px;margin:8px 0;font-size:13px;"><strong>⚠️ ${esc(h[0])} واجه مشكلة</strong><br>${esc(h[1])}${h[2] ? '<br><small>آخر محاولة: ' + esc(h[2]) + '</small>' : ''}</div>`).join('');
+
         const issuesHtml = (d.top_issues && d.top_issues.length)
             ? d.top_issues.map(i => `<li><span class="dot ${esc(i.severity)}"></span><span>${esc(i.title)}</span></li>`).join('')
             : `<li><span class="dot low"></span><span>${connected ? 'مفيش مشاكل مفتوحة حاليًا - تمام 👍' : 'اربط موقعك وشغّل تدقيق عشان نعرضلك أهم الحاجات اللي محتاجة تتصلح.'}</span></li>`;
@@ -343,6 +348,7 @@ class AutoSeoController extends Controller
             <div style="flex:1;min-width:200px;">
                 <span class="aseo-status-pill ${connected || hub === 'active' ? 'on' : 'off'}">${hub === 'active' ? '● التحسين شغال من مركز السيو (الطيار الآلي)' : connected ? '● التحسين شغال (' + esc(MODE_LABELS[mode] || mode) + ')' : hub ? '○ الطيار الآلي في مركز السيو متوقف' : '○ الموقع مش مربوط لسه'}</span>
                 ${hub ? `<p class="p-cell-muted" style="font-size:12.5px;margin:8px 0;">موقعك متدار من مركز السيو، ومش محتاج تربط أو تشغّل حاجة من الصفحة دي</p><a class="p-btn outline xs" href="/seo-expert?website_id=${currentWebsiteId}">افتح مركز السيو</a>` : ''}
+                ${healthHtml}
                 <ul class="aseo-issues">${issuesHtml}</ul>
             </div>`;
 
@@ -980,6 +986,8 @@ JS;
             'gsc'          => $perf->cachedSummary($websiteId),
             'active_fixes' => (int) ($fixRow[0]['c'] ?? 0),
             'ga4'          => $this->ga4Summary($websiteId),
+            // آخر فشل في الفحص/الفهرسة التلقائية (قيم null = سليم): لازم يظهر للعميل مش يفضل صامت
+            'health'       => (new SeoSchedulerService($this->db))->healthFor($websiteId),
         ]);
     }
 

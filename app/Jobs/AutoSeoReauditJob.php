@@ -73,6 +73,7 @@ class AutoSeoReauditJob implements QueueJobInterface
         $overallScore = null;
         $findingsTotal = 0;
         $applied = 0;
+        $failedFixes = 0;
 
         try {
             $controller = new WebsiteOptimizerController();
@@ -135,6 +136,11 @@ class AutoSeoReauditJob implements QueueJobInterface
                 if (!empty($res['success'])) {
                     $applied++;
                     $appliedFields[] = $finding['field_name'] ?? null;
+                } else {
+                    $failedFixes++;
+                    if (class_exists('Logger')) {
+                        Logger::warning('AutoSeoReauditJob: fix not applied', ['website_id' => $websiteId, 'field' => $finding['field_name'] ?? null, 'error' => $res['error'] ?? null]);
+                    }
                 }
             }
 
@@ -155,6 +161,8 @@ class AutoSeoReauditJob implements QueueJobInterface
             if (class_exists('Logger')) {
                 Logger::error('AutoSeoReauditJob error', ['website_id' => $websiteId, 'message' => $e->getMessage()]);
             }
+            // الفشل لازم يبان للعميل (مش بس في لوج السيرفر)
+            $this->recordFailure($db, $websiteId, $userId, $e->getMessage());
             throw $e; // نرجّع للطابور يعيد المحاولة
         }
 
@@ -171,12 +179,31 @@ class AutoSeoReauditJob implements QueueJobInterface
         // تحديث آخر موعد إعادة تدقيق
         try {
             if (class_exists('SeoSchedulerService')) {
-                (new SeoSchedulerService($db))->markReaudited($websiteId);
+                $scheduler = new SeoSchedulerService($db);
+                $scheduler->markReaudited($websiteId);
+                if ($failedFixes > 0) {
+                    $scheduler->markFixesFailed($websiteId, $userId, $failedFixes, $applied);
+                }
             } else {
                 $db->exec("UPDATE websites SET last_seo_audit_at = NOW() WHERE id = ?", [$websiteId]);
             }
         } catch (Throwable $e) {
-            // لا شيء حاسم
+            if (class_exists('Logger')) {
+                Logger::warning('AutoSeoReauditJob: could not mark re-audit', ['website_id' => $websiteId, 'message' => $e->getMessage()]);
+            }
+        }
+    }
+
+    private function recordFailure(Database $db, int $websiteId, int $userId, string $message): void
+    {
+        try {
+            if (class_exists('SeoSchedulerService')) {
+                (new SeoSchedulerService($db))->markAuditFailed($websiteId, $userId, $message);
+            }
+        } catch (Throwable $e) {
+            if (class_exists('Logger')) {
+                Logger::warning('AutoSeoReauditJob: could not record failure', ['website_id' => $websiteId, 'message' => $e->getMessage()]);
+            }
         }
     }
 
@@ -186,7 +213,7 @@ class AutoSeoReauditJob implements QueueJobInterface
         try {
             $db = Database::getInstance();
             $site = $db->query(
-                "SELECT main_url, indexnow_key, indexnow_enabled FROM websites WHERE id = ? LIMIT 1",
+                "SELECT id, user_id, main_url, indexnow_key, indexnow_enabled FROM websites WHERE id = ? LIMIT 1",
                 [$websiteId]
             );
             if (empty($site) || empty($site[0]['indexnow_key']) || (int) $site[0]['indexnow_enabled'] !== 1) {
@@ -197,9 +224,13 @@ class AutoSeoReauditJob implements QueueJobInterface
                 return;
             }
             $base = rtrim((string) $site[0]['main_url'], '/');
-            (new IndexNowService())->submitUrls($host, (string) $site[0]['indexnow_key'], [$base . '/']);
+            $result = (new IndexNowService())->submitUrls($host, (string) $site[0]['indexnow_key'], [$base . '/']);
+            // لا يكسر الدورة، لكن فشله بيتسجّل ويظهر للعميل بدل ما يتبلع
+            (new SeoSchedulerService($db))->recordReindexResult($site[0], $result);
         } catch (Throwable $e) {
-            // best-effort
+            if (class_exists('Logger')) {
+                Logger::warning('AutoSeoReauditJob: IndexNow submit failed', ['website_id' => $websiteId, 'message' => $e->getMessage()]);
+            }
         }
     }
 }

@@ -19,7 +19,7 @@ final class AiVisibilitySettlementTest extends TestCase
     {
         $this->db = Database::getInstance();
         $this->pdo = $this->db->getConnection();
-        $this->assertSame('tourfecto_test', (string) $this->pdo->query('SELECT DATABASE()')->fetchColumn());
+        $this->assertSame(TOURFECTO_TEST_DB, (string) $this->pdo->query('SELECT DATABASE()')->fetchColumn());
         AiVisibilitySchema::ensureSchema($this->db);
         SeoDataSchema::ensureSchema($this->db);
         $this->clean();

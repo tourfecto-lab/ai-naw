@@ -154,4 +154,30 @@ class IndexNowServiceTest extends TestCase
         $this->assertCount(4, $r);
         $this->assertCount(4, $sent);
     }
+
+    public function testOnlyFixedHttpsSearchEngineEndpointsAreEverCalled(): void
+    {
+        foreach (IndexNowService::endpoints() as $endpoint) {
+            $this->assertSame('https', parse_url($endpoint, PHP_URL_SCHEME));
+            $this->assertContains(parse_url($endpoint, PHP_URL_HOST), ['api.indexnow.org', 'www.bing.com', 'yandex.com', 'www.seznam.cz', 'searchadvisor.naver.com']);
+        }
+        $sent = [];
+        $u1 = 'https://example.com/a';
+        $pages = ['https://example.com/' . self::KEY . '.txt' => $this->keyPage(), $u1 => $this->page($u1)];
+        $this->service($pages, $sent)->submitUrls('example.com', self::KEY, [$u1]);
+        $this->assertSame('https://api.indexnow.org/indexnow', $sent[0]['url']);
+    }
+
+    public function testRawCurlCallersDoNotFollowRedirectsAndStayOnHttps(): void
+    {
+        $root = dirname(__DIR__, 2) . '/app/Services/';
+        $indexNow = file_get_contents($root . 'Indexing/IndexNowService.php');
+        $gbp = file_get_contents($root . 'GoogleBusiness/GbpLocalSeoAuditService.php');
+        foreach ([$indexNow, $gbp] as $src) {
+            $this->assertMatchesRegularExpression('/CURLOPT_FOLLOWLOCATION\s*=>\s*false/', $src);
+            $this->assertStringContainsString('CURLPROTO_HTTPS', $src);
+        }
+        // Google Places: كل طلب بيمر على فحص الدومين الثابت
+        $this->assertStringContainsString("'maps.googleapis.com'", $gbp);
+    }
 }

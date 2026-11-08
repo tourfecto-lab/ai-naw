@@ -17,7 +17,7 @@ final class SeoDjangoConnectorExecutionTest extends TestCase
     {
         $this->db = Database::getInstance();
         $this->pdo = $this->db->getConnection();
-        $this->assertSame('tourfecto_test', $this->pdo->query('SELECT DATABASE()')->fetchColumn());
+        $this->assertSame(TOURFECTO_TEST_DB, $this->pdo->query('SELECT DATABASE()')->fetchColumn());
         $this->clean();
         $this->sql("INSERT INTO users(id,email,password,company_name,created_at) VALUES (?, 'django-execution@tourfecto.test','x','Diving owner',NOW())", [self::UID]);
         $this->sql('INSERT INTO websites(user_id,main_url,company_name) VALUES (?, ?, ?)', [self::UID, self::SITE_URL, 'Diving owner']);

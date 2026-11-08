@@ -14,7 +14,7 @@ final class SeoPublicationLifecycleTest extends TestCase
     protected function setUp(): void
     {
         $this->db = Database::getInstance(); $this->pdo = $this->db->getConnection();
-        $this->assertSame('tourfecto_test', $this->pdo->query('SELECT DATABASE()')->fetchColumn());
+        $this->assertSame(TOURFECTO_TEST_DB, $this->pdo->query('SELECT DATABASE()')->fetchColumn());
         $this->clean();
         $this->pdo->exec("INSERT INTO users(id,email,password,company_name,created_at) VALUES (".self::UID.",'seo-publication@tourfecto.test','x','Trip owner',NOW())");
         $this->pdo->exec("INSERT INTO websites(user_id,main_url,company_name) VALUES (".self::UID.",'https://lifecycle.example','Trip owner')");

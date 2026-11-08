@@ -456,12 +456,18 @@ class GbpLocalSeoAuditService
 
     private function httpGetJson(string $url): ?array
     {
+        // الوجهة ثابتة (Google Places)؛ أي رابط تاني يتحجب هنا كحماية دفاعية
+        if (strtolower((string) parse_url($url, PHP_URL_HOST)) !== 'maps.googleapis.com') {
+            return null;
+        }
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => self::TIMEOUT_SECONDS,
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
         ]);
         $body = curl_exec($ch);
         $failed = curl_errno($ch) !== 0;

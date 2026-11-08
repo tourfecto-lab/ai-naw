@@ -15,7 +15,11 @@ async function load(){const ticket=++epoch;const d=await api('data');if(ticket!=
 status(d.state==='not_measured'?'مش مقاس (not measured) — راجع خطوات الإعداد':'نتائج عينة فعلية؛ تاريخ كل قياس ظاهر تحت.');
 el('geoSetup').innerHTML=d.state==='not_measured'?'<ol>'+d.setup_steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol>':'';
 el('geoQuota').textContent='المتاح من الباقة: '+(d.quota?.remaining??'—')+' وحدة مشتركة بين مواقع حسابك. '+(d.overage_price===null||d.overage_price===undefined?'الدفع بالمحفظة غير متاح حاليًا.':'الزيادة من المحفظة: $'+Number(d.overage_price).toFixed(2)+' لكل سؤال × مزوّد × سوق.');
-el('geoRun').disabled=!Object.values(d.providers).some(p=>p.configured)||!d.prompt_set?.approved_at;
+const noProvider=!Object.values(d.providers||{}).some(p=>p.configured),notApproved=!d.prompt_set?.approved_at;
+el('geoRun').disabled=noProvider||notApproved;
+// زرار القياس كان بيتقفل من غير ما يقول ليه: دلوقتي بنقول السبب وإيه المطلوب (ولو مش عليك بنقول كده)
+if(noProvider)status('قياس الظهور في الذكاء الاصطناعي لسه مش متاح على المنصة (بتتجهز من الإدارة). مفيش حاجة مطلوبة منك دلوقتي.');
+else if(notApproved)status('زرار القياس مقفول لحد ما توافق على قائمة الأسئلة: ولّد القائمة أو اكتبها، راجعها، وأكّد الموافقة ثم احفظ.');
 el('geoCards').innerHTML=Object.entries(d.metrics.providers).map(([name,p])=>`<article class="p-card"><h3>${esc(name)}</h3><p>${esc(d.providers[name]?.model)}</p><p>نسبة الذكر: ${pct(p.share_of_voice)}</p><p>الاستشهاد: ${pct(p.citation_rate)}</p><p>${Number(p.questions)} إجابة · ${Number(p.citation_questions)} استشهاد قابل للفحص${p.partial?' · عينة جزئية':''}${p.stale?' · قياس قديم':''}</p><p>ظهر بدلًا منك: ${esc(Object.entries(p.top_competitors||{}).map(([n,c])=>n+' ('+c+')').join('، ')||'—')}</p></article>`).join('');
 const set=d.prompt_set;version=Number(set?.version||0);el('geoQuestions').value=(set?.questions||[]).join('\n');el('geoApprove').checked=!!set?.approved_at;el('geoApproval').textContent=set?.approved_at?'الموافقة محفوظة: '+set.approved_at:'القائمة محتاجة مراجعة وموافقة';
 entityVersion=Number(d.entities?.version||0);el('geoAliases').value=(d.entities?.aliases||[]).join('\n');el('geoProfiles').value=(d.entities?.profiles||[]).join('\n');el('geoAddress').value=d.entities?.address||'';el('geoEntityConfirm').checked=false;
@@ -23,7 +27,7 @@ el('geoAnswers').innerHTML=d.answers.map(a=>`<tr><td>${esc(a.provider)}<br>${esc
 el('geoTasks').innerHTML=d.tasks.map(t=>`<article class="p-card"><h4>${esc(t.title)}</h4><p>${esc(t.instructions)}</p><details><summary>الدليل والمصدر والتاريخ</summary><pre style="white-space:pre-wrap">${esc(JSON.stringify(arr(t.evidence_json),null,2))}</pre></details><p>${esc(t.status)}</p>${t.status==='needs_review'?`<button class="p-btn" data-task="${Number(t.id)}">راجعت المهمة</button>`:''}</article>`).join('')||'<p>لسه مفيش أدلة كافية لإنشاء مهام.</p>';
 el('geoTasks').querySelectorAll('[data-task]').forEach(b=>b.onclick=()=>guarded(b,async()=>{await api('approve-task',{task_id:Number(b.dataset.task)});await load();}));chart(d.metrics.providers);
 }
-async function markets(){epoch++;const r=await fetchJSON('/api/seo/data/markets?website_id='+wid);if(!r.success)throw Error(r.error||r.message||'تعذر تحميل الأسواق');el('geoMarket').innerHTML=r.data.markets.map(m=>`<option value="${Number(m.id)}">${esc(m.label)}</option>`).join('');mid=Number(el('geoMarket').value);await load();}
+async function markets(){epoch++;const r=await fetchJSON('/api/seo/data/markets?website_id='+wid);if(!r.success)throw Error(r.error||r.message||'تعذر تحميل الأسواق');const list=r.data.markets||[];el('geoMarket').innerHTML=list.map(m=>`<option value="${Number(m.id)}">${esc(m.label)}</option>`).join('');mid=Number(el('geoMarket').value);if(!mid){status('لسه مفيش سوق مستهدف لموقعك (البلد واللغة اللي عايز تظهر فيها). ضيف سوق من إعدادات السيو وارجع هنا.');el('geoRun').disabled=true;return;}await load();}
 el('geoSite').onchange=()=>guarded(el('geoSite'),async()=>{wid=Number(el('geoSite').value);await markets();});
 el('geoMarket').onchange=()=>guarded(el('geoMarket'),async()=>{mid=Number(el('geoMarket').value);await load();});
 el('geoGenerate').onclick=()=>guarded(el('geoGenerate'),async()=>{const d=await api('generate',{});el('geoQuestions').value=d.questions.join('\n');el('geoApprove').checked=false;status('دي مسودة؛ راجعها ووافق عليها قبل القياس.');});
@@ -33,5 +37,5 @@ el('geoRun').onclick=()=>guarded(el('geoRun'),async()=>{const d=await api('enque
 el('geoReload').onclick=()=>guarded(el('geoReload'),load);
 el('geoTasksRefresh').onclick=()=>guarded(el('geoTasksRefresh'),async()=>{await api('tasks',{});await load();});
 el('geoLlms').onclick=()=>guarded(el('geoLlms'),async()=>{const d=await api('llms',{});el('geoLlmsDraft').textContent=d.draft;status(d.publication);});
-try{const r=await fetchJSON('/api/websites');if(!r.success)throw Error('تعذر تحميل المواقع');el('geoSite').innerHTML=(r.data.websites||[]).map(w=>`<option value="${Number(w.id)}">${esc(w.company_name||w.main_url)}</option>`).join('');wid=Number(el('geoSite').value);if(wid)await markets();else status('ضيف موقعك الأول من المواقع والربط.');}catch(e){status(e.message);}
+try{const r=await fetchJSON('/api/websites');if(!r.success)throw Error('تعذر تحميل المواقع');el('geoSite').innerHTML=(r.data.websites||[]).map(w=>`<option value="${Number(w.id)}">${esc(w.company_name||w.main_url)}</option>`).join('');wid=Number(el('geoSite').value);if(wid)await markets();else status('ضيف موقعك الأول من المواقع والربط.');}catch(e){status(e.message||'تعذر تحميل الصفحة. حدّث الصفحة وحاول تاني.');}
 })();
