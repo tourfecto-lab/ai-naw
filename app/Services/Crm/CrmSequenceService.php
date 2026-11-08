@@ -197,19 +197,25 @@ class CrmSequenceService
                 break;
             }
 
-            $step = $steps[$stepIndex];
-            $context = $this->contextFor($userId, $enrollment);
-            $automatic=($step['delivery_mode']??'manual')==='automatic';
-            $step['_execution_key']='crm:'.$enrollment->getAttribute('id').':'.$stepIndex;
-            if($automatic)$this->executeStep($userId,$step,$context);
-            $this->db->transaction(function()use($userId,$step,$context,$automatic,$enrollment,$stepIndex,$now){
-                if(!$automatic)$this->executeStep($userId,$step,$context);
-                $delayDays=max(0,(int)($step['delay_days']??0));
-                $enrollment->setAttribute('current_step',$stepIndex+1);
-                $enrollment->setAttribute('next_run_at',date('Y-m-d H:i:s',$now+$delayDays*86400));
-                if(!$enrollment->save())throw new RuntimeException('Sequence advancement failed');
-            });
-            $executed[]=array_merge($step,['step_index'=>$stepIndex]);
+            try {
+                $step = $steps[$stepIndex];
+                $context = $this->contextFor($userId, $enrollment);
+                $automatic=($step['delivery_mode']??'manual')==='automatic';
+                $step['_execution_key']='crm:'.$enrollment->getAttribute('id').':'.$stepIndex;
+                if($automatic)$this->executeStep($userId,$step,$context);
+                $this->db->transaction(function()use($userId,$step,$context,$automatic,$enrollment,$stepIndex,$now){
+                    if(!$automatic)$this->executeStep($userId,$step,$context);
+                    $delayDays=max(0,(int)($step['delay_days']??0));
+                    $enrollment->setAttribute('current_step',$stepIndex+1);
+                    $enrollment->setAttribute('next_run_at',date('Y-m-d H:i:s',$now+$delayDays*86400));
+                    if(!$enrollment->save())throw new RuntimeException('Sequence advancement failed');
+                });
+                $executed[]=array_merge($step,['step_index'=>$stepIndex]);
+            } catch (Throwable $e) {
+                // خطوة فشلت: وقّف التسلسل ونبّه صاحب الحساب بدل ما الخطأ يوقف باقي التسلسلات أو يتكرر كل دورة
+                $this->pauseOnFailure($userId, $enrollment, $stepIndex, $e);
+                break;
+            }
         }
 
         if (!empty($executed)) {
@@ -220,6 +226,26 @@ class CrmSequenceService
         }
         return $executed;
         }finally{ExternalExecution::unlock($key);}
+    }
+
+    private function pauseOnFailure(int $userId, CrmSequenceEnrollment $enrollment, int $stepIndex, Throwable $e): void
+    {
+        $id = (int) $enrollment->getAttribute('id');
+        Logger::warning('CRM sequence step failed - enrollment paused', ['enrollment_id' => $id, 'step' => $stepIndex, 'error' => $e->getMessage()]);
+        try {
+            $this->db->exec("UPDATE crm_sequence_enrollments SET status = 'paused' WHERE id = ? AND user_id = ? AND status = 'active'", [$id, $userId]);
+        } catch (Throwable $ignored) {
+            error_log('[CrmSequenceService] pause failed: ' . $ignored->getMessage());
+        }
+        if (class_exists('Notification')) {
+            Notification::notify(
+                $userId,
+                'crm_sequence_failed',
+                'تسلسل متابعة اتوقف عند الخطوة ' . ($stepIndex + 1),
+                'السبب: ' . mb_substr($e->getMessage(), 0, 200) . ' - صلّح المشكلة وبعدين كمّل التسلسل من صفحة التسلسلات.',
+                '/crm/sequences'
+            );
+        }
     }
 
     /** تنفيذ الخطوات المستحقة لكل التسجيلات النشطة في الحساب (Job دوري) */

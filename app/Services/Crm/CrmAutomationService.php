@@ -111,22 +111,53 @@ class CrmAutomationService
                     continue;
                 }
                 $actions = json_decode((string) $rule['actions'], true) ?: [];
+                $failures = [];
                 foreach ($actions as $action) {
-                    $this->executeAction($action, $userId, $context);
+                    // فشل إجراء واحد ما يمنعش باقي إجراءات القاعدة، لكن لازم يظهر لصاحب الحساب
+                    try {
+                        $this->executeAction(is_array($action) ? $action : [], $userId, $context);
+                    } catch (Throwable $e) {
+                        $failures[] = $e->getMessage();
+                    }
+                }
+                if ($failures) {
+                    $this->reportRuleFailure($userId, $rule, $event, implode(' | ', $failures));
+                    continue;
                 }
 
                 ActivityLog::record('crm', 'automation.executed', [
                     'user_id' => $userId, 'subject_type' => 'crm_automation_rules', 'subject_id' => (int) $rule['id'],
                     'meta' => ['event' => $event, 'rule_name' => $rule['name']],
                 ]);
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
                 // فشل قاعدة واحدة ميوقفش باقي القواعد ولا العملية الأصلية
                 // (إنشاء الـLead/الصفقة) - نفس مبدأ EventDispatcher الأصلي.
-                Logger::warning('CrmAutomationService: فشل تنفيذ قاعدة', [
-                    'rule_id' => $rule['id'] ?? null, 'event' => $event, 'message' => $e->getMessage(),
-                ]);
+                $this->reportRuleFailure($userId, $rule, $event, $e->getMessage());
             }
         }
+    }
+
+    /** قواعد اتبلّغ عنها في الطلب الحالي (عشان استيراد 500 عميل ما يطلعش 500 إشعار) */
+    private static array $reportedRules = [];
+
+    /** الفشل لازم يوصل لصاحب الحساب (إشعار) مش بس لوج السيرفر */
+    private function reportRuleFailure(int $userId, $rule, string $event, string $message): void
+    {
+        Logger::warning('CrmAutomationService: فشل تنفيذ قاعدة', [
+            'rule_id' => $rule['id'] ?? null, 'event' => $event, 'message' => $message,
+        ]);
+        $key = $userId . ':' . (int) ($rule['id'] ?? 0);
+        if (isset(self::$reportedRules[$key]) || !class_exists('Notification')) {
+            return;
+        }
+        self::$reportedRules[$key] = true;
+        Notification::notify(
+            $userId,
+            'crm_automation_failed',
+            'قاعدة الأتمتة "' . (string) ($rule['name'] ?? '') . '" ما اشتغلتش كاملة',
+            'السبب: ' . mb_substr($message, 0, 200) . ' - راجع القاعدة من صفحة الأتمتة، وتابع العميل بنفسك.',
+            '/crm/automation'
+        );
     }
 
     /** شروط بسيطة: كل شرط لازم يتحقق (AND) - field/operator/value مقابل $context */
@@ -162,7 +193,7 @@ class CrmAutomationService
         switch ($type) {
             case 'assign_owner':
                 if (!empty($context['lead_id']) && !empty($action['owner_user_id'])) {
-                    (new CrmLeadService())->assignOwner((int) $context['lead_id'], (int) $action['owner_user_id']);
+                    (new CrmLeadService())->assignOwner((int) $context['lead_id'], (int) $action['owner_user_id'], $userId);
                 }
                 break;
 
@@ -213,7 +244,7 @@ class CrmAutomationService
                 break;
 
             default:
-                Logger::warning('CrmAutomationService: نوع Action غير معروف', ['type' => $type]);
+                throw new Exception('نوع إجراء غير معروف: ' . $type);
         }
     }
 
@@ -235,11 +266,28 @@ class CrmAutomationService
     // إدارة القواعد (CRUD) - يستخدمها CrmApiController
     // ================================================================
 
-    public function create(int $userId, array $data): CrmAutomationRule
+    /** قاعدة بحدث أو إجراء مش موجود كانت بتتحفظ وتفضل ساكتة؛ دلوقتي بتترفض وقت الحفظ */
+    private function assertRuleShape(array $data): void
     {
         if (empty($data['name']) || empty($data['trigger_event']) || empty($data['actions'])) {
             throw new Exception('بيانات القاعدة ناقصة (الاسم/الحدث/الإجراءات مطلوبة)');
         }
+        if (!isset(self::SCHEMA['triggers'][(string) $data['trigger_event']])) {
+            throw new Exception('الحدث ده مش مدعوم في الأتمتة', 422);
+        }
+        if (!is_array($data['actions'])) {
+            throw new Exception('الإجراءات لازم تكون قائمة', 422);
+        }
+        foreach ($data['actions'] as $action) {
+            if (!is_array($action) || !isset(self::SCHEMA['action_types'][(string) ($action['type'] ?? '')])) {
+                throw new Exception('فيه إجراء نوعه مش مدعوم في القاعدة', 422);
+            }
+        }
+    }
+
+    public function create(int $userId, array $data): CrmAutomationRule
+    {
+        $this->assertRuleShape($data);
         $rule = new CrmAutomationRule([
             'user_id' => $userId,
             'name' => $data['name'],
@@ -271,9 +319,7 @@ class CrmAutomationService
         if (!$rule || (int) $rule->getAttribute('user_id') !== $userId) {
             throw new Exception('القاعدة غير موجودة', 404);
         }
-        if (empty($data['name']) || empty($data['trigger_event']) || empty($data['actions'])) {
-            throw new Exception('بيانات القاعدة ناقصة (الاسم/الحدث/الإجراءات مطلوبة)');
-        }
+        $this->assertRuleShape($data);
         $rule->setAttribute('name', $data['name']);
         $rule->setAttribute('trigger_event', $data['trigger_event']);
         $rule->setAttribute('conditions', json_encode($data['conditions'] ?? [], JSON_UNESCAPED_UNICODE));
