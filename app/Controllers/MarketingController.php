@@ -883,6 +883,61 @@ class MarketingController extends Controller
         ];
     }
 
+    /** مميزات كارت باقة المحتوى والمواقع: الصفر بيتشال من القائمة بدل ما يتعرض كأنه ميزة */
+    private function contentPlanItems(array $f, callable $n): array
+    {
+        $sites = (int) ($f['multiple_websites'] ?? 1);
+        $rows = [
+            [true, $sites > 1 ? $this->t(['حتى ', 'Up to ']) . $n($sites) . ' ' . $this->t(['مواقع', 'websites']) : $this->t(['موقع واحد', 'One website'])],
+        ];
+        $add = function (string $key, array $label) use (&$rows, $f, $n) {
+            if ((int) ($f[$key] ?? 0) > 0) {
+                $rows[] = [true, $n($f[$key]) . ' ' . $this->t($label)];
+            }
+        };
+        $add('website_generations', ['توليد موقع بالذكاء الاصطناعي', 'AI website generations']);
+        $add('website_items', ['صفحة وعنصر محتوى في موقعك', 'pages and content items']);
+        $add('articles', ['مقال في الشهر بلغة السوق', 'articles / month in the market language']);
+        $add('marketing_tools', ['استخدام لأدوات التسويق الذكية في الشهر', 'smart marketing tool uses / month']);
+        $add('media_images', ['صورة بالذكاء الاصطناعي في الشهر', 'AI images / month']);
+        $add('media_videos', ['فيديو بالذكاء الاصطناعي في الشهر', 'AI videos / month']);
+        $add('ai_tools', ['استخدام لأدوات الذكاء الاصطناعي', 'AI tool uses']);
+        return $rows;
+    }
+
+    /** مميزات كارت باقة الشات الذكي (بتظهر بس لما الأدمن يفعّل الباقات بعد المراجعة) */
+    private function chatPlanItems(array $f, callable $n): array
+    {
+        return [
+            [(int) ($f['chat_credits'] ?? 0) > 0, $n($f['chat_credits'] ?? 0) . ' ' . $this->t(['رسالة رد ذكي في الشهر', 'AI replies / month'])],
+            [!empty($f['whatsapp_bot']), $this->t(['واتساب وماسنجر وإنستجرام', 'WhatsApp, Messenger and Instagram'])],
+            [!empty($f['auto_pilot']), !empty($f['auto_pilot']) ? $this->t(['الطيار الآلي: ردود وإجراءات من غير موافقة', 'Autopilot: replies and actions without approval']) : $this->t(['الردود بتستنى موافقتك', 'Replies wait for your approval'])],
+            [!empty($f['advanced_analytics']), $this->t(['تحليلات متقدمة', 'Advanced analytics'])],
+        ];
+    }
+
+    /** مميزات كارت باقة إدارة الإعلانات (بتظهر بس لما الأدمن يفعّل الباقات بعد المراجعة) */
+    private function adsPlanItems(array $f, callable $n): array
+    {
+        return [
+            [true, $n($f['ads_accounts'] ?? 1) . ' ' . $this->t(['حساب إعلاني', 'ad accounts'])],
+            [true, $this->t(['حتى ', 'Up to ']) . $n($f['ads_campaigns'] ?? 1) . ' ' . $this->t(['حملة', 'campaigns'])],
+            [!empty($f['auto_pilot']), $this->t(['تحسين الحملات تلقائيًا', 'Automatic campaign optimisation'])],
+            [!empty($f['advanced_analytics']), $this->t(['تقارير متقدمة', 'Advanced reports'])],
+            [true, $this->t(['إنفاق الإعلانات بيتدفع للمنصة الإعلانية مباشرة', 'Ad spend is paid to the ad platform directly'])],
+        ];
+    }
+
+    /** تبويب خدمة: عنوان وشرح وكروت الباقات، أو رسالة "قريبًا" لو مفيش باقات متاحة دلوقتي */
+    private function svcSection(string $id, array $title, array $sub, string $cardsHtml, array $soon): string
+    {
+        $body = $cardsHtml !== ''
+            ? '<div class="plans">' . $cardsHtml . '</div>'
+            : '<div class="empty-state"><b>' . $this->te(['قريبًا', 'Coming soon']) . '</b>' . $this->te($soon) . '</div>'
+              . '<p style="text-align:center;margin-top:14px"><a class="cta-ghost" href="/contact">' . $this->te(['كلمنا وهنبلغك أول ما تتاح', 'Contact us and we will tell you as soon as it is available']) . '</a></p>';
+        return '<section class="blk alt" id="' . $id . '"><div class="sec-head"><h2 class="sec-title">' . $this->te($title) . '</h2><p class="sec-sub">' . $this->te($sub) . '</p></div>' . $body . '</section>';
+    }
+
     public function pricing(array $params = []): array
     {
         $plans = class_exists('SubscriptionPlan') ? SubscriptionPlan::allAsLegacyArray() : [];
@@ -892,8 +947,16 @@ class MarketingController extends Controller
         }
 
         // باقات خدمة السيو (seo-*) ليها قسم لوحدها؛ الكروت وجدول المقارنة الأساسي للباقات العامة بس
-        $seoPlans = array_filter($plans, static fn ($k) => str_starts_with((string) $k, 'seo-'), ARRAY_FILTER_USE_KEY);
-        $plans = array_diff_key($plans, $seoPlans);
+        // باقات كل خدمة لوحدها (seo-* / content-* / chat-* / ads-*) بتتعرض في تبويبها، والباقات الشاملة في تبويبها
+        $svcGroups = ['seo', 'content', 'chat', 'ads'];
+        $svcPlans = [];
+        foreach ($svcGroups as $g) {
+            $svcPlans[$g] = array_filter($plans, static fn ($k) => str_starts_with((string) $k, $g . '-'), ARRAY_FILTER_USE_KEY);
+        }
+        $seoPlans = $svcPlans['seo'];
+        $otherSvcPlans = $svcPlans['content'] + $svcPlans['chat'] + $svcPlans['ads'];
+        $plans = array_diff_key($plans, $seoPlans, $otherSvcPlans);
+        $svcCards = array_fill_keys($svcGroups, '');
         $seoCards = '';
         $ck = self::check();
         $x = '<span class="ck"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg></span>';
@@ -908,8 +971,14 @@ class MarketingController extends Controller
         header('Vary: Cookie, Accept-Language'); // السعر بيختلف حسب عملة الزائر
         $isAr = $this->t(['ar', 'en']) === 'ar';
         $cards = '';
-        foreach ($plans + $seoPlans as $key => $p) {
+        foreach ($plans + $seoPlans + $otherSvcPlans as $key => $p) {
             $isSeo = isset($seoPlans[$key]);
+            $grp = '';
+            foreach ($svcGroups as $g) {
+                if (isset($svcPlans[$g][$key])) {
+                    $grp = $g;
+                }
+            }
             $f = $p['features'];
             $sym = $this->e($p['currency_symbol'] ?? '$');
             $m = (float) $p['price_monthly'];
@@ -943,6 +1012,12 @@ class MarketingController extends Controller
             ];
             if ($isSeo) {
                 $items = $this->seoPlanItems($f, $n);
+            } elseif ($grp === 'content') {
+                $items = $this->contentPlanItems($f, $n);
+            } elseif ($grp === 'chat') {
+                $items = $this->chatPlanItems($f, $n);
+            } elseif ($grp === 'ads') {
+                $items = $this->adsPlanItems($f, $n);
             }
             $li = '';
             foreach ($items as [$on, $txt]) {
@@ -957,7 +1032,7 @@ class MarketingController extends Controller
             }
             // مفيش بوابة دفع: التفعيل بيتم بالتواصل، وإحنا بنرد بإيميل/حساب الدفع
             $actions .= $this->activateLinks($name, $wa);
-            $feat = $key === ($isSeo ? 'seo-growth' : $featuredKey);
+            $feat = $key === ($grp !== '' ? $grp . '-' . ($isSeo ? 'growth' : 'pro') : $featuredKey);
             // السعر بالجنيه جنب الدولار (شرط بنك الدفع)
             $egM = $viewCur === 'USD' ? CurrencyService::egpHint((float) $p['price_monthly'], $isAr) : '';
             $egY = $viewCur === 'USD' ? CurrencyService::egpHint((float) $p['price_yearly'], $isAr) : '';
@@ -967,8 +1042,11 @@ class MarketingController extends Controller
                 . '<div class="price"><b><span class="cur">' . $sym . '</span><span class="amt">' . $this->e(number_format($m, 0)) . '</span></b><small class="unit">' . $this->te(['/ شهر', '/ month']) . '</small></div>'
                 . ($egM !== '' ? '<div class="egp" style="font-size:12.5px;opacity:.7;margin-top:2px">≈ <bdi>' . $this->e($egM) . '</bdi></div>' : '')
                 . '<div class="per">&nbsp;</div><ul>' . $li . '</ul><div class="actions">' . $actions . '</div></div>';
-            if ($isSeo) {
-                $seoCards .= $cardHtml;
+            if ($grp !== '') {
+                $svcCards[$grp] .= $cardHtml;
+                if ($isSeo) {
+                    $seoCards .= $cardHtml;
+                }
             } else {
                 $cards .= $cardHtml;
             }
@@ -979,6 +1057,26 @@ class MarketingController extends Controller
             . $this->te(['المنصة بتفحص موقعك وتحسّنه لوحدها كل أسبوع، وبتقيس ظهورك في ChatGPT و Gemini و Perplexity. للي عايز خدمة السيو بس، من غير باقي المنصة.', 'The platform checks and improves your website on its own every week and measures your visibility in ChatGPT, Gemini and Perplexity. For companies that only want SEO, without the rest of the platform.'])
             . '</p></div><div class="plans">' . $seoCards . '</div><p style="text-align:center;font-size:13px;opacity:.75;margin-top:14px">'
             . $this->te(['بنفس سعر أداة تحليل واحدة، والفرق إن المنصة بتنفّذ التحسينات بنفسها. وأرخص بكتير من وكالة سيو.', 'For the price of a single analysis tool, except the platform applies the improvements itself, and far below an SEO agency retainer.']) . '</p></section>';
+        $contentSection = $this->svcSection('content',
+            ['باقات المحتوى والمواقع', 'Content and website plans'],
+            ['المنصة بتولّد موقعك ومقالاتك وصورك وأدوات التسويق بالذكاء الاصطناعي. للي عايز المحتوى بس، من غير باقي المنصة.', 'The platform generates your website, articles, images and marketing tools with AI. For anyone who only wants content, without the rest of the platform.'],
+            $svcCards['content'],
+            ['باقات المحتوى والمواقع هتتعلن قريب.', 'Content plans will be announced soon.']);
+        $studioSection = '<section class="blk alt" id="studio"><div class="sec-head"><h2 class="sec-title">' . $this->te(['الاستوديو الإبداعي', 'Creative studio']) . '</h2><p class="sec-sub">'
+            . $this->te(['صور وفيديوهات بالذكاء الاصطناعي لشركتك ومنشوراتك. من غير اشتراك منفصل: بتدفع على قد استخدامك من رصيد محفظتك، والتكلفة بتتحسب حسب اختياراتك في كل عملية.', 'AI images and videos for your business and posts. No separate subscription: you pay for what you use from your wallet balance, and the cost depends on your choices in each job.'])
+            . '</p></div><div class="empty-state"><b>' . $this->te(['ادفع على قد استخدامك', 'Pay as you go']) . '</b>'
+            . $this->te(['اشحن محفظتك بأي مبلغ وابدأ. وباقات المنصة الشاملة فيها حصة صور وفيديو شهرية تشوفها في تبويب الباقات الشاملة.', 'Top up your wallet with any amount and start. The all-in-one plans include a monthly image and video allowance (see the all-in-one tab).'])
+            . '</div><p style="text-align:center;margin-top:14px"><a class="btn-primary" href="' . ($loggedIn ? '/dashboard' : '/register') . '">' . $this->te(['ابدأ مجانًا', 'Start free']) . '</a></p></section>';
+        $chatSection = $this->svcSection('chat',
+            ['باقات الشات الذكي', 'AI chat plans'],
+            ['رد ذكي على رسائل عملائك وحجوزاتهم بالنيابة عنك على قنوات المراسلة.', 'Smart replies to your customers’ messages and bookings on your messaging channels.'],
+            $svcCards['chat'],
+            ['الخدمة قيد التجهيز للإطلاق، وهنعلن الباقات والأسعار أول ما تتاح.', 'This service is being prepared for launch. Plans and prices will be announced as soon as it is available.']);
+        $adsSection = $this->svcSection('ads',
+            ['باقات إدارة الإعلانات', 'Ads management plans'],
+            ['إنشاء الحملات وتحسينها بالذكاء الاصطناعي. إنفاق الإعلانات نفسه بيتدفع للمنصة الإعلانية مباشرة.', 'AI campaign creation and optimisation. Ad spend itself is paid to the ad platform directly.'],
+            $svcCards['ads'],
+            ['الخدمة قيد التجهيز للإطلاق، وهنعلن الباقات والأسعار أول ما تتاح.', 'This service is being prepared for launch. Plans and prices will be announced as soon as it is available.']);
         if ($cards === '') {
             $cards = '<div class="empty-state" style="grid-column:1/-1"><b>' . $this->te(['الأسعار هتتعلن قريب', 'Pricing coming soon']) . '</b>' . $this->te(['كلمنا ونبعتلك العرض المناسب.', 'Contact us for a quote.']) . '</div>';
         }
@@ -1067,18 +1165,27 @@ class MarketingController extends Controller
         $tabDefs = [
             ['plans', $this->t(['الباقات الشاملة', 'All-in-one plans']), true],
             ['seo', $this->t(['السيو والذكاء الاصطناعي', 'SEO & AI visibility']), $seoSection !== ''],
+            ['content', $this->t(['المحتوى والمواقع', 'Content & websites']), $contentSection !== ''],
+            ['studio', $this->t(['الاستوديو الإبداعي', 'Creative studio']), true],
             ['social', $this->t(['السوشيال ميديا', 'Social media']), $socialSection !== ''],
             ['reputation', $this->t(['السمعة والتقييمات', 'Reputation & reviews']), $reputationSection !== ''],
+            ['chat', $this->t(['الشات الذكي', 'AI chat']) . ($svcCards['chat'] === '' ? $this->t([' (قريبًا)', ' (soon)']) : ''), true],
+            ['ads', $this->t(['إدارة الإعلانات', 'Ads management']) . ($svcCards['ads'] === '' ? $this->t([' (قريبًا)', ' (soon)']) : ''), true],
         ];
         $tabBtns = '';
         $tabCount = 0;
+        $tabIds = ['services-by-plan' => 'plans'];
         foreach ($tabDefs as [$tid, $tlabel, $ton]) {
             if (!$ton) {
                 continue;
             }
+            $tabIds[$tid] = $tid;
             $tabCount++;
             $tabBtns .= '<button type="button" role="tab" id="tabbtn-' . $tid . '" data-tab="' . $tid . '" aria-controls="tab-' . $tid . '" aria-selected="' . ($tid === 'plans' ? 'true' : 'false') . '" tabindex="' . ($tid === 'plans' ? '0' : '-1') . '">' . $this->e($tlabel) . '</button>';
         }
+        // صفحة كل خدمة: /pricing/seo و /pricing/content ... بتفتح نفس الصفحة على تبويب الخدمة دي
+        $svcSlug = (string) ($params['service'] ?? '');
+        $initialTab = ($svcSlug !== '' && $svcSlug !== 'plans' && isset($tabIds[$svcSlug])) ? $svcSlug : 'plans';
         $fold = fn (string $title, string $html) => $html === '' ? '' : '<details class="svc-fold"><summary>' . $title . '</summary>' . $html . '</details>';
         $foldCmp = $fold($this->te(['قارن الباقات بالتفصيل', 'Compare plans in detail']), $cmp);
         $foldSvc = $fold($this->te(['الخدمات في كل باقة', 'Services in every plan']), $svc);
@@ -1089,13 +1196,17 @@ class MarketingController extends Controller
                 . '<div class="svc-wrap"><div class="svc-tabs" role="tablist" aria-label="' . $this->te(['خدمات المنصة', 'Platform services']) . '">' . $tabBtns . '</div></div>' : '')
             . $panel('plans', $plansHead . '<section class="blk tight" style="padding-top:0"><div class="plans">' . $cards . '</div></section>' . $incSec . $foldCmp . $foldSvc)
             . ($seoSection !== '' ? $panel('seo', $seoSection) : '')
+            . ($contentSection !== '' ? $panel('content', $contentSection) : '')
+            . $panel('studio', $studioSection)
             . ($socialSection !== '' ? $panel('social', $socialSection) : '')
             . ($reputationSection !== '' ? $panel('reputation', $reputationSection) : '')
+            . $panel('chat', $chatSection)
+            . $panel('ads', $adsSection)
             . ($tabCount > 1 ? '<script>(function(){var tabs=[].slice.call(document.querySelectorAll(".svc-tabs [role=tab]")),panels=[].slice.call(document.querySelectorAll(".svc-panel"));if(!tabs.length)return;'
-                . 'var alias={seo:"seo",social:"social",reputation:"reputation",plans:"plans","services-by-plan":"plans"};'
+                . 'var alias=' . json_encode($tabIds + ['plans' => 'plans'], JSON_HEX_TAG | JSON_HEX_AMP) . ',init=' . json_encode($initialTab, JSON_HEX_TAG | JSON_HEX_AMP) . ';'
                 . 'function show(id,focus){tabs.forEach(function(t){var on=t.dataset.tab===id;t.setAttribute("aria-selected",on?"true":"false");t.tabIndex=on?0:-1;if(on&&focus)t.focus();});panels.forEach(function(p){p.hidden=p.id!=="tab-"+id;});}'
-                . 'function fromHash(scroll){var h=decodeURIComponent((location.hash||"").slice(1)),id=alias[h]||"plans";show(id,false);if(scroll&&alias[h]){var el=document.getElementById(h);var dt=el&&el.closest("details");if(dt)dt.open=true;if(el&&!el.closest("[hidden]"))setTimeout(function(){el.scrollIntoView({block:"start"});},30);}}'
-                . 'tabs.forEach(function(t,i){t.addEventListener("click",function(){show(t.dataset.tab,false);history.replaceState(null,"",t.dataset.tab==="plans"?location.pathname+location.search:"#"+t.dataset.tab);});'
+                . 'function fromHash(scroll){var h=decodeURIComponent((location.hash||"").slice(1)),id=alias[h]||init;show(id,false);if(scroll&&alias[h]){var el=document.getElementById(h);var dt=el&&el.closest("details");if(dt)dt.open=true;if(el&&!el.closest("[hidden]"))setTimeout(function(){el.scrollIntoView({block:"start"});},30);}}'
+                . 'tabs.forEach(function(t,i){t.addEventListener("click",function(){show(t.dataset.tab,false);history.replaceState(null,"",t.dataset.tab==="plans"?"/pricing"+location.search:"/pricing"+location.search+"#"+t.dataset.tab);});'
                 . 't.addEventListener("keydown",function(e){var rtl=getComputedStyle(document.documentElement).direction==="rtl",d=0;if(e.key==="ArrowRight")d=rtl?-1:1;else if(e.key==="ArrowLeft")d=rtl?1:-1;else if(e.key==="Home")d=-i;else if(e.key==="End")d=tabs.length-1-i;else return;e.preventDefault();var n=tabs[(i+d+tabs.length)%tabs.length];show(n.dataset.tab,true);});});'
                 . 'window.addEventListener("hashchange",function(){fromHash(true);});fromHash(true);})();</script>' : '');
 
@@ -1117,10 +1228,22 @@ class MarketingController extends Controller
             . 'var eg=p.querySelector(".egp bdi");if(eg)eg.textContent=y?p.dataset.ey:p.dataset.em;var cur=p.querySelector(".cur").textContent,s=+p.dataset.save;p.querySelector(".per").textContent=y?(s>0?f(T.eq,cur+p.dataset.ym,s):f(T.eq0,cur+p.dataset.ym)):" ";});}'
             . 'bs.forEach(function(b){b.addEventListener("click",function(){set(b.dataset.cycle);});});})();</script>';
 
+        $svcTitles = [
+            'seo' => ['أسعار باقات السيو والظهور في الذكاء الاصطناعي', 'SEO and AI visibility pricing'],
+            'content' => ['أسعار باقات المحتوى والمواقع', 'Content and website plans pricing'],
+            'studio' => ['أسعار الاستوديو الإبداعي', 'Creative studio pricing'],
+            'social' => ['أسعار باقات السوشيال ميديا', 'Social media plans pricing'],
+            'reputation' => ['أسعار باقات السمعة والتقييمات', 'Reputation and reviews pricing'],
+            'chat' => ['أسعار باقات الشات الذكي', 'AI chat plans pricing'],
+            'ads' => ['أسعار باقات إدارة الإعلانات', 'Ads management plans pricing'],
+        ];
+        $isSvcPage = $initialTab !== 'plans' && isset($svcTitles[$initialTab]);
         $this->out(PublicLayout::render([
-            'title' => $this->t(['الأسعار والباقات', 'Pricing & plans']),
-            'description' => $this->t(['باقات Tourfecto لشركات الرحلات - شهري أو سنوي، وابدأ مجانًا. كل الباقات فيها الحجوزات والدفع والتذكير والتقييمات.', 'Tourfecto plans for tour companies - monthly or yearly, start free. Every plan includes bookings, payments, reminders and reviews.']),
-            'path' => '/pricing', 'active' => 'pricing', 'body' => $body,
+            'title' => $isSvcPage ? $this->t($svcTitles[$initialTab]) : $this->t(['الأسعار والباقات', 'Pricing & plans']),
+            'description' => $isSvcPage
+                ? $this->t($svcTitles[$initialTab]) . ' - ' . $this->t(['Tourfecto: باقات شهرية أو سنوية وابدأ مجانًا.', 'Tourfecto: monthly or yearly plans, start free.'])
+                : $this->t(['باقات Tourfecto لشركات الرحلات - شهري أو سنوي، وابدأ مجانًا. كل الباقات فيها الحجوزات والدفع والتذكير والتقييمات.', 'Tourfecto plans for tour companies - monthly or yearly, start free. Every plan includes bookings, payments, reminders and reviews.']),
+            'path' => $isSvcPage ? '/pricing/' . $initialTab : '/pricing', 'active' => 'pricing', 'body' => $body,
             'jsonld' => [['@context' => 'https://schema.org', '@type' => 'FAQPage', 'mainEntity' => $faqLd]],
         ]));
         return [];

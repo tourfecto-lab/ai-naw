@@ -290,6 +290,7 @@ $router->group('/chat', function ($router) {
 // صفحات الاشتراكات
 // ============================================
 $router->get('/pricing', 'MarketingController', 'pricing');
+$router->get('/pricing/{service}', 'MarketingController', 'pricing');
 $router->get('/social-check', 'MarketingController', 'socialCheck');
 $router->get('/subscription', 'SubscriptionController', 'showSubscription', ['AuthMiddleware']);
 $router->get('/support', 'SupportController', 'page', ['AuthMiddleware']);
