@@ -195,7 +195,7 @@ class PlatformHealthService
         $enabled = $set['enabled'] === '1';
         $missing = $enabled ? 'fail' : 'warn';
         $paused = $store->get('outreach_paused_reason', '') === 'bounces';
-        $add('enabled', 'تفعيل الحملة', $enabled ? 'ok' : ($paused ? 'protected' : 'warn'), $enabled ? 'الإرسال التلقائي مفعّل؛ باقي الشروط لازم تتحقق.' : ($paused ? 'الحملة متوقفة بعد ارتفاع الإيميلات الراجعة.' : 'الإرسال التلقائي مقفول.'),
+        $add('enabled', 'تفعيل الحملة', $enabled ? 'ok' : ($paused ? 'protected' : 'warn'), $enabled ? 'الإرسال التلقائي مفعّل؛ باقي الشروط لازم تتحقق.' : ($paused ? 'الحملة متوقفة تلقائيًا كحماية (مش عطل): الإيميلات الراجعة عدّت الحد المسموح. اتبعتت ' . $store->get('outreach_paused_sent', '؟') . ' والراجع ' . $store->get('outreach_paused_bounced', '؟') . ' آخر أسبوع وقت الإيقاف.' : 'الإرسال التلقائي مقفول.'),
             $paused ? 'نضّف الإيميلات الراجعة وراجع سمعة المرسل قبل إعادة التفعيل من تسويق المنصة.' : 'راجع زر تشغيل الإرسال في /admin/growth.');
 
         $tz = null;
@@ -272,7 +272,7 @@ class PlatformHealthService
             $add('delivery', 'محاولات الإرسال الفاشلة', (int) $m['failed_day'] > 0 ? 'warn' : 'ok', 'محاولات فاشلة خلال آخر ٢٤ ساعة: ' . $m['failed_day'] . '. قبول SMTP لا يثبت الوصول لصندوق الوارد.', 'راجع سجل البريد وسجل platform_outreach لمعرفة سبب الفشل؛ الفحص لا يرسل رسائل تجربة.');
             $bounces = $read("SELECT COUNT(*) n FROM platform_leads WHERE status='bounced' AND updated_at>=DATE_SUB(NOW(), INTERVAL 7 DAY)")[0]['n'];
             $blocked = (int) $m['sent_week'] >= 30 && (int) $bounces / max(1, (int) $m['sent_week']) > 0.08;
-            $add('bounces', 'حماية الإيميلات الراجعة', ($blocked || $paused) ? 'protected' : 'ok', $paused ? 'الحماية شغالة: الإرسال موقوف تلقائيًا بعد ارتفاع الإيميلات الراجعة، وده معمول لحماية سمعة الدومين مش عطل.' : ($blocked ? 'الإرسال هيتوقف تلقائيًا: نسبة الراجع أكتر من ٨٪ بعد ٣٠ إرسال على الأقل خلال أسبوع.' : 'مفيش منع حالي حسب حد الإيميلات الراجعة.'), 'راجع ونضّف الإيميلات الراجعة؛ لا تتجاوز الحماية لزيادة الإرسال.');
+            $add('bounces', 'حماية الإيميلات الراجعة', ($blocked || $paused) ? 'protected' : 'ok', ($blocked || $paused ? 'الإيقاف ده حماية لسمعة الدومين مش عطل: ' : 'مفيش منع حالي. ') . 'آخر ٧ أيام: اتبعت ' . $m['sent_week'] . '، راجع ' . $bounces . ' (' . ((int) $m['sent_week'] > 0 ? round((int) $bounces / (int) $m['sent_week'] * 100, 1) : 0) . '٪)؛ الحد ٨٪ بعد ٣٠ إرسال على الأقل.', 'راجع ونضّف الإيميلات الراجعة؛ لا تتجاوز الحماية لزيادة الإرسال.');
         } catch (Throwable $e) {
             $add('messages', 'سجل الإرسال والحد اليومي', 'fail', 'تعذر قراءة سجل الرسائل أو بيانات الراجع.', 'راجع جداول platform_lead_messages وplatform_leads وصلاحيات القراءة.');
         }

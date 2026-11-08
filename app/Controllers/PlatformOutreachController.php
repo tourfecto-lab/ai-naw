@@ -617,7 +617,11 @@ class PlatformOutreachController extends Controller
         }
         header('Cache-Control: private, no-store');
         try {
-            return $this->success(['events' => $this->service()->leadTimeline((int) ($params['id'] ?? 0))]);
+            $id = (int) ($params['id'] ?? 0);
+            if (!$this->service()->leadVisibleTo($id, (int) ($this->user['id'] ?? 0), $this->canSeeTeam())) {
+                return $this->error('الشركة دي مع موظف تاني', 403);
+            }
+            return $this->success(['events' => $this->service()->leadTimeline($id, !$this->canSeeTeam())]);
         } catch (Throwable $e) {
             Logger::error('Outreach history failed', ['error' => $e->getMessage()]);
             return $this->error('تعذر تحميل السجل', 503);
@@ -632,7 +636,11 @@ class PlatformOutreachController extends Controller
         }
         header('Cache-Control: private, no-store');
         try {
-            return $this->success(['history' => $this->service()->assistantChatHistory((int) ($params['id'] ?? 0))]);
+            $id = (int) ($params['id'] ?? 0);
+            if (!$this->service()->leadVisibleTo($id, (int) ($this->user['id'] ?? 0), $this->canSeeTeam())) {
+                return $this->error('الشركة دي مع موظف تاني', 403);
+            }
+            return $this->success(['history' => $this->service()->assistantChatHistory($id)]);
         } catch (Throwable $e) {
             Logger::error('Outreach assistant history failed', ['error' => $e->getMessage()]);
             return $this->error('تعذر تحميل المحادثة', 503);
@@ -1048,7 +1056,8 @@ class PlatformOutreachController extends Controller
         [$token, $real] = $this->token($params);
         $lead = $s->leadByToken($token);
         $post = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
-        if ($post && $lead && $real) {
+        // POST = ضغطة الزرار أو One-Click من مزوّد الإيميل (أحيانًا من غير يوزر-إيجنت): الإلغاء بيتنفّذ دايمًا إلا للتجربة والأدمن
+        if ($post && $lead && !str_starts_with((string) ($params['token'] ?? ''), 'pv-') && !$this->allowed()) {
             $s->unsubscribe($token);
         }
         $ar = ($lead['language'] ?? 'ar') === 'ar';
