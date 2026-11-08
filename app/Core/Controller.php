@@ -1342,6 +1342,7 @@ abstract class Controller
 {$helpFab}
 <script>window.TourfectoLocale={$internationalLocaleJson};</script>
 <script src="/assets/js/international-settings.js"></script>
+<script src="/assets/js/pwa-install-banner.js" defer></script>
 </body>
 </html>
 HTML;
