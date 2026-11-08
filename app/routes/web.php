@@ -56,6 +56,7 @@ $router->get('/register', 'AuthController', 'showRegisterForm');
 $router->post('/register', 'AuthController', 'register');
 $router->get('/workspace/accept-invite', 'WorkspaceController', 'showAcceptInvitePage');
 $router->get('/logout', 'AuthController', 'logout');
+$router->get('/impersonate/enter', 'AuthController', 'enterImpersonation');
 $router->get('/forgot-password', 'AuthController', 'showForgotForm');
 $router->post('/forgot-password', 'AuthController', 'forgotPassword');
 $router->get('/reset-password/{token}', 'AuthController', 'showResetForm');

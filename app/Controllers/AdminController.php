@@ -1862,6 +1862,27 @@ class AdminController extends Controller
             );
             $impersonationLogId = (int) $this->db->query('SELECT LAST_INSERT_ID() AS id')[0]['id'];
 
+            // جلسة منفصلة فعلًا: توكن لمرة واحدة يتفتح على الدومين التاني (كوكيز مختلفة)،
+            // وجلسة الأدمن الحالية ما بتتلمسش.
+            $altHost = $this->impersonationHost();
+            if ($altHost !== null) {
+                try {
+                    $token = bin2hex(random_bytes(32));
+                    $this->db->exec(
+                        "INSERT INTO impersonation_tokens (token_hash, admin_id, target_user_id, log_id, expires_at)
+                         VALUES (?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 60 SECOND))",
+                        [hash('sha256', $token), $adminId, $targetId, $impersonationLogId]
+                    );
+                    $this->recordLoginHistoryForImpersonation($targetId, $targetData['email'] ?? '', true);
+                    return $this->success([
+                        'url' => 'https://' . $altHost . '/impersonate/enter?token=' . $token,
+                        'separate' => true,
+                    ], 'تم تجهيز جلسة العميل');
+                } catch (Throwable $e) {
+                    Logger::warning('Impersonation token failed, falling back to same-session', ['message' => $e->getMessage()]);
+                }
+            }
+
             // حفظ هوية الأدمن الأصلية عشان نقدر نرجعله
             $_SESSION['impersonator_admin_id'] = $adminId;
             $_SESSION['impersonator_admin_user'] = $this->user;
@@ -1880,10 +1901,36 @@ class AdminController extends Controller
         }
     }
 
+    /**
+     * الدومين التاني اللي بتتفتح عليه جلسة العميل. IMPERSONATION_HOST من .env،
+     * وإلا الزوج tourfecto.pro <-> tourfectoai.pro. null = تشغيل محلي → الوضع القديم.
+     */
+    private function impersonationHost(): ?string
+    {
+        $cfg = strtolower(trim((string) (function_exists('env') ? env('IMPERSONATION_HOST') : getenv('IMPERSONATION_HOST'))));
+        if ($cfg !== '' && preg_match('/^[a-z0-9.-]+$/', $cfg)) {
+            return $cfg;
+        }
+        $host = strtolower(preg_replace('/^www\./', '', (string) ($_SERVER['HTTP_HOST'] ?? '')));
+        $host = preg_replace('/:\d+$/', '', $host);
+        $pair = ['tourfecto.pro' => 'tourfectoai.pro', 'tourfectoai.pro' => 'tourfecto.pro'];
+        return $pair[$host] ?? null;
+    }
+
     /** POST /api/admin/impersonate/stop — الرجوع لحساب الأدمن الأصلي */
     public function stopImpersonation(array $params = []): array
     {
         try {
+            // جلسة منفصلة (اتفتحت بتوكن): ننهي السجل ونقفل جلسة العميل بس، والأدمن لسه داخل في تابه
+            if (!empty($_SESSION['impersonation_separate'])) {
+                $logId = (int) ($_SESSION['impersonation_log_id'] ?? 0);
+                if ($logId > 0) {
+                    $this->db->exec("UPDATE impersonation_logs SET ended_at = NOW() WHERE id = ?", [$logId]);
+                }
+                $_SESSION = [];
+                session_regenerate_id(true);
+                return $this->success(['closed' => true], 'تم إنهاء جلسة العميل');
+            }
             if (empty($_SESSION['impersonator_admin_id']) || empty($_SESSION['impersonator_admin_user'])) {
                 return $this->error('لا توجد جلسة انتحال حالية', 400);
             }
@@ -2943,7 +2990,9 @@ class AdminController extends Controller
         if (!confirm(I18N['admin.impersonate_confirm'])) return;
         const res = await fetchJSON(`/api/admin/users/${id}/impersonate`, { method: 'POST' });
         if (res.success) {
-            window.location.href = '/dashboard';
+            const d = res.data || res;
+            if (d.url) { window.open(d.url, '_blank', 'noopener'); }
+            else { window.location.href = '/dashboard'; }
         } else {
             toast(res.error || I18N['admin.impersonate_failed'], 'error');
         }

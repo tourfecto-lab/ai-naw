@@ -698,6 +698,45 @@ HTML;
     }
 
     /**
+     * GET /impersonate/enter?token=... — استلام توكن الأدمن (لمرة واحدة، 60 ثانية)
+     * وفتح جلسة عميل جديدة تمامًا على الدومين ده، منفصلة عن جلسة الأدمن.
+     */
+    public function enterImpersonation(array $params = []): array
+    {
+        $fail = static function (): void {
+            http_response_code(403);
+            header('Content-Type: text/plain; charset=utf-8');
+            echo 'رابط الدخول غير صالح أو انتهت صلاحيته';
+            exit;
+        };
+        $token = (string) ($_GET['token'] ?? '');
+        if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
+            $fail();
+        }
+        $db = Database::getInstance();
+        $hash = hash('sha256', $token);
+        // استهلاك ذري: أول طلب بس ينجح
+        $db->exec("UPDATE impersonation_tokens SET used_at = NOW() WHERE token_hash = ? AND used_at IS NULL AND expires_at > NOW()", [$hash]);
+        $row = $db->query("SELECT admin_id, target_user_id, log_id FROM impersonation_tokens WHERE token_hash = ? AND used_at >= DATE_SUB(NOW(), INTERVAL 5 SECOND) LIMIT 1", [$hash]);
+        if (empty($row)) {
+            $fail();
+        }
+        $target = (new User())->find((int) $row[0]['target_user_id']);
+        $data = $target ? $target->toArray() : null;
+        if (!$data || ($data['status'] ?? 'active') !== 'active' || in_array($data['role'] ?? '', ['admin', 'super_admin'], true)) {
+            $fail();
+        }
+        $this->resetSessionForNewLogin();
+        session_regenerate_id(true);
+        $_SESSION['user_id'] = $data['id'];
+        $_SESSION['user'] = $data;
+        $_SESSION['impersonation_separate'] = true;
+        $_SESSION['impersonation_log_id'] = (int) $row[0]['log_id'];
+        header('Location: /dashboard');
+        exit;
+    }
+
+    /**
      * تسجيل الخروج
      * GET /logout و POST /api/auth/logout
      */

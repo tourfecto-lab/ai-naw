@@ -855,7 +855,7 @@ class DashboardController extends Controller
             Logger::error('Dashboard onboarding redirect check failed', ['message' => $e->getMessage()]);
         }
 
-        $isImpersonating = !empty($_SESSION['impersonator_admin_id']);
+        $isImpersonating = !empty($_SESSION['impersonator_admin_id']) || !empty($_SESSION['impersonation_separate']);
 
         $titles = [
             'overview' => [$this->tr('dashboard.tab.overview'), $this->tr('dashboard.tab.overview_sub')],
@@ -900,7 +900,10 @@ class DashboardController extends Controller
 
     window.stopImpersonating = async function () {
         const res = await fetchJSON('/api/admin/impersonate/stop', { method: 'POST' });
-        if (res.success) { window.location.href = '/admin'; }
+        if (res.success) {
+            if (res.data && res.data.closed) { window.close(); window.location.href = '/login'; }
+            else { window.location.href = '/admin'; }
+        }
         else { toast(res.error || __END_SESSION_FAILED__, 'error'); }
     };
 
