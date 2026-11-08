@@ -928,8 +928,13 @@ class MarketingController extends Controller
             $sites = (int) $f['multiple_websites'];
             $items = [
                 [true, $this->t(['حتى ', 'Up to ']) . $n($sites) . ' ' . ($sites > 1 ? $this->t(['مواقع', 'websites']) : $this->t(['موقع', 'website']))],
-                [true, $n($f['chat_credits']) . ' ' . $this->t(['رسالة شات ذكي شهريًا', 'AI chat messages / month'])],
-                [true, $n($f['review_credits']) . ' ' . $this->t(['رد ذكي على التقييمات', 'AI review replies / month'])],
+                // الصفر معناه إن الخدمة لسه مش متاحة في الباقة (مراجعة Meta/Google): منعرضش "0 رسالة" كأنها ميزة
+                [(int) $f['chat_credits'] > 0, (int) $f['chat_credits'] > 0
+                    ? $n($f['chat_credits']) . ' ' . $this->t(['رسالة شات ذكي شهريًا', 'AI chat messages / month'])
+                    : $this->t(['شات ذكي للرسائل: قريبًا', 'AI messaging chat: coming soon'])],
+                [(int) $f['review_credits'] > 0, (int) $f['review_credits'] > 0
+                    ? $n($f['review_credits']) . ' ' . $this->t(['رد ذكي على التقييمات', 'AI review replies / month'])
+                    : $this->t(['ردود ذكية على التقييمات: قريبًا', 'AI review replies: coming soon'])],
                 [true, $n($f['ai_analysis']) . ' ' . $this->t(['تحليل بالذكاء الاصطناعي', 'AI analyses / month'])],
                 [true, $n($f['competitor_analysis']) . ' ' . $this->t(['تحليل منافسين', 'competitor analyses / month'])],
                 [!empty($f['whatsapp_bot']), $this->t(['شات واتساب', 'WhatsApp chat'])],
@@ -1005,6 +1010,11 @@ class MarketingController extends Controller
                 $body .= '<tr><td>' . $this->te($label) . '</td>';
                 foreach ($plans as $p) {
                     $v = $p['features'][$k] ?? null;
+                    if (in_array($k, ['chat_credits', 'review_credits'], true) && !is_bool($v) && (int) $v === 0) {
+                        // صفر = الخدمة لسه مش متاحة (مراجعة Meta/Google): "قريبًا" بدل رقم 0
+                        $body .= '<td class="v"><span class="no">' . $this->te(['قريبًا', 'Soon']) . '</span></td>';
+                        continue;
+                    }
                     $body .= '<td class="v">' . (is_bool($v) ? ($v ? '<span class="yes">✓</span>' : '<span class="no">—</span>') : '<bdi>' . $this->e(number_format((int) $v)) . '</bdi>') . '</td>';
                 }
                 $body .= '</tr>';
