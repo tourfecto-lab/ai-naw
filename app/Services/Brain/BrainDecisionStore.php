@@ -113,7 +113,7 @@ final class BrainDecisionStore
         // سبب القرار اختفى من البيانات، أو عدّى أسبوع على تنفيذه: نقيس النتيجة
         foreach ($existing as $key => $row) {
             $gone = !isset($seen[$key]) && in_array($row['status'], ['proposed', 'approved', 'done'], true);
-            $due = $row['status'] === 'done' && $row['outcome'] === null && $row['done_at'] !== null && strtotime($row['done_at'] . ' UTC') <= time() - self::MEASURE_AFTER_DAYS * 86400;
+            $due = $row['status'] === 'done' && $row['outcome'] === null && $row['done_at'] !== null && strtotime($row['done_at'] . ' UTC') <= time() - StrategicDecisions::measureAfterDays((string) $row['area']) * 86400;
             if (!$gone && !$due) continue;
             $after = $row['metric_key'] ? StrategicDecisions::metricValue($snapshot, $row['metric_key']) : null;
             // مصدر البيانات مش متاح دلوقتي: مانحكمش إن المشكلة اتحلت

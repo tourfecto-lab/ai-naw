@@ -93,4 +93,22 @@ class StrategicDecisionsTest extends TestCase
         $this->assertSame('unchanged', StrategicDecisions::outcome(5.0, 5.0, 'up'));
         $this->assertNull(StrategicDecisions::outcome(null, 5.0, 'up'));
     }
+
+    public function testSmallChangeIsNoiseNotAVerdict(): void
+    {
+        // درجة 97.3 بقت 97.5: ضوضاء مش تحسّن
+        $this->assertSame('unchanged', StrategicDecisions::outcome(97.3, 97.5, 'up'));
+        // تغيّر وحدة كاملة أو أكتر دايمًا حكم
+        $this->assertSame('improved', StrategicDecisions::outcome(2.0, 1.0, 'down'));
+        $this->assertSame('worse', StrategicDecisions::outcome(70.0, 68.0, 'up'));
+        // من صفر: أي زيادة حقيقية (وحدة) تتحسب
+        $this->assertSame('improved', StrategicDecisions::outcome(0.0, 1.0, 'up'));
+    }
+
+    public function testMeasureWindowDependsOnArea(): void
+    {
+        $this->assertSame(21, StrategicDecisions::measureAfterDays('seo'));
+        $this->assertSame(3, StrategicDecisions::measureAfterDays('whatsapp'));
+        $this->assertSame(7, StrategicDecisions::measureAfterDays('unknown_area'));
+    }
 }

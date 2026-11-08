@@ -434,11 +434,23 @@ final class StrategicDecisions
         return is_numeric($v) ? (float) $v : null;
     }
 
-    /** نتيجة القرار: improved / unchanged / worse */
+    /** أيام الانتظار قبل قياس النتيجة حسب المجال: السيو والمحتوى بطيئين، والرد والشات سريعين */
+    public const MEASURE_DAYS = ['seo' => 21, 'content' => 21, 'market' => 14, 'acquisition' => 14, 'social' => 10, 'ads' => 7, 'reputation' => 7, 'whatsapp' => 3, 'data' => 3];
+
+    public static function measureAfterDays(string $area): int
+    {
+        return self::MEASURE_DAYS[$area] ?? 7;
+    }
+
+    /**
+     * نتيجة القرار: improved / unchanged / worse
+     * تغيّر أقل من 2% من الرقم الأصلي ومعاه أقل من وحدة كاملة ضوضاء (زي درجة 97.3 بقت 97.5)، فبيتحسب unchanged
+     */
     public static function outcome(?float $before, ?float $after, string $direction): ?string
     {
         if ($before === null || $after === null) return null;
-        if (abs($after - $before) < 0.0001) return 'unchanged';
+        $diff = abs($after - $before);
+        if ($diff < 0.0001 || ($diff < 1 && $diff < 0.02 * abs($before))) return 'unchanged';
         $better = $direction === 'down' ? $after < $before : $after > $before;
         return $better ? 'improved' : 'worse';
     }
