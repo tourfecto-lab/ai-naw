@@ -67,14 +67,15 @@ class CmsPublisher
     private function http(string $method, string $url, array $headers, ?string $body = null): array
     {
         if ($this->transport) return call_user_func($this->transport, $method, $url, $headers, $body);
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => $method, CURLOPT_HTTPHEADER => $headers, CURLOPT_TIMEOUT => 30,
-            CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_SSL_VERIFYPEER => true, CURLOPT_USERAGENT => 'Tourfecto/1.0', CURLOPT_PROTOCOLS => CURLPROTO_HTTPS]);
-        if ($body !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
-        $res = curl_exec($ch);
-        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $err = curl_error($ch);
-        curl_close($ch);
+        // عنوان Ghost/Shopify بيكتبه العميل: SafeHttp بيمنع العناوين الداخلية (SSRF) ومابيتبعش تحويل لدومين تاني
+        $opts = [CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => $method, CURLOPT_HTTPHEADER => $headers, CURLOPT_TIMEOUT => 30,
+            CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_SSL_VERIFYPEER => true, CURLOPT_USERAGENT => 'Tourfecto/1.0', CURLOPT_HEADER => true];
+        if ($body !== null) $opts[CURLOPT_POSTFIELDS] = $body;
+        if (!preg_match('~^https://~i', $url)) return ['code' => 0, 'body' => '', 'error' => 'https only'];
+        $r = SafeHttp::exec($url, $opts, 0);
+        $code = (int) $r['code'];
+        $err = (string) $r['error'];
+        $res = is_string($r['response']) ? substr($r['response'], (int) $r['header_size']) : '';
         return ['code' => $err ? 0 : $code, 'body' => (string) $res, 'error' => $err ?: null];
     }
 

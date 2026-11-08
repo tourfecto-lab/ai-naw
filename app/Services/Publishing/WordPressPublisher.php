@@ -239,35 +239,49 @@ class WordPressPublisher
             return $this->buildResult($fake);
         }
 
-        $ch = curl_init($url);
-
-        $options = [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => $rawBody !== null ? max($this->timeout, 60) : $this->timeout,
-            CURLOPT_CUSTOMREQUEST => $method,
-            CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_USERAGENT => 'Tourfecto/1.0',
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_MAXREDIRS => 3,
-        ];
-
-        if ($body !== null) {
-            $options[CURLOPT_POSTFIELDS] = $body;
+        // رابط الموقع جاي من العميل ومعاه بيانات دخول: كل خطوة بتتفحص (SSRF) والتحويل لدومين تاني ممنوع عشان الباسورد ما يتسربش
+        $startHost = (string) parse_url($url, PHP_URL_HOST);
+        $response = false;
+        $httpCode = 0;
+        $curlError = '';
+        for ($hop = 0; $hop <= 3; $hop++) {
+            $opts = [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_HEADER => true,
+                CURLOPT_TIMEOUT => $rawBody !== null ? max($this->timeout, 60) : $this->timeout,
+                CURLOPT_CONNECTTIMEOUT => 8,
+                CURLOPT_CUSTOMREQUEST => $method,
+                CURLOPT_HTTPHEADER => $headers,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_USERAGENT => 'Tourfecto/1.0',
+            ];
+            if ($body !== null) {
+                $opts[CURLOPT_POSTFIELDS] = $body;
+            }
+            $r = SafeHttp::exec($url, $opts, 0);
+            $httpCode = (int) $r['code'];
+            $curlError = (string) $r['error'];
+            $raw = is_string($r['response']) ? $r['response'] : '';
+            $headerSize = (int) $r['header_size'];
+            $response = $raw === '' ? '' : (string) substr($raw, $headerSize);
+            if ($curlError === '' && in_array($httpCode, [301, 302, 303, 307, 308], true)
+                && preg_match('/^Location:\s*(\S+)/mi', substr($raw, 0, $headerSize), $m)) {
+                $next = $this->resolveLocation($url, $m[1]);
+                $nextHost = (string) parse_url($next, PHP_URL_HOST);
+                if ($nextHost === '' || !WordPressConnector::hostsEqual($nextHost, $startHost)) {
+                    return ['success' => false, 'error' => 'تعذر الوصول لموقعك: الرابط بيحوّل لدومين تاني. اكتب الرابط النهائي للموقع.'];
+                }
+                $url = $next;
+                continue;
+            }
+            break;
         }
-
-        curl_setopt_array($ch, $options);
-
-        $response = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlError = curl_error($ch);
-        curl_close($ch);
 
         if ($curlError) {
             return ['success' => false, 'error' => 'تعذر الوصول لموقعك: ' . $curlError];
         }
 
-        $decoded = json_decode($response, true);
+        $decoded = json_decode((string) $response, true);
 
         if ($httpCode === 401 || $httpCode === 403) {
             return ['success' => false, 'error' => 'بيانات الدخول غلط أو الحساب مالوش صلاحية نشر (تأكد من اليوزر و Application Password)'];
@@ -283,6 +297,14 @@ class WordPressPublisher
         }
 
         return ['success' => true, 'data' => $decoded, 'http_code' => $httpCode];
+    }
+
+    private function resolveLocation(string $base, string $loc): string
+    {
+        if (preg_match('~^https?://~i', $loc)) return $loc;
+        $p = parse_url($base);
+        $origin = ($p['scheme'] ?? 'https') . '://' . ($p['host'] ?? '') . (isset($p['port']) ? ':' . $p['port'] : '');
+        return $origin . ($loc !== '' && $loc[0] === '/' ? $loc : '/' . $loc);
     }
 
     /**

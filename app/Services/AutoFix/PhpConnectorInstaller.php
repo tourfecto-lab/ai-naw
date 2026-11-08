@@ -148,12 +148,11 @@ class PhpConnectorInstaller
     /** @return array{status:int, body:string} */
     public static function httpGet(string $url): array
     {
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 3, CURLOPT_TIMEOUT => 20,
-            CURLOPT_USERAGENT => 'TourfectoConnectInstaller/1.0', CURLOPT_HTTPHEADER => ['Cache-Control: no-cache']]);
-        $body = curl_exec($ch);
-        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        // رابط الموقع جاي من العميل: SafeHttp بيفحص كل خطوة تحويل ويمنع العناوين الداخلية (SSRF)
+        $r = SafeHttp::exec($url, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 6,
+            CURLOPT_USERAGENT => 'TourfectoConnectInstaller/1.0', CURLOPT_HTTPHEADER => ['Cache-Control: no-cache'], CURLOPT_HEADER => true], 3);
+        $status = (int) $r['code'];
+        $body = is_string($r['response']) ? substr($r['response'], (int) $r['header_size']) : false;
         return ['status' => $status, 'body' => is_string($body) ? substr($body, 0, 200000) : ''];
     }
 
