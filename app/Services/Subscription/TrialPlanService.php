@@ -151,6 +151,7 @@ class TrialPlanService
             'replies' => $c('SELECT COUNT(*) AS c FROM reviews WHERE user_id = ? AND reply_sent_at IS NOT NULL'),
             'chats' => $c("SELECT COUNT(*) AS c FROM ai_conversations WHERE user_id = ?"),
             'bookings' => $c('SELECT COUNT(*) AS c FROM bookings WHERE user_id = ?'),
+            'articles' => $c('SELECT COUNT(*) AS c FROM ai_articles WHERE user_id = ?'),
             'reports' => $c('SELECT COUNT(*) AS c FROM ai_reports WHERE user_id = ?'),
             'paid' => $c("SELECT COUNT(*) AS c FROM subscriptions WHERE user_id = ? AND status = 'active'"),
         ];
@@ -169,6 +170,7 @@ class TrialPlanService
             2 => ['title' => $t('خلّي المنصة تشتغل لك', 'Let the platform work for you'), 'tasks' => [
                 ['done' => $m['gbp'] > 0, 'label' => $t('اربط Google Business', 'Connect Google Business'), 'why' => $t('تقييماتك بتتسحب وبيترد عليها بلغة كل سائح', 'Your reviews are pulled and answered in each traveller’s language'), 'link' => '/integrations'],
                 ['done' => $m['replies'] > 0, 'label' => $t('رد على أول تقييم بالذكاء الاصطناعي', 'Reply to your first review with AI'), 'why' => $t('رد محترف في ثواني، وانت بتوافق قبل النشر', 'A professional reply in seconds - you approve before it’s posted'), 'link' => '/reputation/reviews'],
+                ['done' => $m['articles'] > 0, 'label' => $t('ولّد أول مقال لموقعك بالذكاء الاصطناعي', 'Generate your first AI article'), 'why' => $t('محتوى جاهز للنشر بلغة سوقك في دقيقة', 'Publish-ready content in your market’s language in a minute'), 'link' => '/articles'],
                 ['done' => $m['wa'] > 0, 'label' => $t('اربط واتساب شركتك', 'Connect your business WhatsApp'), 'why' => $t('تذكير الرحلات وطلب التقييم بيوصلوا للسائح على الواتساب', 'Trip reminders and review requests reach travellers on WhatsApp'), 'link' => '/integrations'],
             ]],
             3 => ['title' => $t('شوف النتيجة', 'See the results'), 'tasks' => [
@@ -186,6 +188,7 @@ class TrialPlanService
             [$m['reviews'], $t('تقييم اتسحب من Google لوحده', 'reviews pulled from Google automatically')],
             [$m['replies'], $t('تقييم اترد عليه', 'reviews answered')],
             [$m['chats'], $t('محادثة مع سياح على الشات', 'chat conversations with travellers')],
+            [$m['articles'], $t('مقال اتولّد لموقعك', 'articles generated for your website')],
             [$m['bookings'], $t('حجز اتسجّل', 'bookings recorded')],
             [$m['trips'], $t('رحلة جاهزة للبيع', 'trips ready to sell')],
         ], fn ($v) => $v[0] > 0));
