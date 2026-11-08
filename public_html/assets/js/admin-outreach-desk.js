@@ -238,6 +238,36 @@
         } catch (e) { /* التنبيه مش حرج */ }
     };
 
+    // تنبيه فوري لما شركة تفتح التقرير: صوت وإشعار ولينك واتساب برسالة متابعة (وهي لسه شايفاه). بيتنبّه تاني لو فتحته مرة تانية
+    let opAlerts = [];
+    const opSeenGet = () => { try { return JSON.parse(store.get('dk-op-seen') || '[]'); } catch (e) { return []; } };
+    const opSeenAdd = keys => { store.set('dk-op-seen', JSON.stringify(Array.from(new Set(opSeenGet().concat(keys))).slice(-300))); };
+    const opNotified = new Set();
+    const opAlertHtml = () => {
+        if (!opAlerts.length) return '';
+        const rows = opAlerts.slice(0, 4).map((a, i) => `<div class="dk-line"><b>${esc(a.company)}</b> <span class="dk-b ${a.views >= 3 ? 'hot' : ''}">👀 ${num(a.views)} ${a.views === 1 ? 'مرة' : 'مرات'}</span> <span class="dk-muted">آخر فتح ${esc(rel(a.last_at))}${a.by ? ' · بعتلها ' + esc(a.by) : ''}</span>
+            ${a.wa_url ? `<button class="dk-btn primary xs" data-op-wa="${i}">💬 واتساب برسالة متابعة</button>` : '<span class="dk-b">مفيش رقم</span>'}<button class="dk-btn xs" data-op-copy="${i}">📋 نسخ</button></div>`).join('');
+        const more = opAlerts.length > 4 ? `<div class="dk-muted">و${opAlerts.length - 4} شركة كمان في تبويب «مين فتح»</div>` : '';
+        const perm = typeof Notification !== 'undefined' && Notification.permission === 'default' ? '<button class="dk-btn xs" data-op-perm>🔔 فعّلي تنبيهات المتصفح</button>' : '';
+        return `<div class="dk-banner good dk-op-alert">👀 <b>${opAlerts.length === 1 ? 'شركة فتحت' : opAlerts.length + ' شركات فتحوا'} التقرير دلوقتي:</b> كلميها وهي لسه شايفاه${rows}${more}<button class="dk-btn xs" data-op-dismiss>تمام</button>${perm}</div>`;
+    };
+    const opAlertCheck = async () => {
+        if (document.hidden && opAlerts.length === 0 && opNotified.size > 0) return;
+        try {
+            const d = await api('/api/admin/outreach-desk/opens-alert' + (signupsAll ? '?all=1' : ''));
+            const seen = new Set(opSeenGet());
+            const fresh = (d.items || []).filter(i => !seen.has(i.key) && Date.now() - new Date(String(i.last_at).replace(' ', 'T') + 'Z').getTime() < 26 * 3600 * 1000 && !['subscribed', 'not_interested', 'wrong_number'].includes(i.action));
+            opAlerts = fresh;
+            const slot = root.querySelector('.dk-op-alert-slot'); if (slot) slot.innerHTML = opAlertHtml();
+            const brandNew = fresh.filter(i => !opNotified.has(i.key));
+            if (brandNew.length) {
+                brandNew.forEach(i => opNotified.add(i.key));
+                suBeep();
+                try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('👀 ' + brandNew[0].company + ' فتحت التقرير', { body: 'كلميها دلوقتي: رسالة المتابعة جاهزة في مكتب التواصل' }); } catch (e) { /* الإذن اختياري */ }
+            }
+        } catch (e) { /* التنبيه مش حرج */ }
+    };
+
     const exportUrl = () => '/api/admin/outreach-desk/export?' + new URLSearchParams({ country: state.country, view: state.view, tier: state.tier, q: state.q });
     const render = () => {
         if (!dkTab) { const t = store.get('dk-tab'); dkTab = MTABS.some(x => x[0] === t) ? t : 'companies'; }
@@ -277,7 +307,7 @@
             tools: `<div class="dk-sign"><label>✍️ اسمك في توقيع الرسالة <input id="dkSign" maxlength="40" placeholder="مثلًا: سلمى" value="${esc(staffName)}"></label><button class="dk-btn" data-sign-save>حفظ</button>${staffName ? '' : '<span class="dk-warn">مفيش اسم: الرسالة هتتوقّع باسم Tourfecto</span>'}</div>
                 <div class="dk-links"><button class="dk-btn primary" data-asst-open>🤖 المساعد الذكي</button> <a class="dk-btn" href="/admin/outreach-sent">📤 المرسول لهم (حسب اليوم)</a> <a class="dk-btn" href="${exportUrl()}">⬇️ تصدير القايمة الحالية CSV</a> <button class="dk-btn" data-id-wizard-main>🪪 تصوير البطاقة والصورة</button></div>`,
         };
-        root.innerHTML = `<div id="dkMsg" class="dk-msg" hidden></div><div class="dk-su-alert-slot">${suAlertHtml()}</div>${critical}${tabBar}<div class="dk-pane">${sec[dkTab] || sec.companies}</div>`;
+        root.innerHTML = `<div id="dkMsg" class="dk-msg" hidden></div><div class="dk-su-alert-slot">${suAlertHtml()}</div><div class="dk-op-alert-slot">${opAlertHtml()}</div>${critical}${tabBar}<div class="dk-pane">${sec[dkTab] || sec.companies}</div>`;
     };
 
     // تخصيص الرسالة لكل شركة في الخلفية (واحدة واحدة)، وتتخزّن فمش بتتعاد
@@ -869,6 +899,10 @@
                 if (t.dataset.staffOpen !== undefined) { staffUi.userId = 0; return await openStaff(); }
                 if (t.dataset.suDismiss !== undefined) { suSeenAdd(suAlerts.map(x => x.id)); suAlerts = []; document.title = document.title.replace(/^🎉 /, ''); const sl = root.querySelector('.dk-su-alert-slot'); if (sl) sl.innerHTML = ''; return; }
                 if (t.dataset.suOpen !== undefined) { const first = suAlerts[0]; suSeenAdd(suAlerts.map(x => x.id)); suAlerts = []; document.title = document.title.replace(/^🎉 /, ''); const sl = root.querySelector('.dk-su-alert-slot'); if (sl) sl.innerHTML = ''; dkTab = 'signups'; store.set('dk-tab', dkTab); render(); await loadSignups(); const card = first && root.querySelector('.dk-su[data-su="' + first.id + '"]'); (card || root.querySelector('.dk-su-box'))?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+                if (t.dataset.opDismiss !== undefined) { opSeenAdd(opAlerts.map(x => x.key)); opAlerts = []; const sl = root.querySelector('.dk-op-alert-slot'); if (sl) sl.innerHTML = ''; return; }
+                if (t.dataset.opWa !== undefined) { const a = opAlerts[Number(t.dataset.opWa)]; if (a?.wa_url) { window.open(a.wa_url, '_blank', 'noopener'); opSeenAdd([a.key]); opAlerts = opAlerts.filter(x => x.key !== a.key); const sl = root.querySelector('.dk-op-alert-slot'); if (sl) sl.innerHTML = opAlertHtml(); } return; }
+                if (t.dataset.opCopy !== undefined) { const a = opAlerts[Number(t.dataset.opCopy)]; toast(a && await copy(a.message) ? 'اتنسخت الرسالة ✅' : 'مقدرتش أنسخ', false); return; }
+                if (t.dataset.opPerm !== undefined) { try { await Notification.requestPermission(); } catch (e) { /* مش متاح */ } const sl = root.querySelector('.dk-op-alert-slot'); if (sl) sl.innerHTML = opAlertHtml(); return; }
                 if (t.dataset.suPerm !== undefined) { try { await Notification.requestPermission(); } catch (e) { /* مش متاح */ } const sl = root.querySelector('.dk-su-alert-slot'); if (sl) sl.innerHTML = suAlertHtml(); return; }
                 if (t.dataset.suCopy !== undefined) { const box = t.closest('.dk-su').querySelector('[data-su-msg]'); toast(await copy(box.value) ? 'اتنسخت الرسالة ✅' : 'مقدرتش أنسخ', false); return; }
                 if (t.dataset.suAll !== undefined) { signupsAll = !signupsAll; return await loadSignups(); }
@@ -923,7 +957,7 @@
         init: async panel => {
             P = panel; root = document.getElementById('deskRoot'); if (!root || !P) return;
             state.country = store.get('dk-country') || '';
-            try { bind(); await load(true); setInterval(poll, 8000); suAlertCheck(); setInterval(suAlertCheck, 60000); } catch (e) { root.innerHTML = `<p class="dk-msg bad">${esc(e.message)}</p>`; }
+            try { bind(); await load(true); setInterval(poll, 8000); suAlertCheck(); setInterval(suAlertCheck, 60000); opAlertCheck(); setInterval(opAlertCheck, 60000); } catch (e) { root.innerHTML = `<p class="dk-msg bad">${esc(e.message)}</p>`; }
         },
     };
 })();

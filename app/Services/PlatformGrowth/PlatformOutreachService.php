@@ -2177,6 +2177,38 @@ class PlatformOutreachService
         return $out;
     }
 
+    /**
+     * تنبيه فوري: شركات فتحت التقرير (فتح حقيقي، مش فريقنا ولا روبوت) في آخر $hours ساعة، ومعاها رسالة متابعة ولينك واتساب.
+     * الموظفة بتشوف شركاتها + الشركات اللي لسه ماحدش بعتلها (فتحت من إيميل مثلًا)، ومن يرى الفريق بيشوف الكل.
+     * استعلام خفيف: المكتب بيسأل عليه كل دقيقة.
+     * @return array<int,array<string,mixed>>
+     */
+    public function reportOpenAlerts(array $staff = [], int $hours = 24, int $limit = 20): array
+    {
+        $this->ensureDeskOwner();
+        $hours = max(1, min(72, $hours));
+        $limit = max(1, min(50, $limit));
+        $me = (int) ($staff['user_id'] ?? 0);
+        $scope = $me > 0 && empty($staff['all']) ? ' AND (desk_user_id=' . $me . ' OR desk_user_id IS NULL)' : '';
+        $rows = $this->q("SELECT id, company, phone, country, language, report_views, report_last_at, desk_by, desk_action, status
+            FROM platform_leads WHERE report_last_at >= DATE_SUB(NOW(), INTERVAL {$hours} HOUR) AND status NOT IN ('unsubscribed','signed_up'){$scope}
+            ORDER BY report_last_at DESC LIMIT {$limit}")->fetchAll(PDO::FETCH_ASSOC);
+        $sender = !empty($staff['name']) ? (string) $staff['name'] : '';
+        $out = [];
+        foreach ($rows as $r) {
+            $lang = in_array($r['language'], OutreachNeeds::LANGS, true) ? $r['language'] : 'en';
+            $company = OutreachAudit::cleanName((string) $r['company']);
+            $msg = self::viewerMessage($lang, $company, $sender);
+            $digits = self::deskPhone((string) ($r['phone'] ?? ''), $r['country']);
+            $out[] = [
+                'id' => (int) $r['id'], 'key' => $r['id'] . '|' . $r['report_last_at'], 'company' => $company, 'views' => (int) $r['report_views'], 'last_at' => (string) $r['report_last_at'],
+                'by' => $r['desk_by'], 'action' => $r['desk_action'], 'message' => $msg,
+                'wa_url' => $digits !== '' ? 'https://wa.me/' . $digits . '?text=' . rawurlencode($msg) : '',
+            ];
+        }
+        return $out;
+    }
+
     /** وصف مختصر للجهاز والمتصفح من يوزر-إيجنت الفتح (للتشخيص بس) */
     public static function deviceLabel(string $ua): string
     {

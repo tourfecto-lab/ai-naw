@@ -55,6 +55,32 @@ final class OutreachDeskTest extends TestCase
         return (int) ($this->db->query("SELECT MAX(id) AS id FROM platform_leads WHERE source = 'phpunit-desk'")[0]['id'] ?? 0);
     }
 
+    public function testReportOpenAlertsShowRecentRealOpensToTheRightStaff(): void
+    {
+        $mine = $this->lead('Alert Mine Tours', 'EG', '+201000000051');
+        $other = $this->lead('Alert Other Tours', 'EG', '+201000000052');
+        $free = $this->lead('Alert Free Tours', 'EG', '+201000000053');
+        $old = $this->lead('Alert Old Tours', 'EG', '+201000000054');
+        $this->db->query("UPDATE platform_leads SET desk_user_id = 7001, desk_by = 'Sara', desk_action = 'contacted', report_views = 2, report_last_at = NOW() WHERE id = ?", [$mine]);
+        $this->db->query("UPDATE platform_leads SET desk_user_id = 7002, desk_by = 'Mona', desk_action = 'contacted', report_views = 1, report_last_at = NOW() WHERE id = ?", [$other]);
+        $this->db->query('UPDATE platform_leads SET report_views = 1, report_last_at = NOW() WHERE id = ?', [$free]);
+        $this->db->query('UPDATE platform_leads SET desk_user_id = 7001, report_views = 1, report_last_at = DATE_SUB(NOW(), INTERVAL 3 DAY) WHERE id = ?', [$old]);
+
+        $ids = fn (array $r) => array_column($r, 'id');
+        $sara = $this->svc->reportOpenAlerts(['user_id' => 7001, 'name' => 'Sara']);
+        $this->assertContains($mine, $ids($sara));
+        $this->assertContains($free, $ids($sara), 'a company nobody has claimed is visible to every employee');
+        $this->assertNotContains($other, $ids($sara), 'another employee\'s company is not shown');
+        $this->assertNotContains($old, $ids($sara), 'opens older than 24 hours are not alerts');
+        $item = $sara[array_search($mine, $ids($sara), true)];
+        $this->assertStringContainsString('wa.me/201000000051', $item['wa_url']);
+        $this->assertStringContainsString('Sara', $item['message']);
+        $this->assertStringContainsString($item['last_at'], $item['key'], 'a new open produces a new key so it alerts again');
+
+        $team = $this->svc->reportOpenAlerts(['user_id' => 7001, 'all' => true]);
+        $this->assertContains($other, $ids($team), 'a team manager sees everyone');
+    }
+
     public function testPhoneIsNormalisedForWhatsApp(): void
     {
         $this->assertSame('201015602770', PlatformOutreachService::deskPhone('+20 101 560 2770', 'EG'));

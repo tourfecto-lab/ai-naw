@@ -556,6 +556,22 @@ class PlatformOutreachController extends Controller
         }
     }
 
+    /** GET /api/admin/outreach-desk/opens-alert?all=1 : تنبيه فوري بالشركات اللي فتحت التقرير في آخر 24 ساعة (المكتب بيسأل عليه كل دقيقة) */
+    public function deskOpensAlert(array $params = []): array
+    {
+        if (!$this->allowed()) {
+            return $this->error('غير مصرح', 403);
+        }
+        header('Cache-Control: private, no-store');
+        try {
+            $all = $this->canSeeTeam() && (string) $this->get('all', '') === '1';
+            return $this->success(['items' => $this->service()->reportOpenAlerts(['name' => $this->staffName(), 'user_id' => (int) ($this->user['id'] ?? 0), 'all' => $all])]);
+        } catch (Throwable $e) {
+            Logger::error('Desk opens alert failed', ['error' => $e->getMessage()]);
+            return $this->success(['items' => []]);
+        }
+    }
+
     /** GET /api/admin/outreach-desk/viewers : مين فتح التقرير وكام مرة (الأكتر فتحًا الأول) */
     public function deskViewers(array $params = []): array
     {
