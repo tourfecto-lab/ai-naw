@@ -1626,6 +1626,11 @@ return [
     'auth.switch.login' => 'سجّل الدخول',
     'auth.switch.register' => 'أنشئ حساب مجانًا',
     'auth.processing' => 'جارِ التنفيذ...',
+    'auth.error.generic' => 'حصل خطأ، جرّب تاني',
+    'auth.error.network' => 'تعذر الاتصال بالسيرفر، جرّب تاني',
+    'auth.error.server' => 'حصلت مشكلة عندنا، جرّب تاني بعد دقيقة. لو اتكررت كلّمنا على واتساب.',
+    'auth.plan.selected' => 'الباقة المختارة: ',
+    'auth.verified.notice' => '✅ تم تأكيد بريدك الإلكتروني بنجاح - سجّل دخولك وكمّل.',
     'nav.home' => 'الرئيسية',
     'nav.help' => 'المساعدة',
 

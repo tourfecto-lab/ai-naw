@@ -1638,6 +1638,11 @@ return [
     'auth.switch.login' => 'Sign in',
     'auth.switch.register' => 'Create a free account',
     'auth.processing' => 'Processing...',
+    'auth.error.generic' => 'Something went wrong, please try again',
+    'auth.error.network' => 'Could not reach the server, please try again',
+    'auth.error.server' => 'Something went wrong on our side. Please try again in a minute, and contact us on WhatsApp if it keeps happening.',
+    'auth.plan.selected' => 'Selected plan: ',
+    'auth.verified.notice' => '✅ Your email is confirmed - sign in to continue.',
     'nav.home' => 'Home',
     'nav.help' => 'Help',
 

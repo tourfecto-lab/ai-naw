@@ -1569,6 +1569,11 @@ return [
     'auth.switch.login' => 'Se connecter',
     'auth.switch.register' => 'Créer un compte gratuit',
     'auth.processing' => 'Traitement en cours...',
+    'auth.error.generic' => 'Une erreur est survenue, veuillez réessayer',
+    'auth.error.network' => 'Serveur injoignable, veuillez réessayer',
+    'auth.error.server' => 'Un problème est survenu de notre côté. Réessayez dans une minute.',
+    'auth.plan.selected' => 'Forfait choisi : ',
+    'auth.verified.notice' => '✅ Votre e-mail est confirmé - connectez-vous pour continuer.',
     'nav.home' => 'Accueil',
     'nav.help' => 'Aide',
 
