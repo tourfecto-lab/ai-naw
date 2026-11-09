@@ -140,6 +140,9 @@ class SeoDataController extends Controller
                 if (!is_string($raw) || trim($raw)==='' || mb_strlen(trim($raw))>255) throw new InvalidArgumentException('كلمة غير صالحة');
                 if (DataForSeoRankingSource::keywordPhrase($raw)!==trim($raw)) throw new InvalidArgumentException('أضف عبارة البحث فقط، بدون نية البحث أو الأولوية بين الأقواس');
             }
+            // حد الكلمات المتابَعة حسب الباقة (seo_rank_keywords): بنمنع الإضافة الزيادة بدل ما نقبلها ونتجاهل فحصها
+            $newWords=array_unique(array_map('trim',$words)); $room=RankTrackerPlan::remaining($this->db,$uid,$wid);
+            if (count($newWords)>$room) throw new InvalidArgumentException($room>0?'باقتك تسمح بإضافة '.$room.' كلمة كمان للمتابعة':'وصلت للحد الأقصى للكلمات المتابَعة في باقتك؛ احذف كلمة أو رقّي الباقة');
             foreach (array_unique($words) as $raw) {
                 $s=$this->db->getConnection()->prepare('INSERT IGNORE INTO tracked_keywords (website_id,user_id,market_id,keyword) VALUES (?,?,?,?)');
                 $s->execute([$wid,$uid,$market['id'],trim($raw)]); $added+=$s->rowCount();
