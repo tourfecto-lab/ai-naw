@@ -45,7 +45,7 @@ class SubscriptionController extends Controller
             Logger::error('Validate Subscription Error', [
                 'message' => $e->getMessage()
             ]);
-            return $this->error('Validation failed', 500);
+            return $this->error('تعذر التحقق من الاشتراك', 500);
         }
     }
 
@@ -178,7 +178,7 @@ class SubscriptionController extends Controller
             ]);
             $debugMsg = (defined('APP_DEBUG') && APP_DEBUG)
                 ? 'Failed to create subscription: ' . $e->getMessage()
-                : 'Failed to create subscription';
+                : 'تعذر إنشاء الاشتراك، حاول تاني بعد شوية';
             return $this->error($debugMsg, 500);
         }
     }
@@ -306,7 +306,7 @@ class SubscriptionController extends Controller
             Logger::error('Cancel Subscription Error', [
                 'message' => $e->getMessage()
             ]);
-            return $this->error('Failed to cancel subscription', 500);
+            return $this->error('تعذر إلغاء الاشتراك، حاول تاني بعد شوية', 500);
         }
     }
 
@@ -416,7 +416,7 @@ class SubscriptionController extends Controller
             Logger::error('Upgrade Subscription Error', [
                 'message' => $e->getMessage()
             ]);
-            return $this->error('Failed to upgrade subscription', 500);
+            return $this->error('تعذر تغيير الباقة، حاول تاني بعد شوية', 500);
         }
     }
 
@@ -1726,7 +1726,9 @@ CSS;
                 $result = $this->db->query($sql, [$invoiceId]);
             } else {
                 $sql = "SELECT * FROM invoices WHERE id = ? AND user_id = ? LIMIT 1";
-                $result = $this->db->query($sql, [$invoiceId, (int) $this->user['id']]);
+                // عضو الفريق بيشوف فواتير الحساب الأساسي في القايمة، فلازم يقدر يفتحها كمان
+                $billingOwnerId = !empty($this->user['owner_user_id']) ? (int) $this->user['owner_user_id'] : (int) $this->user['id'];
+                $result = $this->db->query($sql, [$invoiceId, $billingOwnerId]);
             }
 
             if (empty($result)) {

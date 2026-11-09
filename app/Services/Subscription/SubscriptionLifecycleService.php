@@ -94,7 +94,8 @@ class SubscriptionLifecycleService
         $result = ['attempted' => 0, 'renewed' => 0, 'insufficient_balance' => 0, 'skipped' => 0, 'failed' => 0, 'errors' => []];
         try {
             $rows = $this->db->query(
-                "SELECT id FROM subscriptions WHERE status IN ('active','past_due') AND current_period_end <= NOW() AND current_period_end > DATE_SUB(NOW(), INTERVAL 7 DAY)"
+                "SELECT id FROM subscriptions WHERE status IN ('active','past_due') AND current_period_end <= NOW() AND current_period_end > DATE_SUB(NOW(), INTERVAL ? DAY)",
+                [self::GRACE_PERIOD_DAYS]
             );
             if (empty($rows) || !class_exists('WalletService')) {
                 return $result;
@@ -140,7 +141,7 @@ class SubscriptionLifecycleService
                     (int) $row['user_id'],
                     'past_due',
                     'انتهت فترة اشتراكك',
-                    'حصل تأخير في تجديد اشتراكك - عندك 7 أيام لتجديده قبل ما يتوقف تلقائيًا.'
+                    'حصل تأخير في تجديد اشتراكك - عندك ' . self::GRACE_PERIOD_DAYS . ' أيام لتجديده قبل ما يتوقف تلقائيًا.'
                 );
             }
             return count($rows);
@@ -239,7 +240,7 @@ class SubscriptionLifecycleService
                     (int) $row['user_id'],
                     'expired',
                     'انتهى اشتراكك',
-                    'انتهت فترة السماح ({$this::GRACE_PERIOD_DAYS} أيام) من غير تجديد - اشتراكك بقى غير فعّال.'
+                    'انتهت فترة السماح (' . self::GRACE_PERIOD_DAYS . ' أيام) من غير تجديد - اشتراكك بقى غير فعّال.'
                 );
             }
             return count($rows);
@@ -249,7 +250,7 @@ class SubscriptionLifecycleService
         }
     }
 
-    /** تذكير "التجديد قريب" - مرة واحدة بس لكل اشتراك (dedup عبر activity_logs) */
+    /** تذكير "التجديد قريب" - مرة واحدة لكل دورة (dedup عبر activity_logs داخل نافذة التذكير) */
     private function sendRenewalReminders(): int
     {
         return $this->sendTieredReminder(
@@ -307,8 +308,9 @@ class SubscriptionLifecycleService
                 $subId = (int) $row['id'];
                 $already = $this->db->query(
                     "SELECT id FROM activity_logs WHERE module = 'subscription' AND action = 'subscription.dunning_final_notice'
-                     AND JSON_EXTRACT(meta, '$.subscription_id') = ? LIMIT 1",
-                    [$subId]
+                     AND JSON_EXTRACT(meta, '$.subscription_id') = ?
+                     AND created_at > DATE_SUB(NOW(), INTERVAL ? DAY) LIMIT 1",
+                    [$subId, self::GRACE_PERIOD_DAYS + 1]
                 );
                 if (!empty($already)) {
                     continue;
@@ -344,8 +346,9 @@ class SubscriptionLifecycleService
                 $subId = (int) $row['id'];
                 $already = $this->db->query(
                     "SELECT id FROM activity_logs WHERE module = 'subscription' AND action = ?
-                     AND JSON_EXTRACT(meta, '$.subscription_id') = ? LIMIT 1",
-                    [$actionKey, $subId]
+                     AND JSON_EXTRACT(meta, '$.subscription_id') = ?
+                     AND created_at > DATE_SUB(NOW(), INTERVAL ? DAY) LIMIT 1",
+                    [$actionKey, $subId, $days + 1]
                 );
                 if (!empty($already)) {
                     continue;
