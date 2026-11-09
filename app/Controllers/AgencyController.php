@@ -180,6 +180,9 @@ JS;
         if (!$this->isAuthenticated()) {
             return $this->error('Unauthorized', 401);
         }
+        if ($error = $this->verifyCsrf()) {
+            return $error;
+        }
         if (!$this->validate(['name' => 'required'])) {
             return $this->error('Agency name is required', 422);
         }
@@ -188,8 +191,16 @@ JS;
             return $this->error('Your current permissions do not allow creating a White-Label agency - contact support to upgrade your plan', 403);
         }
 
+        $name = trim((string) $this->get('name'));
+        if ($name === '' || mb_strlen($name) > 150) {
+            return $this->error('اسم الوكالة لازم يكون بين 1 و150 حرف', 422);
+        }
+        if ($rate = $this->rateLimitGuard('user', 'agency_create', 5, 3600)) {
+            return $rate;
+        }
+
         try {
-            $agency = $this->service->createAgency((int) $this->user['id'], (string) $this->get('name'));
+            $agency = $this->service->createAgency((int) $this->user['id'], $name);
             return $this->success(['agency' => $agency->toArray()], 'Agency created', 201);
         } catch (Exception $e) {
             Logger::error('createAgency Error', ['message' => $e->getMessage()]);
@@ -262,6 +273,9 @@ JS;
         // لو الإيميل مسجّل عندنا ولا لأ. دلوقتي بيبعت دعوة، والعميل بيوافق بنفسه.
         if (!$this->isAuthenticated()) {
             return $this->error('Unauthorized', 401);
+        }
+        if ($error = $this->verifyCsrf()) {
+            return $error;
         }
         if ($rate = $this->rateLimitGuard('user', 'agency_invite', 20, 3600)) {
             return $rate;
@@ -356,6 +370,9 @@ JS;
         if (!$this->isAuthenticated()) {
             return $this->error('Unauthorized', 401);
         }
+        if ($error = $this->verifyCsrf()) {
+            return $error;
+        }
 
         $agency = $this->ownedAgency((int) ($params['id'] ?? 0));
         if (!$agency) {
@@ -367,7 +384,15 @@ JS;
             if (!$link || (int) $link->getAttribute('agency_id') !== (int) $agency->getAttribute('id')) {
                 return $this->error('Client not found in this agency', 404);
             }
-            $link->delete();
+            // حذف الربط بيمسح (ON DELETE CASCADE) كل عمولات العميل ومنها المستحقة غير المدفوعة،
+            // فلو للعميل عمولات بنوقف الربط بدل ما نحذفه عشان سجل الوكالة المالي يفضل سليم.
+            $hasCommissions = !empty($this->db->query('SELECT 1 FROM agency_commissions WHERE agency_client_id = ? LIMIT 1', [(int) $link->getAttribute('id')]));
+            if ($hasCommissions) {
+                $link->setAttribute('status', 'suspended');
+                $link->save();
+            } else {
+                $link->delete();
+            }
             ActivityLog::record('white_label', 'agency.client_removed', [
                 'agency_id' => $agency->getAttribute('id'), 'subject_type' => 'agency_clients', 'subject_id' => (int) $params['clientId'],
             ]);
@@ -416,6 +441,9 @@ JS;
         if (!$this->isAuthenticated()) {
             return $this->error('Unauthorized', 401);
         }
+        if ($error = $this->verifyCsrf()) {
+            return $error;
+        }
 
         $commissionId = (int) ($params['id'] ?? 0);
         if ($commissionId <= 0) {
@@ -437,6 +465,10 @@ JS;
 
             if ($commission->getAttribute('status') === 'paid') {
                 return $this->success(['commission' => $commission->toArray()], 'This commission is already paid');
+            }
+
+            if ($commission->getAttribute('status') === 'voided') {
+                return $this->error('This commission was cancelled (the booking was cancelled) and cannot be marked as paid', 422);
             }
 
             $commission->setAttribute('status', 'paid');
@@ -533,6 +565,9 @@ JS;
         if (!$this->isAuthenticated()) {
             return $this->error('Unauthorized', 401);
         }
+        if ($error = $this->verifyCsrf()) {
+            return $error;
+        }
         if (!$this->validate(['email' => 'required|email'])) {
             return $this->error('Invalid email', 422);
         }
@@ -541,15 +576,18 @@ JS;
         if (!$agency) {
             return $this->error('Agency not found', 404);
         }
-
-        $clientUser = User::findByEmail((string) $this->get('email'));
-        if (!$clientUser) {
-            return $this->error('No account registered with this email on Tourfecto - the client must have a real account first', 404);
+        if ($rate = $this->rateLimitGuard('user', 'agency_invite', 20, 3600)) {
+            return $rate;
         }
-        if ((int) $clientUser->getAttribute('id') === (int) $this->user['id']) {
+
+        // نفس سلوك addClient: مفيش كشف لو الإيميل مسجّل ولا لأ
+        $inviteEmail = strtolower(trim((string) $this->get('email')));
+        if ($inviteEmail === strtolower((string) ($this->user['email'] ?? ''))) {
             return $this->error('You cannot invite yourself as a client of your agency', 422);
         }
-        if (!empty((new AgencyClient())->where(['agency_id' => (int) $agency->getAttribute('id'), 'client_user_id' => (int) $clientUser->getAttribute('id')]))) {
+        // لو العميل ضمن عملاء الوكالة دي النشطين فعلاً، ده يخص صاحب الوكالة نفسه فمفيش كشف بيانات
+        $existingUser = User::findByEmail($inviteEmail);
+        if ($existingUser && !empty((new AgencyClient())->where(['agency_id' => (int) $agency->getAttribute('id'), 'client_user_id' => (int) $existingUser->getAttribute('id'), 'status' => 'active']))) {
             return $this->error('This client is already added to this agency', 422);
         }
 
@@ -558,10 +596,11 @@ JS;
         try {
             $invitation = $this->service->createInvitation(
                 (int) $agency->getAttribute('id'),
-                (string) $this->get('email'),
+                $inviteEmail,
                 $rate,
                 (int) $this->user['id']
             );
+            $this->deliverInvitation($agency, $invitation);
             return $this->success(['invitation' => $invitation->toArray()], 'Join invitation created', 201);
         } catch (Exception $e) {
             return $this->error(CustomerError::message($e->getMessage(), 400), 422);
@@ -598,6 +637,9 @@ JS;
         if (!$this->isAuthenticated()) {
             return $this->error('Unauthorized', 401);
         }
+        if ($error = $this->verifyCsrf()) {
+            return $error;
+        }
 
         $agency = $this->ownedAgency((int) ($params['id'] ?? 0));
         if (!$agency) {
@@ -623,6 +665,9 @@ JS;
     {
         if (!$this->isAuthenticated()) {
             return $this->error('Unauthorized', 401);
+        }
+        if ($error = $this->verifyCsrf()) {
+            return $error;
         }
 
         $token = trim((string) $this->get('token'));

@@ -285,6 +285,8 @@ final class AgencyCommissionIntegrationTest extends TestCase
 
     private function sessionAs(int $userId): void
     {
+        $_SERVER['CONTENT_TYPE'] = 'application/x-www-form-urlencoded';
+        $_POST['csrf_token'] = Csrf::token();
         $_SESSION['user'] = ['id' => $userId, 'role' => 'agency_owner', 'company_name' => 'Test'];
     }
 
