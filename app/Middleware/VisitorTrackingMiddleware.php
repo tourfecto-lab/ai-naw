@@ -24,12 +24,11 @@ class VisitorTrackingMiddleware
      * وكلاء مش زوار: فحص التشغيل بتاع المنصة نفسها وسكريبتات وزواحف. من غير كوكي، كل طلب منهم كان بيتحسب «زائر جديد»
      * (فحص التشغيل لوحده كان بيطلّع آلاف «زوار» من فرنسا).
      */
-    public const NON_HUMAN_AGENT = '/TourfectoOpsCheck|HeadlessChrome|python-requests|python-urllib|aiohttp|curl\/|wget|Go-http-client|axios|node-fetch|okhttp|libwww|Java\/|GuzzleHttp|PostmanRuntime|bot\b|crawl|spider|slurp|scrapy|facebookexternalhit|Bytespider|GPTBot|ClaudeBot|PerplexityBot|Lighthouse|UptimeRobot|Pingdom|monitor/i';
+    public const NON_HUMAN_AGENT = VisitorQuality::NON_HUMAN_AGENT;
 
     public static function isNonHumanAgent(?string $userAgent): bool
     {
-        $ua = (string) $userAgent;
-        return $ua === '' || preg_match(self::NON_HUMAN_AGENT, $ua) === 1;
+        return VisitorQuality::isNonHumanAgent($userAgent);
     }
 
     /** @var string اسم كوكي معرّف الزائر الثابت */
@@ -68,6 +67,7 @@ class VisitorTrackingMiddleware
     private function track(string $path): void
     {
         $visitorId = $_COOKIE[self::VISITOR_COOKIE] ?? null;
+        $hadCookie = (bool) $visitorId;
 
         if (!$visitorId) {
             $visitorId = bin2hex(random_bytes(16));
@@ -82,13 +82,20 @@ class VisitorTrackingMiddleware
         $ip = function_exists('get_client_ip') ? get_client_ip() : ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
         $userAgent = function_exists('get_user_agent') ? get_user_agent() : ($_SERVER['HTTP_USER_AGENT'] ?? 'Unknown');
 
-        if (self::isNonHumanAgent($userAgent)) {
+        // فحص التشغيل بتاع المنصة نفسها مش «حركة» أصلًا: مانسجلوش
+        if (stripos((string) $userAgent, 'TourfectoOpsCheck') !== false) {
             return;
         }
-        // تجاهل تتبع الروبوتات/الزواحف عشان الإحصائيات متتلوثش
+        $db = Database::getInstance();
+        $hasBotColumn = VisitorQuality::hasBotColumn($db);
         $device = class_exists('DeviceDetector') ? DeviceDetector::parse($userAgent) : ['device_type' => null, 'browser' => null, 'platform' => null];
-        if (($device['device_type'] ?? null) === 'bot') {
-            return;
+        $isBot = self::isNonHumanAgent($userAgent) || ($device['device_type'] ?? null) === 'bot';
+        if ($isBot && !$hasBotColumn) {
+            return; // قبل الـ migration: زي الأول، البوت مايتسجلش عشان الأرقام متتلوثش
+        }
+        // من غير كوكي + نفس الـ IP بيطلع visitor_id جديد كل مرة = مش متصفح حقيقي
+        if (!$isBot && !$hadCookie && empty($_SESSION['user_id'])) {
+            $isBot = VisitorQuality::isCookielessFlood($db, (string) $ip);
         }
 
         $userId = $_SESSION['user_id'] ?? ($_SERVER['auth_user_id'] ?? null);
@@ -108,13 +115,12 @@ class VisitorTrackingMiddleware
 
         $geo = class_exists('GeoIPService') ? GeoIPService::lookup($ip) : ['country' => null, 'city' => null];
 
-        $db = Database::getInstance();
         $sql = "INSERT INTO visitor_logs
                     (visitor_id, user_id, session_id, page_url, referrer, ip_address, user_agent,
-                     device_type, browser, platform, country, city, is_authenticated, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())";
+                     device_type, browser, platform, country, city, is_authenticated" . ($hasBotColumn ? ', is_bot' : '') . ", created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?" . ($hasBotColumn ? ', ?' : '') . ", NOW())";
 
-        $db->exec($sql, [
+        $db->exec($sql, array_merge([
             $visitorId,
             $userId,
             session_id() ?: null,
@@ -128,6 +134,6 @@ class VisitorTrackingMiddleware
             $geo['country'] ?? null,
             $geo['city'] ?? null,
             $isAuthenticated,
-        ]);
+        ], $hasBotColumn ? [$isBot ? 1 : 0] : []));
     }
 }

@@ -16,8 +16,11 @@ class AdminProController extends Controller
     /** مسارات بتعتبر مسح/استكشاف آلي (بوتات بتجرب ووردبريس، .env ... إلخ) */
     private const PROBE = "page_url REGEXP '(wp-admin|wp-login|wp-content|wp-includes|xmlrpc|phpmyadmin|/[.]env|/[.]git|[.]php$|cgi-bin|/vendor/|/actuator)'";
 
-    /** زيارة حقيقية = مش طلب API ومش محاولة مسح آلي */
-    private const CLEAN = "page_url NOT LIKE '/api/%' AND page_url NOT LIKE '/i18n-dict%' AND page_url NOT LIKE '/admin%' AND COALESCE(user_agent,'') NOT REGEXP 'TourfectoOpsCheck|HeadlessChrome|python-requests|curl/|wget|Go-http-client|bot|crawl|spider|monitor' AND page_url NOT REGEXP '(wp-admin|wp-login|wp-content|wp-includes|xmlrpc|phpmyadmin|/[.]env|/[.]git|[.]php$|cgi-bin|/vendor/|/actuator|[.]js$|/widget/)'";
+    /** زيارة حقيقية = مش طلب API ولا مسح آلي ولا بوت (VisitorQuality) */
+    private function clean(): string
+    {
+        return VisitorQuality::humanSql($this->db);
+    }
 
     /** GET /api/admin/pro/overview?range=7|30|90 */
     public function overview(array $params = []): array
@@ -71,8 +74,8 @@ class AdminProController extends Controller
         // ---------- سلاسل يومية (فترة حالية + سابقة في استعلام واحد) ----------
         $signups = $this->series("SELECT DATE(created_at) d, COUNT(*) v FROM users WHERE created_at >= :from" . TestAccounts::exclude('id') . " GROUP BY d", $from, $dayList);
         $revenue = $this->series("SELECT DATE(created_at) d, SUM(amount) v FROM wallet_transactions WHERE type = 'deposit' AND status = 'completed' AND created_at >= :from" . TestAccounts::exclude('user_id') . " GROUP BY d", $from, $dayList);
-        $visits = $this->series("SELECT DATE(created_at) d, COUNT(*) v FROM visitor_logs WHERE " . self::CLEAN . " AND created_at >= :from GROUP BY d", $from, $dayList);
-        $uniques = $this->series("SELECT DATE(created_at) d, COUNT(DISTINCT visitor_id) v FROM visitor_logs WHERE " . self::CLEAN . " AND created_at >= :from GROUP BY d", $from, $dayList);
+        $visits = $this->series("SELECT DATE(created_at) d, COUNT(*) v FROM visitor_logs WHERE " . $this->clean() . " AND created_at >= :from GROUP BY d", $from, $dayList);
+        $uniques = $this->series("SELECT DATE(created_at) d, COUNT(DISTINCT visitor_id) v FROM visitor_logs WHERE " . $this->clean() . " AND created_at >= :from GROUP BY d", $from, $dayList);
         $probes = $this->series("SELECT DATE(created_at) d, COUNT(DISTINCT visitor_id) v FROM visitor_logs WHERE " . self::PROBE . " AND created_at >= :from GROUP BY d", $from, $dayList);
         $aiCost = $this->series("SELECT DATE(created_at) d, SUM(cost_in_usd) v FROM api_usage_logs WHERE created_at >= :from GROUP BY d", $from, $dayList);
         $logins = $this->series("SELECT DATE(created_at) d, COUNT(DISTINCT user_id) v FROM login_history WHERE status = 'success' AND created_at >= :from GROUP BY d", $from, $dayList);
@@ -98,7 +101,7 @@ class AdminProController extends Controller
         // جودة الزيارات: نسبة الزوار اللي شافوا أكتر من صفحة (بيفلتر الروبوتات تقريبًا)
         $q = $this->one(
             "SELECT COUNT(*) total, SUM(pages > 1) engaged FROM (
-                SELECT visitor_id, COUNT(*) pages FROM visitor_logs WHERE " . self::CLEAN . " AND created_at >= :ps GROUP BY visitor_id
+                SELECT visitor_id, COUNT(*) pages FROM visitor_logs WHERE " . $this->clean() . " AND created_at >= :ps GROUP BY visitor_id
              ) t",
             [':ps' => $periodStart]
         );
@@ -113,6 +116,7 @@ class AdminProController extends Controller
             'churn' => $this->kpi(array_sum(array_slice($cancels, $split)), array_sum(array_slice($cancels, 0, $split)), array_slice($cancels, $split), 'int', true),
             'new_subs' => $this->kpi(array_sum(array_slice($newSubs, $split)), array_sum(array_slice($newSubs, 0, $split)), array_slice($newSubs, $split), 'int'),
             'ai_cost' => $this->kpi(round(array_sum(array_slice($aiCost, $split)), 4), round(array_sum(array_slice($aiCost, 0, $split)), 4), array_slice($aiCost, $split), 'usd', true),
+            'raw_visitors' => $this->kpi($this->distinctRawVisitors($periodStart), $this->distinctRawVisitors($from, $periodStart), null, 'int'),
             'probes' => $this->kpi($this->distinctProbes($periodStart), $this->distinctProbes($from, $periodStart), array_slice($probes, $split), 'int', true),
             'failed_logins' => $this->kpi(array_sum(array_slice($failedLogins, $split)), array_sum(array_slice($failedLogins, 0, $split)), array_slice($failedLogins, $split), 'int', true),
         ];
@@ -129,13 +133,13 @@ class AdminProController extends Controller
         );
         $countries = $this->rows(
             "SELECT COALESCE(NULLIF(country, ''), 'Unknown') country, COUNT(DISTINCT visitor_id) visitors
-             FROM visitor_logs WHERE " . self::CLEAN . " AND created_at >= :ps GROUP BY 1 ORDER BY visitors DESC LIMIT 8",
+             FROM visitor_logs WHERE " . $this->clean() . " AND created_at >= :ps GROUP BY 1 ORDER BY visitors DESC LIMIT 8",
             [':ps' => $periodStart]
         );
         // كل الدول (للخريطة) + مواقع أنشطة العملاء اللي ليها إحداثيات حقيقية
         $countriesAll = $this->rows(
             "SELECT COALESCE(NULLIF(country, ''), 'Unknown') country, COUNT(DISTINCT visitor_id) visitors
-             FROM visitor_logs WHERE " . self::CLEAN . " AND created_at >= :ps GROUP BY 1 ORDER BY visitors DESC LIMIT 80",
+             FROM visitor_logs WHERE " . $this->clean() . " AND created_at >= :ps GROUP BY 1 ORDER BY visitors DESC LIMIT 80",
             [':ps' => $periodStart]
         );
         $pins = $this->rows(
@@ -144,12 +148,12 @@ class AdminProController extends Controller
         );
         $devices = $this->rows(
             "SELECT COALESCE(NULLIF(device_type, ''), 'unknown') device, COUNT(DISTINCT visitor_id) visitors
-             FROM visitor_logs WHERE " . self::CLEAN . " AND created_at >= :ps GROUP BY 1 ORDER BY visitors DESC",
+             FROM visitor_logs WHERE " . $this->clean() . " AND created_at >= :ps GROUP BY 1 ORDER BY visitors DESC",
             [':ps' => $periodStart]
         );
         $pages = $this->rows(
             "SELECT page_url, COUNT(*) views, COUNT(DISTINCT visitor_id) visitors
-             FROM visitor_logs WHERE " . self::CLEAN . " AND created_at >= :ps GROUP BY page_url ORDER BY views DESC LIMIT 6",
+             FROM visitor_logs WHERE " . $this->clean() . " AND created_at >= :ps GROUP BY page_url ORDER BY views DESC LIMIT 6",
             [':ps' => $periodStart]
         );
         $aiFeatures = $this->rows(
@@ -410,7 +414,16 @@ class AdminProController extends Controller
 
     private function distinctVisitors(string $from, ?string $to = null): int
     {
-        $sql = "SELECT COUNT(DISTINCT visitor_id) v FROM visitor_logs WHERE " . self::CLEAN . " AND created_at >= :f";
+        $sql = "SELECT COUNT(DISTINCT visitor_id) v FROM visitor_logs WHERE " . $this->clean() . " AND created_at >= :f";
+        $b = [':f' => $from];
+        if ($to) { $sql .= ' AND created_at < :t'; $b[':t'] = $to; }
+        return (int) ($this->one($sql, $b)['v'] ?? 0);
+    }
+
+    /** كل الـ visitor_id الخام (بشر + بوتات) على الصفحات: للمقارنة مع «الزوار الحقيقيين» */
+    private function distinctRawVisitors(string $from, ?string $to = null): int
+    {
+        $sql = "SELECT COUNT(DISTINCT visitor_id) v FROM visitor_logs WHERE " . VisitorQuality::rawSql() . " AND created_at >= :f";
         $b = [':f' => $from];
         if ($to) { $sql .= ' AND created_at < :t'; $b[':t'] = $to; }
         return (int) ($this->one($sql, $b)['v'] ?? 0);
