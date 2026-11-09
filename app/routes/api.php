@@ -1877,6 +1877,14 @@ $router->post('/api/bookings/{id}/payments', 'BookingController', 'addPayment', 
 $router->delete('/api/bookings/{id}/payments/{paymentId}', 'BookingController', 'removePayment', ['AuthMiddleware']);
 $router->get('/api/bookings/{id}/payment-links', 'PaymentLinkController', 'listForBooking', ['AuthMiddleware']);
 $router->post('/api/bookings/{id}/payment-links', 'PaymentLinkController', 'create', ['AuthMiddleware']);
+// عربون + باقي + سياسة إلغاء + استرداد (BookingMoneyService)
+$router->get('/api/bookings/{id}/money', 'BookingMoneyController', 'show', ['AuthMiddleware']);
+$router->post('/api/bookings/{id}/money/deposit-link', 'BookingMoneyController', 'depositLink', ['AuthMiddleware']);
+$router->post('/api/bookings/{id}/money/balance-link', 'BookingMoneyController', 'balanceLink', ['AuthMiddleware']);
+$router->post('/api/bookings/{id}/money/cancel', 'BookingMoneyController', 'cancel', ['AuthMiddleware']);
+$router->post('/api/bookings/{id}/money/refund-manual', 'BookingMoneyController', 'refundManual', ['AuthMiddleware']);
+$router->get('/api/booking-money/products/{id}/settings', 'BookingMoneyController', 'settings', ['AuthMiddleware']);
+$router->post('/api/booking-money/products/{id}/settings', 'BookingMoneyController', 'saveSettings', ['AuthMiddleware']);
 $router->post('/api/payment-links/{id}/cancel', 'PaymentLinkController', 'cancel', ['AuthMiddleware']);
 $router->get('/api/chat/customer-bookings', 'PaymentLinkController', 'customerBookings', ['AuthMiddleware']);
 $router->get('/api/bookings/{id}', 'BookingController', 'show', ['AuthMiddleware']);

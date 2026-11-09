@@ -302,6 +302,12 @@ class PaymentLinkService
                 }
             }
             });
+            // رسالة للعميل (عربون/اتدفع بالكامل) + جدولة ميعاد الباقي. محروسة بحدث unique فالتكرار آمن، وفشلها ما يأثرش على الدفع.
+            try {
+                if (class_exists('BookingMoneyService')) { BookingMoneyService::onPaymentRecorded($txId); }
+            } catch (Throwable $ignored) {
+                Logger::warning('booking money notice failed', ['tx' => $txId, 'error' => $ignored->getMessage()]);
+            }
         } catch (Throwable $e) {
             Logger::warning('payment link afterPayment failed', ['tx' => $txId, 'error' => $e->getMessage()]);
             throw $e;

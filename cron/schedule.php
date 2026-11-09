@@ -68,6 +68,10 @@ return [
         'file' => 'send_trip_reminders.php', 'when' => '*/15 * * * *', 'group' => 'core',
         'title' => 'تذكير العملاء برحلات بكرة (واتساب/إيميل)', 'enabled' => true, 'max_minutes' => 10,
     ],
+    'booking_balance_reminders' => [
+        'file' => 'send_booking_balance_reminders.php', 'when' => '30 8 * * *', 'group' => 'core',
+        'title' => 'تذكير العملاء بالمبلغ المتبقي على الحجز (قبل الاستحقاق)', 'enabled' => true, 'max_minutes' => 10,
+    ],
     'social_autopilot' => [
         'file' => 'social_autopilot.php', 'when' => '25 * * * *', 'group' => 'marketing',
         'title' => 'الطيار الآلي للسوشيال: خطة الشهر الجاي من الحجوزات والرحلات النشطة', 'enabled' => true, 'max_minutes' => 20,
