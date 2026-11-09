@@ -2151,6 +2151,7 @@ $router->post('/api/brain/goals','BrainController','goalCreate',['AuthMiddleware
 $router->post('/api/brain/goals/{id}/cancel','BrainController','goalCancel',['AuthMiddleware']);
 $router->post('/api/brain/policy','BrainController','policy',['AuthMiddleware']);
 $router->post('/api/brain/prefs','BrainController','prefs',['AuthMiddleware']);
+$router->post('/api/brain/trip-sites','BrainController','tripSites',['AuthMiddleware']);
 // العقل الاستراتيجي — الإدارة
 $router->get('/api/admin/brain','BrainAdminController','data',['AuthMiddleware','AdminMiddleware']);
 // TOURFECTO AI CEO — AI Mission Control (إدارة شركة Tourfecto نفسها)

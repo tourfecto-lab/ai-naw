@@ -4,6 +4,7 @@ final class BrainSchema
 {
     private static bool $ready = false;
     private static ?bool $extras = null;
+    private static ?bool $tripSites = null;
 
     public static function ensure(Database $db): void
     {
@@ -27,6 +28,24 @@ final class BrainSchema
             $pdo->exec($m[0]);
         }
         self::$ready = true;
+    }
+
+    /** جدول ربط الرحلات بالمواقع. منفصل: لو السيرفر رفض DDL العقل بيشتغل من غير ربط. */
+    public static function ensureTripSites(Database $db): bool
+    {
+        if (self::$tripSites !== null) return self::$tripSites;
+        try {
+            if ($db->query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='brain_trip_sites'")) return self::$tripSites = true;
+            $pdo = $db->getConnection();
+            if ($pdo->inTransaction()) return false;
+            $sql = (string) file_get_contents(dirname(__DIR__, 3) . '/database/migrations/2026_11_09_000001_brain_trip_sites.sql');
+            if (!preg_match('/CREATE TABLE IF NOT EXISTS brain_trip_sites \\(.*?\\) ENGINE=[^;]+;/s', $sql, $m)) return self::$tripSites = false;
+            $pdo->exec($m[0]);
+            return self::$tripSites = true;
+        } catch (Throwable $e) {
+            if (class_exists('Logger')) Logger::warning('Brain trip-sites schema unavailable', ['error' => $e->getMessage()]);
+            return self::$tripSites = false;
+        }
     }
 
     /**

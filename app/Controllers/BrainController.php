@@ -4,6 +4,7 @@ require_once __DIR__ . '/../Services/Brain/BrainDecisionStore.php';
 require_once __DIR__ . '/../Services/Brain/SharedIntelligence.php';
 require_once __DIR__ . '/../Services/Brain/BrainActions.php';
 require_once __DIR__ . '/../Services/Brain/BrainControl.php';
+require_once __DIR__ . '/../Services/Brain/BrainTripSites.php';
 
 /** العقل الاستراتيجي لكل شركة: الفهم + القرارات + النتايج. كل حاجة مقيّدة بحساب المستخدم الحالي. */
 class BrainController extends Controller
@@ -37,6 +38,7 @@ class BrainController extends Controller
             $autonomy = $store->autonomy($uid) && (bool) BrainConfig::get('brain_autonomy_allowed', $this->db);
             $decisions = $store->sync($uid, $wid, $snapshot, $patterns, $autonomy, current_lang() === 'en' ? 'en' : 'ar');
             return $this->success(['websites' => $sites, 'website_id' => $wid, 'snapshot' => $snapshot, 'decisions' => $decisions, 'results' => $store->results($uid, $wid),
+                'trip_sites' => count($sites) > 1 ? $this->tripSitesPayload($uid) : null,
                 'sharing' => ['opted_in' => $optedIn, 'patterns' => count($patterns), 'min_companies' => SharedIntelligence::MIN_COMPANIES], 'autonomy' => $autonomy] + $this->control($store, $uid, $wid, $snapshot, $decisions));
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
@@ -135,6 +137,35 @@ class BrainController extends Controller
             return $this->success(['autonomy' => $store->autonomy((int) $this->user['id'])]);
         } catch (Throwable $e) {
             Logger::error('Brain autonomy update failed', ['user_id' => (int) $this->user['id'], 'error' => $e->getMessage()]);
+            return $this->error(current_lang() === 'ar' ? 'تعذر حفظ الاختيار.' : 'Could not save your choice.', 503);
+        }
+    }
+
+    /** رحلات الحساب مع مواقعها (للحسابات اللي فيها أكتر من موقع) */
+    private function tripSitesPayload(int $uid): ?array
+    {
+        try {
+            $t = new BrainTripSites($this->db);
+            return ['available' => $t->available(), 'trips' => $t->available() ? $t->trips($uid) : []];
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /** POST /api/brain/trip-sites  {product_id, website_ids: []} — الرحلة بتاعة أنهي مواقع (فاضية = كل المواقع) */
+    public function tripSites(array $params = []): array
+    {
+        if (!$this->isAuthenticated()) return $this->error('Unauthorized', 401);
+        if ($e = $this->verifyCsrf()) return $e;
+        try {
+            $uid = (int) $this->user['id'];
+            $ids = $this->get('website_ids', []);
+            (new BrainTripSites($this->db))->set($uid, (int) $this->get('product_id', 0), is_array($ids) ? $ids : []);
+            return $this->success(['trip_sites' => $this->tripSitesPayload($uid)]);
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            Logger::error('Brain trip-sites update failed', ['user_id' => (int) $this->user['id'], 'error' => $e->getMessage()]);
             return $this->error(current_lang() === 'ar' ? 'تعذر حفظ الاختيار.' : 'Could not save your choice.', 503);
         }
     }

@@ -211,6 +211,16 @@
         <label class="br-field">${t('طاقتك في الأسبوع (نقاط جهد)', 'Your weekly capacity (effort points)')}<input type="number" id="brCap" class="p-input" min="1" max="20" value="${cap}"><small>${t('قرار بسيط = 1، سيو/سوشيال/إعلانات = 3.', 'Simple = 1, SEO/social/ads = 3.')}</small></label></section>`;
     }
 
+    // رحلاتك والمواقع: للحسابات اللي فيها أكتر من موقع. رحلة من غير اختيار بتتحسب لكل المواقع.
+    function tripSites() {
+      const ts = data.trip_sites; if (!ts || !ts.available || !(ts.trips || []).length) return '';
+      const sites = data.websites || [];
+      const rows = ts.trips.map(tr => `<li><b dir="auto">${esc(tr.name)}</b><div class="br-actions">${sites.map(x => `<label><input type="checkbox" data-trip="${tr.id}" data-site="${x.id}" ${tr.website_ids.includes(Number(x.id)) ? 'checked' : ''}> ${esc(x.company_name || x.main_url)}</label>`).join(' ')}</div></li>`).join('');
+      return `<section class="br-card"><h3>${t('رحلاتك والمواقع', 'Your trips and websites')}</h3>
+        <p class="br-muted">${t('حدد كل رحلة بتاعة أنهي موقع، عشان حجوزاتها وربحيتها تتحسب للموقع ده بس. الرحلة اللي مافيهاش اختيار بتتحسب لكل المواقع.', 'Choose which website each trip belongs to so its bookings and profitability count for that site only. A trip with no choice counts for every site.')}</p>
+        <ul class="br-proof">${rows}</ul></section>`;
+    }
+
     function goals() {
       const list = data.goals || [], metrics = data.goal_metrics || {};
       const fmt = v => v === null || v === undefined ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -249,7 +259,7 @@
       const s = data.snapshot;
       root.innerHTML = `${sites.length > 1 ? `<label class="br-site">${t('الموقع', 'Website')} <select id="brSite" class="p-select">${sites.map(x => `<option value="${x.id}" ${Number(x.id) === Number(data.website_id) ? 'selected' : ''}>${esc(x.company_name || x.main_url)}</option>`).join('')}</select></label>` : ''}
         ${note ? `<p class="br-note ${note.error ? 'error' : ''}" role="status">${esc(note.text)}</p>` : ''}
-        ${decisions(data.decisions || [], data.results || {})}${plan()}${goals()}${signals(s)}${market(s)}${understanding(s)}${autonomy()}${control()}${sharing()}`;
+        ${decisions(data.decisions || [], data.results || {})}${plan()}${goals()}${signals(s)}${market(s)}${understanding(s)}${tripSites()}${autonomy()}${control()}${sharing()}`;
       const sel = root.querySelector('#brSite'); if (sel) sel.onchange = () => load();
       const au = root.querySelector('#brAuto'); if (au) au.onclick = async () => {
         if (busy) return; busy = true; au.disabled = true;
@@ -306,6 +316,11 @@
       root.querySelectorAll('[data-goal-cancel]').forEach(b => { b.onclick = safe(async () => { merge(await req('/api/brain/goals/' + b.dataset.goalCancel + '/cancel?website_id=' + wid(), { website_id: wid() })); }); });
       root.querySelectorAll('[data-policy]').forEach(b => { b.onclick = safe(async () => {
         const r = await req('/api/brain/policy', { area: b.dataset.policy, mode: b.checked ? 'auto' : 'suggest' }); data.policy = r.policy;
+      }); });
+      root.querySelectorAll('[data-trip]').forEach(c => { c.onchange = safe(async () => {
+        const trip = c.dataset.trip, boxes = [...root.querySelectorAll('[data-trip="' + trip + '"]')];
+        const r = await req('/api/brain/trip-sites', { product_id: Number(trip), website_ids: boxes.filter(b => b.checked).map(b => Number(b.dataset.site)) });
+        data.trip_sites = r.trip_sites; await load(); note = { text: t('اتحفظ ✓', 'Saved ✓') }; render();
       }); });
       const dg = root.querySelector('#brDigest'); if (dg) dg.onclick = safe(async () => { data.prefs = (await req('/api/brain/prefs', { digest_enabled: dg.checked })).prefs; });
       const cp = root.querySelector('#brCap'); if (cp) cp.onchange = safe(async () => { data.prefs = (await req('/api/brain/prefs', { weekly_capacity: Number(cp.value) })).prefs; await load(); });

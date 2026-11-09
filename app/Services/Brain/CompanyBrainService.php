@@ -7,6 +7,7 @@ require_once __DIR__ . '/GrowthAdvisor.php';
 require_once __DIR__ . '/BrainConfig.php';
 require_once __DIR__ . '/BrainProfitability.php';
 require_once __DIR__ . '/BrainAds.php';
+require_once __DIR__ . '/BrainTripSites.php';
 
 /**
  * Tourfecto - العقل الاستراتيجي لكل شركة (الفهم)
@@ -41,16 +42,22 @@ final class CompanyBrainService
         if (!$site) throw new InvalidArgumentException('Website not found');
 
         // أكتر من موقع: التقييمات والشات والمنافسين والبوستات والحملات كل موقع بيشوف بتاعه (والصفوف من غير موقع محدد بتتحسب للكل).
-        // الحجوزات والرحلات والتكاليف على مستوى الحساب: crm_products.website_id بيشاور على generated_websites مش websites، فمفيش ربط موثوق.
+        // الرحلات: crm_products.website_id بيشاور على generated_websites مش websites، فالربط بتاع العقل (BrainTripSites): رحلة مربوطة بموقع تاني بتتستبعد، ومن غير ربط بتتحسب للكل.
         // موقع واحد: زي ما كان
         $multi = count($this->websites($uid)) > 1;
         $sw = $multi ? ' AND (website_id = ? OR website_id IS NULL)' : '';
         $sp = $multi ? [$wid] : [];
+        $excluded = $multi ? (new BrainTripSites($this->db))->excludedFor($uid, $wid) : [];
+        $pw = $excluded ? ' AND (product_id IS NULL OR product_id NOT IN (' . implode(',', array_fill(0, count($excluded), '?')) . '))' : '';
+        $pp = $excluded;
 
         $profile = $this->safe(fn () => (new BusinessHubService($this->db))->profile($uid, $wid));
         $facts = is_array($profile['facts'] ?? null) ? $profile['facts'] : [];
         $scores = $this->safe(fn () => (new ExecutiveDashboardService())->getScores($this->db, $uid, $wid)) ?? [];
         $growth = $this->safe(fn () => (new GrowthSignalsService($this->db))->forWebsite($uid, $wid, gmdate('Y-m'), 12));
+        if ($excluded && is_array($growth) && isset($growth['focus_trips'])) {
+            $growth['focus_trips'] = array_values(array_filter($growth['focus_trips'], static fn ($t) => !in_array((int) ($t['id'] ?? 0), $excluded, true)));
+        }
 
         $reviews = $this->first("SELECT COUNT(*) AS total, AVG(rating) AS avg_rating,
                 SUM(rating <= 3 AND reply_sent_at IS NULL AND COALESCE(reply_status, '') <> 'rejected') AS unanswered_negative
@@ -59,12 +66,12 @@ final class CompanyBrainService
             FROM chat_messages WHERE user_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)" . $sw, array_merge([$uid], $sp));
         $bookings = $this->first("SELECT SUM(created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)) AS last_30, SUM(created_at > DATE_SUB(NOW(), INTERVAL 90 DAY)) AS last_90,
                 SUM(CASE WHEN created_at > DATE_SUB(NOW(), INTERVAL 30 DAY) THEN total_amount ELSE 0 END) AS revenue_30
-            FROM bookings WHERE user_id = ? AND status IN ('confirmed','completed')", [$uid]);
+            FROM bookings WHERE user_id = ? AND status IN ('confirmed','completed')" . $pw, array_merge([$uid], $pp));
         // مراحل الحجز: حجوزات مستنية تأكيد بقالها أكتر من يومين وماجاش ميعادها، والمفقود (ملغي أو ماجاش) من حجوزات آخر 30 يوم
         $funnel = $this->first("SELECT SUM(created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)) AS created_30,
                 SUM(created_at > DATE_SUB(NOW(), INTERVAL 30 DAY) AND status IN ('cancelled','no_show')) AS lost_30,
                 SUM(status = 'pending' AND created_at < DATE_SUB(NOW(), INTERVAL 2 DAY) AND start_date >= CURDATE()) AS pending_stale
-            FROM bookings WHERE user_id = ?", [$uid]);
+            FROM bookings WHERE user_id = ?" . $pw, array_merge([$uid], $pp));
         $seoSite = $this->first('SELECT status, policy_json, cycles_used, budget_month FROM seo_expert_sites WHERE website_id = ? AND user_id = ? LIMIT 1', [$wid, $uid]);
         $seoTasks = $this->first("SELECT COUNT(*) AS c FROM seo_expert_tasks t JOIN seo_expert_runs r ON r.id = t.run_id
             WHERE r.website_id = ? AND t.user_id = ? AND t.status = 'needs_client'
@@ -122,7 +129,7 @@ final class CompanyBrainService
             'social' => $social === null ? null : ['published_30' => $int($social, 'published_30') ?? 0, 'scheduled' => $int($social, 'scheduled') ?? 0],
             'ads' => $ads === null ? null : ['active' => $int($ads, 'active') ?? 0, 'spend_total' => isset($ads['spend_total']) ? round((float) $ads['spend_total'], 2) : null, 'recommendations' => (new BrainAds($this->db))->forCompany($uid, $multi ? $wid : null), 'metrics' => (new BrainAds($this->db))->metrics($uid, $multi ? $wid : null)],
             'market' => $market,
-            'profitability' => (new BrainProfitability())->forCompany($uid),
+            'profitability' => (new BrainProfitability())->forCompany($uid, $excluded),
             'growth_advice' => $this->safe(fn () => (new GrowthAdvisor($this->db))->forCompany($uid)),
             'generated_at' => gmdate('c'),
         ];

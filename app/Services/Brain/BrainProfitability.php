@@ -39,12 +39,14 @@ final class BrainProfitability
         return ['currency' => (string) ($r['currency'] ?? ''), 'coverage_percent' => $r['coverage_percent'] ?? null, 'trips' => $trips, 'missing_costs' => $missing, 'missing_costs_count' => count($missing)];
     }
 
-    public function forCompany(int $uid): ?array
+    /** @param int[] $excludeProducts رحلات مربوطة بموقع تاني (BrainTripSites) */
+    public function forCompany(int $uid, array $excludeProducts = []): ?array
     {
         try {
             self::load();
             if (!class_exists('RevenueProfitabilityService')) return null;
             $r = (new RevenueProfitabilityService())->getProfitability($uid, self::PERIOD);
+            if ($excludeProducts) $r['products'] = array_values(array_filter((array) ($r['products'] ?? []), static fn ($p) => !in_array((int) ($p['product_id'] ?? 0), $excludeProducts, true)));
             return self::summarize($r);
         } catch (Throwable $e) {
             return null;
