@@ -40,6 +40,13 @@ final class CompanyBrainService
         $site = $this->first('SELECT id, main_url, company_name FROM websites WHERE id = ? AND user_id = ? LIMIT 1', [$wid, $uid]);
         if (!$site) throw new InvalidArgumentException('Website not found');
 
+        // أكتر من موقع: التقييمات والشات والمنافسين والبوستات والحملات كل موقع بيشوف بتاعه (والصفوف من غير موقع محدد بتتحسب للكل).
+        // الحجوزات والرحلات والتكاليف على مستوى الحساب: crm_products.website_id بيشاور على generated_websites مش websites، فمفيش ربط موثوق.
+        // موقع واحد: زي ما كان
+        $multi = count($this->websites($uid)) > 1;
+        $sw = $multi ? ' AND (website_id = ? OR website_id IS NULL)' : '';
+        $sp = $multi ? [$wid] : [];
+
         $profile = $this->safe(fn () => (new BusinessHubService($this->db))->profile($uid, $wid));
         $facts = is_array($profile['facts'] ?? null) ? $profile['facts'] : [];
         $scores = $this->safe(fn () => (new ExecutiveDashboardService())->getScores($this->db, $uid, $wid)) ?? [];
@@ -47,9 +54,9 @@ final class CompanyBrainService
 
         $reviews = $this->first("SELECT COUNT(*) AS total, AVG(rating) AS avg_rating,
                 SUM(rating <= 3 AND reply_sent_at IS NULL AND COALESCE(reply_status, '') <> 'rejected') AS unanswered_negative
-            FROM reviews WHERE user_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)", [$uid]);
+            FROM reviews WHERE user_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)" . $sw, array_merge([$uid], $sp));
         $chat = $this->first("SELECT COUNT(*) AS messages, SUM(bot_status = 'pending_approval') AS pending_approval
-            FROM chat_messages WHERE user_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)", [$uid]);
+            FROM chat_messages WHERE user_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)" . $sw, array_merge([$uid], $sp));
         $bookings = $this->first("SELECT SUM(created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)) AS last_30, SUM(created_at > DATE_SUB(NOW(), INTERVAL 90 DAY)) AS last_90,
                 SUM(CASE WHEN created_at > DATE_SUB(NOW(), INTERVAL 30 DAY) THEN total_amount ELSE 0 END) AS revenue_30
             FROM bookings WHERE user_id = ? AND status IN ('confirmed','completed')", [$uid]);
@@ -62,10 +69,10 @@ final class CompanyBrainService
         $seoTasks = $this->first("SELECT COUNT(*) AS c FROM seo_expert_tasks t JOIN seo_expert_runs r ON r.id = t.run_id
             WHERE r.website_id = ? AND t.user_id = ? AND t.status = 'needs_client'
               AND r.id = (SELECT MAX(id) FROM seo_expert_runs WHERE website_id = ? AND user_id = ?)", [$wid, $uid, $wid, $uid]);
-        $competitors = $this->first('SELECT COUNT(*) AS c FROM competitors WHERE user_id = ?', [$uid]);
+        $competitors = $this->first('SELECT COUNT(*) AS c FROM competitors WHERE user_id = ?' . $sw, array_merge([$uid], $sp));
         $social = $this->first("SELECT SUM(status = 'published' AND updated_at > DATE_SUB(NOW(), INTERVAL 30 DAY)) AS published_30,
-                SUM(status = 'scheduled') AS scheduled FROM social_posts WHERE user_id = ?", [$uid]);
-        $ads = $this->first("SELECT SUM(status = 'active') AS active, COALESCE(SUM(spend), 0) AS spend_total FROM ad_campaigns WHERE user_id = ?", [$uid]);
+                SUM(status = 'scheduled') AS scheduled FROM social_posts WHERE user_id = ?" . $sw, array_merge([$uid], $sp));
+        $ads = $this->first("SELECT SUM(status = 'active') AS active, COALESCE(SUM(spend), 0) AS spend_total FROM ad_campaigns WHERE user_id = ?" . $sw, array_merge([$uid], $sp));
         $aiQuestions = $this->first('SELECT COUNT(*) AS sets, SUM(approved_at IS NOT NULL) AS approved FROM seo_ai_prompt_sets WHERE website_id = ? AND user_id = ?', [$wid, $uid]);
 
         // ذكاء السوق: الوجهة والأسواق من نص الشركة نفسه، والأرقام من مصادر رسمية عامة
@@ -113,7 +120,7 @@ final class CompanyBrainService
             ],
             'competitors' => ['tracked' => $int($competitors, 'c')],
             'social' => $social === null ? null : ['published_30' => $int($social, 'published_30') ?? 0, 'scheduled' => $int($social, 'scheduled') ?? 0],
-            'ads' => $ads === null ? null : ['active' => $int($ads, 'active') ?? 0, 'spend_total' => isset($ads['spend_total']) ? round((float) $ads['spend_total'], 2) : null, 'recommendations' => (new BrainAds($this->db))->forCompany($uid)],
+            'ads' => $ads === null ? null : ['active' => $int($ads, 'active') ?? 0, 'spend_total' => isset($ads['spend_total']) ? round((float) $ads['spend_total'], 2) : null, 'recommendations' => (new BrainAds($this->db))->forCompany($uid, $multi ? $wid : null)],
             'market' => $market,
             'profitability' => (new BrainProfitability())->forCompany($uid),
             'growth_advice' => $this->safe(fn () => (new GrowthAdvisor($this->db))->forCompany($uid)),

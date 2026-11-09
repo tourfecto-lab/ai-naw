@@ -44,7 +44,8 @@ final class BrainProfitability
         try {
             self::load();
             if (!class_exists('RevenueProfitabilityService')) return null;
-            return self::summarize((new RevenueProfitabilityService())->getProfitability($uid, self::PERIOD));
+            $r = (new RevenueProfitabilityService())->getProfitability($uid, self::PERIOD);
+            return self::summarize($r);
         } catch (Throwable $e) {
             return null;
         }

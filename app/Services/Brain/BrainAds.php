@@ -6,7 +6,7 @@
  * خدمة الإعلانات بتحسب لكل حملة نشطة توصية "الخطوة التالية" من بيانات المزامنة الفعلية (ROAS، استغلال الميزانية،
  * ميل CTR) وبتحفظها في ad_recommendations. العقل مابيعيدش الحساب ولا بيعمل مزامنة ولا بيكلم جوجل أو ميتا:
  * بيقرا آخر توصية محفوظة لكل حملة نشطة (آخر 3 أيام، ثقة متوسطة أو عالية، لسه معلّقة) ويحطها في ترتيب الأولويات مع
- * باقي الخدمات. ماينفعش يغيّر ميزانية ولا يوقف حملة: ده بيتم من صفحة الإعلانات بموافقة صاحب الشركة.
+ * باقي الخدمات (ولو الحساب فيه أكتر من موقع: حملات الموقع ده والحملات من غير موقع بس). ماينفعش يغيّر ميزانية ولا يوقف حملة: ده بيتم من صفحة الإعلانات بموافقة صاحب الشركة.
  */
 final class BrainAds
 {
@@ -21,15 +21,16 @@ final class BrainAds
     }
 
     /** @return array<int,array<string,mixed>>|null null لو الجدول مش متاح */
-    public function forCompany(int $uid): ?array
+    public function forCompany(int $uid, ?int $wid = null): ?array
     {
         try {
+            $scope = $wid !== null ? ' AND (c.website_id = ? OR c.website_id IS NULL)' : '';
             $in = implode(',', array_fill(0, count(self::ACTIONS), '?'));
             $rows = $this->db->query("SELECT r.campaign_id, c.name, c.currency, r.action, r.confidence, r.reason, r.signals, r.recommendation_date
                 FROM ad_recommendations r JOIN ad_campaigns c ON c.id = r.campaign_id AND c.user_id = r.user_id
                 WHERE r.user_id = ? AND c.status = 'active' AND r.status = 'pending' AND r.confidence IN ('moderate','high')
-                  AND r.recommendation_date >= DATE_SUB(CURDATE(), INTERVAL " . self::FRESH_DAYS . " DAY) AND r.action IN ($in)
-                ORDER BY r.recommendation_date DESC, r.id DESC", array_merge([$uid], self::ACTIONS));
+                  AND r.recommendation_date >= DATE_SUB(CURDATE(), INTERVAL " . self::FRESH_DAYS . " DAY) AND r.action IN ($in)$scope
+                ORDER BY r.recommendation_date DESC, r.id DESC", array_merge([$uid], self::ACTIONS, $wid !== null ? [$wid] : []));
         } catch (Throwable $e) {
             return null;
         }
