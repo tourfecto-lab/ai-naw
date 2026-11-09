@@ -2490,6 +2490,10 @@ HTML;
             if ($itemType!=='room' && !$avail['available'] && ($avail['reason'] ?? '') === 'no_inventory_set') {
                 $opsSettings=(new BookingOperationsService($this->db))->productSettings($userId,$productId);
                 $cap = $opsSettings['capacity_mode']==='seat' ? 0 : $this->defaultSiteCapacity();
+                // الرحلة ليها جدول أسبوعي: التاريخ اللي برا الجدول مش بيتفتح تلقائي
+                if ((new TripAvailabilityService($this->db))->hasSchedule($productId)) {
+                    return $this->error($this->siteUi('التاريخ ده مش من مواعيد الرحلة - اختار من التواريخ المتاحة'), 422);
+                }
                 if ($cap <= 0) {
                     return $this->error($this->siteUi('التاريخ ده لسه مش مفتوح للحجز أونلاين - تواصل عبر واتساب'), 422, ['whatsapp_fallback' => true]);
                 }

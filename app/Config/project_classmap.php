@@ -296,6 +296,8 @@ return [
     'BookingMoneyController' => dirname(__DIR__,2).'/app/Controllers/BookingMoneyController.php',
     'BookingTicketController' => dirname(__DIR__,2).'/app/Controllers/BookingTicketController.php',
     'BookingMoneyService' => dirname(__DIR__,2).'/app/Services/BookingMoneyService.php',
+    'TripAvailabilityService' => dirname(__DIR__,2).'/app/Services/TripAvailabilityService.php',
+    'TripAvailabilityController' => dirname(__DIR__,2).'/app/Controllers/TripAvailabilityController.php',
     'BookingMoneyMessages' => dirname(__DIR__,2).'/app/Services/BookingMoneyMessages.php',
     'BookingController' => dirname(__DIR__,2).'/app/Controllers/BookingController.php',
     'BookingEngine' => dirname(__DIR__,2).'/app/Services/BookingEngine.php',
