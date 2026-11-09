@@ -262,6 +262,7 @@ return [
     'AutomationHandler' => dirname(__DIR__,2).'/app/Services/Automation/AutomationHandler.php',
     'AvatarUploadHandler' => dirname(__DIR__,2).'/app/Services/AvatarUploadHandler.php',
     'BacklinkMonitorService' => dirname(__DIR__,2).'/app/Services/Outreach/BacklinkMonitorService.php',
+    'DatabaseBackupService' => dirname(__DIR__,2).'/app/Services/Operations/DatabaseBackupService.php',
     'BackupService' => dirname(__DIR__,2).'/app/Services/Operations/BackupService.php',
     'BaiduIndexingController' => dirname(__DIR__,2).'/app/Controllers/BaiduIndexingController.php',
     'BaiduIndexingService' => dirname(__DIR__,2).'/app/Services/Seo/BaiduIndexingService.php',
