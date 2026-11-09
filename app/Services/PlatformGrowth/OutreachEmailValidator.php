@@ -16,6 +16,14 @@ final class OutreachEmailValidator
     ];
     /** عناوين نظام: مش بتوصل لحد بيقرا، والكتابة لها بتضر السمعة */
     private const SYSTEM_LOCAL = ['abuse', 'postmaster', 'mailer-daemon', 'mailerdaemon', 'noreply', 'no-reply', 'donotreply', 'do-not-reply', 'hostmaster', 'webmaster', 'spam', 'root', 'bounce', 'bounces', 'unsubscribe', 'privacy', 'dmarc', 'security'];
+    /** دومينات أمثلة/قوالب بتظهر في مواقع كتير (حقل إيميل متساب بالقيمة الافتراضية): مفيش حد بيستقبل عليها */
+    private const PLACEHOLDER_DOMAINS = [
+        'example.com', 'example.org', 'example.net', 'yoursite.com', 'yourdomain.com', 'yourwebsite.com', 'yourcompany.com', 'yourbusiness.com', 'yourname.com',
+        'mysite.com', 'mydomain.com', 'mywebsite.com', 'mycompany.com', 'domain.com', 'domain.org', 'website.com', 'company.com', 'sitename.com', 'site.com',
+        'email.com', 'test.com', 'sample.com', 'sentry.io', 'sentry-next.wixpress.com', 'wixpress.com', 'godaddy.com', 'placeholder.com',
+    ];
+    /** الجزء قبل الـ @ لما يبقى قالب مش عنوان حقيقي */
+    private const PLACEHOLDER_LOCAL = ['your', 'youremail', 'your-email', 'yourname', 'your.name', 'name', 'email', 'username', 'test', 'example', 'someone', 'sample', 'xxx', 'xxxx', 'johndoe', 'john.doe', 'firstname.lastname', 'first.last'];
     private const OK_TTL = 604800;   // 7 أيام
     private const BAD_TTL = 86400;   // يوم: ممكن يكون DNS مؤقت
 
@@ -40,6 +48,25 @@ final class OutreachEmailValidator
         return checkdnsrr($domain, 'MX') || checkdnsrr($domain, 'A') || checkdnsrr($domain, 'AAAA');
     }
 
+    /** إيميل قالب (contact@yoursite.com)، أو اسم ملف صورة/سكريبت اتقرا غلط كإيميل (logo@2x.png)، أو hash طويل زي بتاع Sentry */
+    public static function isPlaceholder(string $local, string $domain): bool
+    {
+        $local = strtolower($local);
+        $domain = strtolower($domain);
+        foreach (self::PLACEHOLDER_DOMAINS as $d) {
+            if ($domain === $d || str_ends_with($domain, '.' . $d)) {
+                return true;
+            }
+        }
+        if (in_array($local, self::PLACEHOLDER_LOCAL, true)) {
+            return true;
+        }
+        if (preg_match('/\.(png|jpe?g|gif|svg|webp|ico|css|js|woff2?|ttf|pdf)$/', $domain)) {
+            return true;
+        }
+        return (bool) preg_match('/^[0-9a-f]{24,}$/', $local);
+    }
+
     public static function isDisposable(string $domain): bool
     {
         $d = strtolower($domain);
@@ -53,7 +80,7 @@ final class OutreachEmailValidator
 
     /**
      * @return array{ok:bool, reason:?string, role:bool, email:string}
-     *  reason: syntax | disposable | system_address | no_mx | known_bounced
+     *  reason: syntax | placeholder | disposable | system_address | no_mx | known_bounced
      */
     public function validate(string $email, bool $checkDns = true): array
     {
@@ -65,6 +92,9 @@ final class OutreachEmailValidator
         [$local, $domain] = explode('@', $email);
         if (!str_contains($domain, '.') || strlen($local) > 64 || preg_match('/\.\./', $email)) {
             return $out(false, 'syntax');
+        }
+        if (self::isPlaceholder($local, $domain)) {
+            return $out(false, 'placeholder');
         }
         if (self::isDisposable($domain)) {
             return $out(false, 'disposable');

@@ -175,6 +175,44 @@ final class OutreachEmailValidationTest extends TestCase
         $this->assertSame(0, (int) $this->db->query('SELECT approved FROM platform_leads WHERE id=?', [$id])[0]['approved']);
     }
 
+    public function testTemplateAddressesFromWebsitesAreRejected(): void
+    {
+        $v = $this->svc()->validator();
+        foreach (['contact@yoursite.com', 'name@domain.com', 'info@example.com', 'logo@2x.png', 'user@sentry-next.wixpress.com', 'your@real-tours.evtest.example', 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2@o123.ingest.evtest.example'] as $bad) {
+            $r = $v->validate($bad, false);
+            $this->assertFalse($r['ok'], $bad);
+            $this->assertContains($r['reason'], ['placeholder', 'syntax'], $bad);
+        }
+        $this->assertTrue($v->validate('info@real-tours.evtest.example', false)['ok'], 'a normal role address is still fine');
+    }
+
+    public function testApprovalParksTemplateAddressesInsteadOfSendingThem(): void
+    {
+        $this->settings->set('sales_basis_other', '1');
+        $this->settings->set('outreach_company_address', 'Tourfecto Ltd, 12 Example Street, Cairo, Egypt');
+        $good = $this->lead('Good', 'EG', 'info@good.evtest.example');
+        $bad = $this->lead('Bad', 'EG', 'contact@yoursite.com');
+        $this->db->query("UPDATE platform_leads SET domain='bad.evtest.example' WHERE id=?", [$bad]);
+        $n = $this->svc()->approve([$good, $bad]);
+        $this->assertSame(1, $n);
+        $row = $this->db->query('SELECT approved,status FROM platform_leads WHERE id=?', [$bad])[0];
+        $this->assertSame(0, (int) $row['approved']);
+        $this->assertSame('invalid', $row['status']);
+    }
+
+    public function testBounceGuardIgnoresOldBouncesThatWereOnlyEditedRecently(): void
+    {
+        $svc = $this->svc();
+        $before = $svc->bounceProtection();
+        // شركة ارتدت من 10 أيام، وlast_sent_at قديم، لكن اتعدّلت النهارده (زي إيقاف يدوي): مايتحسبش ارتداد الأسبوع ده
+        $id = $this->lead('Old Bounce', 'EG', 'info@oldbounce.evtest.example', 'bounced');
+        $this->db->query('UPDATE platform_leads SET last_sent_at=DATE_SUB(NOW(),INTERVAL 10 DAY), updated_at=NOW() WHERE id=?', [$id]);
+        $this->assertSame($before['bounced'], $svc->bounceProtection()['bounced']);
+        // وبعدين ارتداد حقيقي لرسالة اتبعتت النهارده بيتحسب
+        $this->db->query('UPDATE platform_leads SET last_sent_at=NOW() WHERE id=?', [$id]);
+        $this->assertSame($before['bounced'] + 1, $svc->bounceProtection()['bounced']);
+    }
+
     public function testBounceProtectionReportsNumbersForTheHealthPage(): void
     {
         $bp = $this->svc()->bounceProtection();

@@ -51,7 +51,7 @@ class PlatformOutreachService
     }
 
     private const PRE_SEND_TEXT = [
-        'syntax' => 'شكل الإيميل مش صحيح', 'disposable' => 'الإيميل ده من خدمة إيميل مؤقت', 'system_address' => 'الإيميل ده عنوان نظام مش بيقراه حد',
+        'syntax' => 'شكل الإيميل مش صحيح', 'placeholder' => 'الإيميل ده قالب متساب في الموقع (مش عنوان حقيقي)', 'disposable' => 'الإيميل ده من خدمة إيميل مؤقت', 'system_address' => 'الإيميل ده عنوان نظام مش بيقراه حد',
         'known_bounced' => 'الإيميل ده ارتد قبل كده', 'no_mx' => 'دومين الإيميل ده مابيستقبلش بريد',
     ];
 
@@ -2081,17 +2081,27 @@ class PlatformOutreachService
     /** أرقام حماية الارتداد (آخر 7 أيام) للوحة الصحة */
     public function bounceProtection(): array
     {
-        $sent = (int) $this->q("SELECT COUNT(*) FROM platform_lead_messages WHERE status='sent' AND sent_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)")->fetchColumn();
-        $bounced = (int) $this->q("SELECT COUNT(*) FROM platform_leads WHERE status='bounced' AND updated_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)")->fetchColumn();
+        [$sent, $bounced] = $this->recentBounceCounts();
         return ['sent' => $sent, 'bounced' => $bounced, 'rate' => $sent > 0 ? round($bounced / $sent * 100, 1) : 0.0, 'limit' => 8.0, 'min_sent' => 30,
             'tripped' => $this->tooManyBounces(), 'suppressed' => $this->validator()->suppressedCount()];
+    }
+
+    /**
+     * [اتبعت، ارتد] في آخر 7 أيام. الارتداد بيتحسب بتاريخ آخر رسالة اتبعتت للشركة (مش updated_at):
+     * أي تعديل لاحق على شركة قديمة ارتدت (إيقاف يدوي، ملاحظة…) كان بيجدّد updated_at فيتحسب ارتداد جديد ويوقف الإرسال من غير سبب.
+     * @return array{0:int,1:int}
+     */
+    private function recentBounceCounts(): array
+    {
+        $sent = (int) $this->q("SELECT COUNT(*) FROM platform_lead_messages WHERE status='sent' AND sent_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)")->fetchColumn();
+        $bounced = (int) $this->q("SELECT COUNT(*) FROM platform_leads WHERE status='bounced' AND COALESCE(last_sent_at,updated_at)>=DATE_SUB(NOW(),INTERVAL 7 DAY)")->fetchColumn();
+        return [$sent, $bounced];
     }
 
     /** لو أكتر من 8% من رسايل آخر أسبوع رجعت: نوقف قبل ما الدومين يتحرق */
     private function tooManyBounces(): bool
     {
-        $sent = (int) $this->q("SELECT COUNT(*) FROM platform_lead_messages WHERE status='sent' AND sent_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)")->fetchColumn();
-        $bounced = (int) $this->q("SELECT COUNT(*) FROM platform_leads WHERE status='bounced' AND updated_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)")->fetchColumn();
+        [$sent, $bounced] = $this->recentBounceCounts();
         return $sent >= 30 && $bounced / max(1, $sent) > 0.08;
     }
 
@@ -2521,6 +2531,20 @@ class PlatformOutreachService
                 : $this->q("SELECT id FROM platform_leads WHERE {$pending}")->fetchAll(PDO::FETCH_COLUMN);
         }
         $ids = array_values(array_filter(array_map('intval', $ids)));
+        // إيميل قالب/مرفوض ما يتوافقش عليه: نركنه invalid بدل ما يتبعت ويرتد (فحص من غير DNS عشان الموافقة الجماعية تفضل سريعة؛ الـ MX بيتفحص وقت الإرسال)
+        if ($ids) {
+            $in = implode(',', array_fill(0, count($ids), '?'));
+            $good = [];
+            foreach ($this->q("SELECT id,email FROM platform_leads WHERE id IN ({$in}) AND email IS NOT NULL", $ids)->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $r = $this->validator()->validate((string) $row['email'], false);
+                if ($r['ok']) {
+                    $good[] = (int) $row['id'];
+                } else {
+                    $this->q("UPDATE platform_leads SET status='invalid',notes=CONCAT(COALESCE(notes,''),?) WHERE id=? AND step=0", [' [email ' . $r['reason'] . ']', $row['id']]);
+                }
+            }
+            $ids = $good;
+        }
         // AI CEO: البوابة القانونية لكل سوق (SalesCompliance). أي خطأ = مفيش موافقة (نقفل مش نفتح)
         if ($ids && class_exists('SalesEngine')) {
             try {
