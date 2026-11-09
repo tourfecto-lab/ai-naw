@@ -148,6 +148,8 @@ $router->get('/social/connect/linkedin', 'SocialMediaController', 'connectLinked
 $router->get('/social/connect/linkedin/callback', 'SocialMediaController', 'linkedInCallback', ['AuthMiddleware']);
 $router->get('/creative-studio', 'CreativeStudioController', 'index', ['AuthMiddleware']);
 $router->get('/marketing-assistant', 'MarketingAssistantController', 'index', ['AuthMiddleware']);
+$router->get('/monthly-report', 'MonthlyReportController', 'show', ['AuthMiddleware']);
+$router->get('/monthly-report/print', 'MonthlyReportController', 'printPage', ['AuthMiddleware']);
 $router->get('/agency', 'AgencyController', 'index', ['AuthMiddleware']);
 $router->get('/ads', 'AdsController', 'index', ['AuthMiddleware']);
 $router->get('/ads/reports', 'AdsController', 'showReportsPage', ['AuthMiddleware']);

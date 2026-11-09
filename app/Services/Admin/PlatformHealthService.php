@@ -479,7 +479,36 @@ class PlatformHealthService
             $checks[] = $this->c('customer_messages', 'رسايل العملاء (تذكير/ملخص الصبح)', $failed >= 5 ? 'warn' : 'ok',
                 "{$failed} فشلت من " . ($failed + $sent) . ' آخر 24 ساعة', $failed >= 5 ? 'غالبًا أرقام غلط أو الواتساب مش متظبط عند بعض العملاء.' : null);
         }
+        $checks[] = $this->monthlyReportCheck();
         return ['title' => 'الأخطاء ورسايل العملاء', 'checks' => $checks];
+    }
+
+    /** التقرير الشهري للعملاء: الجدول موجود؟ وإرسال الشهر اللي فات (خصوصًا في أول أيام الشهر) */
+    private function monthlyReportCheck(): array
+    {
+        $label = 'التقرير الشهري للعملاء';
+        try {
+            $svc = new MonthlyReportService($this->db);
+            if (!$svc->tablesReady()) {
+                return $this->c('monthly_report', $label, 'warn', 'جداول التقرير الشهري لسه ماتطبقتش (الإرسال التلقائي واقف)',
+                    'طبّق database/migrations/2026_11_09_000010_monthly_report.sql من phpMyAdmin.');
+            }
+            $period = MonthlyReportService::period()['key'];
+            $rows = $this->db->query('SELECT status, COUNT(*) n FROM monthly_report_log WHERE period = ? GROUP BY status', [$period]) ?: [];
+            $by = [];
+            foreach ($rows as $r) {
+                $by[(string) $r['status']] = (int) $r['n'];
+            }
+            $sent = $by['sent'] ?? 0;
+            $failed = $by['failed'] ?? 0;
+            $msg = "شهر {$period}: اتبعت {$sent}" . (!empty($by['skipped_no_activity']) ? '، من غير نشاط ' . $by['skipped_no_activity'] : '') . ($failed ? "، فشل {$failed}" : '');
+            if ($failed > 0 && $failed >= max(3, $sent)) {
+                return $this->c('monthly_report', $label, 'warn', $msg, 'غالبًا إعدادات الإيميل (SMTP). شوف صفحة الإيميلات؛ الكرون بيحاول لحد 3 مرات.');
+            }
+            return $this->c('monthly_report', $label, 'ok', $rows ? $msg : "شهر {$period}: لسه ماتبعتش حاجة (بيشتغل يوم 1-3 من الشهر)");
+        } catch (Throwable $e) {
+            return $this->c('monthly_report', $label, 'warn', 'مقدرناش نفحص: ' . mb_substr($e->getMessage(), 0, 100));
+        }
     }
 
     // ------------------------------------------------------------------ السيرفر

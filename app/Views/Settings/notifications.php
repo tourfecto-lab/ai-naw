@@ -61,6 +61,10 @@ return <<<HTML
                     <button type="button" class="p-btn outline" onclick="mbSendNow()">📲 ابعتهولي دلوقتي</button>
                 </div>
             </div>
+            <div class="p-card" style="margin-top:16px;">
+                <div class="p-card-head"><h3>📊 التقرير الشهري</h3><span class="p-card-sub">الشهر اللي فات مقارنة باللي قبله، بيوصلك على الإيميل أول الشهر</span></div>
+                <a class="p-btn outline" href="/monthly-report">افتح التقرير وظبط الإعدادات</a>
+            </div>
             <script>
             (function () {
                 function el(id) { return document.getElementById(id); }

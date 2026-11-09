@@ -544,6 +544,8 @@ $router->post('/api/subscription/scheduled-change/cancel', 'SubscriptionControll
 $router->get('/api/morning-brief', 'MorningBriefController', 'show', ['AuthMiddleware']);
 $router->post('/api/morning-brief', 'MorningBriefController', 'save', ['AuthMiddleware']);
 $router->post('/api/morning-brief/send-now', 'MorningBriefController', 'sendNow', ['AuthMiddleware']);
+$router->post('/api/monthly-report', 'MonthlyReportController', 'save', ['AuthMiddleware']);
+$router->post('/api/monthly-report/send-now', 'MonthlyReportController', 'sendNow', ['AuthMiddleware']);
 $router->get('/api/wallet/balance', 'WalletController', 'getBalance', ['AuthMiddleware']);
 $router->post('/api/wallet/redeem-card', 'WalletController', 'redeemCard', ['AuthMiddleware']);
 $router->get('/api/wallet/history', 'WalletController', 'getHistory', ['AuthMiddleware']);

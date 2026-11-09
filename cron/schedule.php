@@ -76,6 +76,10 @@ return [
         'file' => 'send_morning_brief.php', 'when' => '*/15 5-12 * * *', 'group' => 'core',
         'title' => 'ملخص الصبح لأصحاب الشركات (واتساب/إيميل)', 'enabled' => true, 'max_minutes' => 10,
     ],
+    'monthly_report' => [
+        'file' => 'send_monthly_report.php', 'when' => '20 9,15 1-3 * *', 'group' => 'core',
+        'title' => 'التقرير الشهري للعملاء بالإيميل (يوم 1-3 من الشهر، مرة واحدة لكل عميل)', 'enabled' => true, 'max_minutes' => 20,
+    ],
     'billing' => [
         'file' => 'run_billing_lifecycle.php', 'when' => '0 2 * * *', 'group' => 'core',
         'title' => 'الاشتراكات: التجديد والانتهاء', 'enabled' => true, 'max_minutes' => 30,
