@@ -8,8 +8,9 @@
         unsubscribed: ['ألغت الاشتراك', 'orange'], bounced: ['الإيميل راجع', 'red'], invalid: ['مستبعدة (إيميل غلط أو مش شركة سياحة)', 'red'], paused: ['متوقفة', 'gray'], queued: ['في الدور', 'blue'],
     };
     const DAYS = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
+    let lastRows = [];
     const picked = new Set(); // شركات اتعلّمت للموافقة الجماعية (بتفضل متعلّمة وانت بتقلّب الصفحات)
-    const pickBarHtml = () => `<div class="gr-pickbar" id="grPickBar"><b>${picked.size}</b> شركة متعلّمة <button class="p-btn xs" data-approve-picked ${picked.size ? '' : 'disabled'}>وافق على المتعلّم</button> <button class="p-btn outline xs" data-clear-picks ${picked.size ? '' : 'disabled'}>إلغاء التعليم</button></div>`;
+    const pickBarHtml = () => `<div class="gr-pickbar" id="grPickBar"><b>${picked.size}</b> شركة متعلّمة <button class="p-btn xs" data-approve-picked ${picked.size ? '' : 'disabled'}>وافق على المتعلّم</button> <button class="p-btn outline xs" data-clear-picks ${picked.size ? '' : 'disabled'}>إلغاء التعليم</button> <button class="p-btn outline xs" data-pick-best title="شركات رحلات، موقعها شغّال، 100-499 تقييم، إيميل عام للشركة: أعلى نسبة رد عندنا">علّم الأنسب في الصفحة دي</button></div>`;
     const refreshPickBar = () => { const b = document.getElementById('grPickBar'); if (b) b.outerHTML = pickBarHtml(); };
     let P, root, data, tplLang = 'ar', tplStep = 1, filters ={ status: '', country: '', city: '', track: '', approval: '', q: '', page: 1 };
     const LANG = { ar: 'عربي', en: 'English', tr: 'Türkçe' };
@@ -215,6 +216,7 @@ ${filters.country && Object.keys(cities).length > 1 ? `<select id="grFCity" clas
             const q = new URLSearchParams(filters).toString();
             const r = await api('/api/admin/growth/leads?' + q);
             const canPick = l => l.track && l.status === 'new' && !+l.approved && l.email;
+            lastRows = r.rows;
             box.innerHTML = r.rows.length ? `${pickBarHtml()}<table class="gr-table"><thead><tr><th><input type="checkbox" data-pick-all title="علّم كل اللي في الصفحة"></th><th>الشركة</th><th>الإيميل</th><th>المكان</th><th>التقييم</th><th>الاحتياج</th><th>الحالة</th><th>آخر رسالة</th><th></th></tr></thead><tbody>${r.rows.map(l => `<tr>
 <td>${canPick(l) ? `<input type="checkbox" data-pick="${l.id}" ${picked.has(String(l.id)) ? 'checked' : ''}>` : ''}</td>
 <td><b>${esc(l.company || '—')}</b>${l.category ? `<div class="gr-muted">${esc(l.category)}</div>` : ''}${l.website ? `<a href="${esc(l.website)}" target="_blank" rel="noopener noreferrer" dir="ltr">${esc(l.website.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40))}</a>` : ''}</td>
@@ -421,6 +423,18 @@ ${cs.length ? `<div class="gr-scroll"><table class="gr-table"><thead><tr><th>ا�
                 const x = (data.senders || []).find(z => z.id === t.dataset.senderToggle); if (!x) return;
                 const r = await api('/api/admin/growth/senders', { sender: { ...x, smtp_password: '', enabled: x.enabled === '1' ? '0' : '1' } }); data.senders = r.senders; render();
             });
+            if (t.dataset.pickBest !== undefined) {
+                // أعلى نسبة رد في بياناتنا: شركة رحلات، موقعها شغّال، من 100 لـ 499 تقييم (الكبيرة 500+ ماردّتش خالص)، وإيميل عام للشركة
+                const tour = /tour|travel|excursion|safari|cruise|trip|رحل|سياح|جول|سفاري/i, role = /^(info|contact|booking|bookings|reservation|reservations|sales|hello|office|tours|enquiries|inquiries|book)@/i;
+                let n = 0;
+                lastRows.forEach(l => {
+                    const ok = l.track && l.status === 'new' && !+l.approved && l.email && l.website && Number(l.reviews) >= 100 && Number(l.reviews) <= 499 && role.test(l.email) && tour.test((l.category || '') + ' ' + (l.company || ''));
+                    const box = root.querySelector(`[data-pick="${l.id}"]`);
+                    if (ok && box) { box.checked = true; picked.add(String(l.id)); n++; }
+                });
+                refreshPickBar(); toast(n ? `اتعلّم ${n} شركة مناسبة في الصفحة دي. راجعيهم ولغي اللي مش عاجبك.` : 'مفيش شركات مناسبة في الصفحة دي، جرّبي صفحة تانية أو غيّري الفلتر.', !n);
+                return;
+            }
             if (t.dataset.clearPicks !== undefined) { picked.clear(); root.querySelectorAll('[data-pick],[data-pick-all]').forEach(c => { c.checked = false; }); refreshPickBar(); return; }
             if (t.dataset.approvePicked !== undefined) return run(t, async () => {
                 const ids = [...picked].map(Number);
