@@ -227,7 +227,11 @@ class BookingController extends Controller
                     return $this->error('فعّل استلام الدفع الأونلاين الأول: منشئ المواقع ← 💳 استلام الفلوس (اربط حساب Stripe بتاعك)', 422);
                 }
                 if ($mode === 'own_stripe') {
-                    $result = OperatorPayments::stripeFor($userId)->createCheckoutSession($userId, $bookingId, $successUrl, $cancelUrl);
+                    $operatorStripe = OperatorPayments::stripeFor($userId);
+                    if ($operatorStripe === null) {
+                        return $this->error('حساب Stripe المربوط مش شغال دلوقتي - أعد ربطه من: منشئ المواقع ← 💳 استلام الفلوس', 422);
+                    }
+                    $result = $operatorStripe->createCheckoutSession($userId, $bookingId, $successUrl, $cancelUrl);
                     $result['gateway'] = 'stripe';
                     return $this->success($result, 'تم إنشاء رابط الدفع');
                 }
@@ -302,7 +306,13 @@ class BookingController extends Controller
             throw new Exception('بوابة الدفع Stripe غير مُفعّلة');
         }
 
-        return $stripe->isConfigured() ? $stripe : $paymob;
+        if ($stripe->isConfigured()) {
+            return $stripe;
+        }
+        if ($paymob->isConfigured()) {
+            return $paymob;
+        }
+        throw new Exception('الدفع الأونلاين غير متاح دلوقتي - استخدم التحويل أو كلّم الدعم');
     }
 
     /** GET /api/bookings/dashboard */

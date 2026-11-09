@@ -93,11 +93,16 @@ class WalletService
             throw new Exception('الطلب ده اتعالج بالفعل');
         }
 
-        $tx->setAttribute('status', 'completed');
-        $tx->setAttribute('admin_note', $adminNote);
-        $tx->setAttribute('approved_by', $adminId);
-        $tx->setAttribute('approved_at', date('Y-m-d H:i:s'));
-        $tx->save();
+        // حجز ذري: UPDATE شرطي على status='pending' - لو ضغطتين متزامنتين (أدمنين أو دبل-كليك)
+        // واحدة بس بتكسب، التانية بتاخد "اتعالج بالفعل" فمفيش تفعيل اشتراك/إشعار مرتين.
+        $claimed = $this->db->query(
+            "UPDATE wallet_transactions SET status='completed', admin_note=?, approved_by=?, approved_at=? WHERE id=? AND type='deposit' AND status='pending'",
+            [$adminNote, $adminId, date('Y-m-d H:i:s'), $transactionId]
+        );
+        if ((int) $claimed !== 1) {
+            throw new Exception('الطلب ده اتعالج بالفعل');
+        }
+        $tx = (new WalletTransaction())->find($transactionId);
 
         $userId = (int) $tx->getAttribute('user_id');
         if (class_exists('Notification')) {
@@ -209,11 +214,24 @@ class WalletService
             throw new Exception('الطلب ده اتعالج بالفعل');
         }
 
-        $tx->setAttribute('status', 'rejected');
-        $tx->setAttribute('admin_note', $adminNote);
-        $tx->setAttribute('approved_by', $adminId);
-        $tx->setAttribute('approved_at', date('Y-m-d H:i:s'));
-        $tx->save();
+        $claimed = $this->db->query(
+            "UPDATE wallet_transactions SET status='rejected', admin_note=?, approved_by=?, approved_at=? WHERE id=? AND type='deposit' AND status='pending'",
+            [$adminNote, $adminId, date('Y-m-d H:i:s'), $transactionId]
+        );
+        if ((int) $claimed !== 1) {
+            throw new Exception('الطلب ده اتعالج بالفعل');
+        }
+        $tx = (new WalletTransaction())->find($transactionId);
+
+        if (class_exists('Notification')) {
+            Notification::notify(
+                (int) $tx->getAttribute('user_id'),
+                'wallet_deposit_rejected',
+                'ماقدرناش نأكد تحويلك',
+                'ماوصلناش تأكيد لتحويلك بمبلغ ' . $tx->getAttribute('amount') . '$' . ($adminNote !== '' ? ' (' . $adminNote . ')' : '') . '. لو حولت فعلًا كلّمنا على واتساب ومعاك إثبات التحويل.',
+                '/subscription'
+            );
+        }
 
         ActivityLog::record('wallet', 'wallet.deposit_rejected', [
             'user_id' => $adminId, 'subject_type' => 'wallet_transactions', 'subject_id' => $transactionId,
@@ -1453,7 +1471,7 @@ class WalletService
                     'balance' => $this->getBalance($userId),
                 ];
             });
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             Logger::error('renewSubscriptionFromBalance failed', ['subscription_id' => $subscriptionId, 'message' => $e->getMessage()]);
             return ['success' => false, 'reason' => 'error', 'subscription_id' => $subscriptionId];
         }
