@@ -1,6 +1,10 @@
 <?php
 // Generated release map. Rebuild via tools/build_project_classmap.php after code changes.
 return [
+    'ActivationService' => dirname(__DIR__,2).'/app/Services/Activation/ActivationService.php',
+    'MagicLinkService' => dirname(__DIR__,2).'/app/Services/Activation/MagicLinkService.php',
+    'ActivationController' => dirname(__DIR__,2).'/app/Controllers/ActivationController.php',
+    'MagicLinkController' => dirname(__DIR__,2).'/app/Controllers/MagicLinkController.php',
     'SeoOutcomeRules' => dirname(__DIR__,2).'/app/Services/SeoProfessional/SeoOutcomeRules.php',
     'SeoExternalOutcomes' => dirname(__DIR__,2).'/app/Services/SeoProfessional/SeoExternalOutcomes.php',
     'SeoImprovementWorkflows' => dirname(__DIR__,2).'/app/Services/SeoProfessional/SeoImprovementWorkflows.php',

@@ -85,6 +85,14 @@ $router->get('/auth/{provider}/callback', 'AuthController', 'socialCallback');
 // Onboarding Wizard (Phase 18) - معالج إعداد الحساب خطوة بخطوة
 // ============================================
 $router->get('/onboarding', 'OnboardingController', 'showWizard', ['AuthMiddleware']);
+// نوع النشاط (أول شاشة بعد التسجيل) + دخول بالرابط السحري + إلغاء إيميلات التفعيل
+$router->get('/welcome/business-type', 'ActivationController', 'showBusinessType', ['AuthMiddleware']);
+$router->get('/login/magic', 'MagicLinkController', 'showForm');
+$router->post('/login/magic', 'MagicLinkController', 'request');
+$router->get('/login/magic/{token}', 'MagicLinkController', 'confirm');
+$router->post('/login/magic/{token}', 'MagicLinkController', 'consume');
+$router->get('/activation/unsubscribe/{token}', 'ActivationController', 'unsubscribe');
+$router->post('/activation/unsubscribe/{token}', 'ActivationController', 'unsubscribe');
 
 // ============================================
 // لوحة التحكم (Dashboard)
