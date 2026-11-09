@@ -16,7 +16,7 @@ class OwnerDigestService
     private const OWNER_WARN = [
         'integrations_required', 'integrations_broken', 'mail_config', 'mail_delivery', 'payments_failed', 'past_due',
         'migrations', 'enums', 'outreach_approval', 'outreach_smtp', 'customer_messages', 'queue_failures', 'queue_lag',
-        'cron_jobs', 'scheduler', 'scheduler_runtime', 'disk', 'integrations_owner_choice',
+        'cron_jobs', 'scheduler', 'scheduler_runtime', 'disk', 'integrations_owner_choice', 'admin_2fa',
     ];
     /** قرارات مالك مش مشكلة: بتتذكّر مرة في الأسبوع بس في الرسالة (لكن دايمًا ظاهرة في الصفحة الرئيسية) */
     private const WEEKLY = ['integrations_owner_choice'];
@@ -25,7 +25,7 @@ class OwnerDigestService
         'mail_config' => '/admin/integrations', 'mail_delivery' => '/admin/emails', 'payments_failed' => '/admin/billing-ops', 'past_due' => '/admin/billing-ops',
         'migrations' => '/admin/health', 'enums' => '/admin/health', 'outreach_approval' => '/admin/growth', 'outreach_smtp' => '/admin/growth',
         'queue_failures' => '/admin/system', 'queue_lag' => '/admin/health', 'cron_jobs' => '/admin/health', 'scheduler' => '/admin/health',
-        'scheduler_runtime' => '/admin/health', 'disk' => '/admin/health', 'customer_messages' => '/admin/health',
+        'scheduler_runtime' => '/admin/health', 'disk' => '/admin/health', 'customer_messages' => '/admin/health', 'admin_2fa' => '/admin/role-review',
     ];
 
     private Database $db;

@@ -55,18 +55,39 @@ class AdminInsightsController extends Controller
     /** POST /api/admin/insights/health/apply-schema - تطبيق تحديثات قاعدة البيانات الناقصة */
     public function applySchema(array $params = []): array
     {
+        if ($deny = $this->verifyCsrf()) {
+            return $deny;
+        }
+        // نسخة احتياطية جديدة الأول؛ لو فشلت يترفض التطبيق إلا لو المالك أكّد صراحةً (override_backup)
+        $override = filter_var($this->get('override_backup', false), FILTER_VALIDATE_BOOLEAN);
         try {
-            $r = (new SchemaUpdater())->apply();
+            $guarded = SchemaApplyGuard::run($this->user ?? [], $override);
         } catch (Throwable $e) {
             Logger::error('applySchema failed', ['message' => $e->getMessage()]);
             return $this->error('فشل التطبيق: ' . CustomerError::message($e->getMessage(), 500), 500);
         }
+        if (empty($guarded['ok'])) {
+            return $this->error((string) $guarded['error'], (int) ($guarded['code'] ?? 409), ['backup_failed' => true, 'backup' => $guarded['backup'] ?? null]);
+        }
+        $r = $guarded['report'];
+        $r['backup'] = $guarded['backup'];
         $files = count($r['files']);
         $enums = count(array_filter($r['enums'], fn($x) => empty($x['error'])));
         $msg = $r['errors']
             ? 'اتطبق مع ' . $r['errors'] . ' خطأ - التفاصيل تحت'
             : ($files || $enums || $r['data'] ? 'تمام: ' . $files . ' ملف تحديث، ' . $enums . ' عمود اتوسّع' : 'قاعدة البيانات محدّثة أصلًا');
         return $this->success($r, $msg);
+    }
+
+    /** GET /api/admin/insights/health/schema-dry-run - معاينة بالظبط إيه الملفات والجمل اللي هتتنفذ (مابتغيّرش حاجة) */
+    public function schemaDryRun(array $params = []): array
+    {
+        try {
+            return $this->success((new SchemaUpdater())->dryRun());
+        } catch (Throwable $e) {
+            Logger::error('schemaDryRun failed', ['message' => $e->getMessage()]);
+            return $this->error('تعذرت المعاينة', 500);
+        }
     }
 
     /** GET /api/admin/insights/cleanup - معاينة اللي ممكن يتنضف (مابيمسحش حاجة) */

@@ -48,6 +48,21 @@
             $('[data-ok]', m.bg).focus();
         });
     }
+    // معاينة (Dry-run): الملفات والجمل اللي هتتنفذ بالظبط + الملفات المحجوزة للمراجعة اليدوية
+    function dryRunDialog(d) {
+        return new Promise(res => {
+            const files = (d.files || []).map(f => '<details style="margin:6px 0"><summary><b class="ap-mono">' + esc(f.file) + '</b> — ' + f.will_run + ' جملة هتتنفذ' + (f.statements.length - f.will_run ? '، ' + (f.statements.length - f.will_run) + ' موجودة أصلًا' : '') + '</summary>' +
+                f.statements.map(s => '<div class="ap-mono" style="margin:3px 0;opacity:' + (s.action === 'run' ? 1 : .5) + '">' + (s.action === 'run' ? '▶ ' : '⏭ ') + esc(s.sql) + '</div>').join('') + '</details>').join('');
+            const enums = (d.enums || []).map(x => '<div class="ap-mono">' + esc(x.table + '.' + x.column) + ' ← ' + esc(x.missing.join(', ')) + '</div>').join('');
+            const held = (d.held || []).length ? '<div class="ap-note">ملفات محجوزة للمراجعة اليدوية (مش هتتطبق من الزرار أبدًا): ' + d.held.map(h => '<span class="ap-mono">' + esc(h) + '</span>').join('، ') + '</div>' : '';
+            const m = modal('<h3>معاينة تحديثات قاعدة البيانات</h3>' +
+                '<p class="ap-sub" style="line-height:1.8">هنعمل <b>نسخة احتياطية جديدة الأول</b>، ولو فشلت مش هنطبّق إلا لو أكّدت. التطبيق بيضيف بس (جداول/أعمدة/قيم) ومفيش حذف.</p>' +
+                (files || '<div class="ap-empty">مفيش ملفات تحديث ناقصة.</div>') + (enums ? '<h4>قيم ENUM هتتوسّع</h4>' + enums : '') + held +
+                '<div class="ap-actions"><button class="p-btn outline" data-x>إلغاء</button><button class="p-btn primary" data-ok>خد نسخة وطبّق</button></div>', true);
+            $('[data-x]', m.bg).onclick = () => { m.close(); res(false); };
+            $('[data-ok]', m.bg).onclick = () => { m.close(); res(true); };
+        });
+    }
     function delta(cur, prev, inverse, fmt) {
         if (prev === null || prev === undefined || cur === null || cur === undefined) return '';
         if (+prev === 0 && fmt !== 'pct') return +cur === 0 ? '<span class="ap-delta flat">—</span>' : '<span class="ap-delta new">جديد</span>';
@@ -82,7 +97,7 @@
                 warn: ['فيه حاجات محتاجة نظرة', d.counts.warn + ' فحص محتاج متابعة - مش بيوقف المنصة بس ماتسيبهوش.'],
                 fail: ['فيه مشاكل لازم تتحل', d.counts.fail + ' مشكلة ممكن تكون موقفة جزء من المنصة. الحل مكتوب جنب كل واحدة.'],
             }[d.overall];
-            const secOrder = ['cron', 'outreach', 'operations_delivery', 'integrations', 'mail', 'queue', 'payments', 'errors', 'server', 'database'];
+            const secOrder = ['cron', 'outreach', 'operations_delivery', 'integrations', 'mail', 'queue', 'payments', 'errors', 'server', 'database', 'admin_security'];
             const cards = secOrder.map(k => {
                 const s = d.sections[k]; if (!s) return '';
                 const worst = s.checks.some(c => c.status === 'fail') ? 'fail' : (s.checks.some(c => c.status === 'warn') ? 'warn' : 'ok');
@@ -116,9 +131,18 @@
                 if (e.target.closest('[data-cl-run]')) return cleanupRun(root);
                 const sb = e.target.closest('[data-schema]');
                 if (sb) {
-                    if (!await confirmDialog('تطبيق تحديثات قاعدة البيانات', 'هنضيف الجداول والأعمدة والقيم الناقصة بس - مفيش أي حذف. يُفضّل تاخد Backup من aaPanel الأول.', 'طبّق دلوقتي')) return;
-                    sb.disabled = true; sb.textContent = 'بنطبّق…';
-                    const r = await api('/api/admin/insights/health/apply-schema', 'POST', {});
+                    sb.disabled = true;
+                    const pv = await api('/api/admin/insights/health/schema-dry-run');
+                    sb.disabled = false;
+                    if (!pv.success) { toast(pv.error || 'تعذرت المعاينة', 'error'); return; }
+                    if (!await dryRunDialog(pv.data)) return;
+                    sb.disabled = true; sb.textContent = 'بناخد نسخة احتياطية ونطبّق…';
+                    let r = await api('/api/admin/insights/health/apply-schema', 'POST', {});
+                    if (!r.success && r.details && r.details.backup_failed) {
+                        if (await confirmDialog('النسخة الاحتياطية فشلت', r.error + '\n\nتطبّق بدون نسخة احتياطية؟ (على مسؤوليتك)', 'طبّق بدون نسخة', true)) {
+                            r = await api('/api/admin/insights/health/apply-schema', 'POST', { override_backup: true });
+                        }
+                    }
                     toast(r.message || r.error, r.success && !(r.data && r.data.errors) ? 'success' : 'error');
                     if (r.success && r.data) showSchemaReport(r.data);
                     pageHealth(root);

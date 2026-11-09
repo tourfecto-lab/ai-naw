@@ -731,6 +731,12 @@ $router->group('/api/admin', function ($router) {
     $router->get('/insights/autopilot', 'AdminInsightsController', 'autopilot', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/insights/health/check-integrations', 'AdminInsightsController', 'checkIntegrations', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/insights/health/apply-schema', 'AdminInsightsController', 'applySchema', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->get('/insights/health/schema-dry-run', 'AdminInsightsController', 'schemaDryRun', ['AuthMiddleware', 'AdminMiddleware']);
+    // حوكمة الأدمن: سجل النشاط ومراجعة الأدوار (الصلاحيات في AdminAccess::requiredFor)
+    $router->get('/governance/activity', 'AdminGovernanceController', 'activity', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->get('/governance/activity/export', 'AdminGovernanceController', 'activityExport', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->get('/governance/roles', 'AdminGovernanceController', 'roles', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/governance/roles/{id}/demote', 'AdminGovernanceController', 'demote', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/insights/cleanup', 'AdminInsightsController', 'cleanupPreview', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/insights/cleanup', 'AdminInsightsController', 'cleanupRun', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/insights/emails', 'AdminInsightsController', 'emails', ['AuthMiddleware', 'AdminMiddleware']);

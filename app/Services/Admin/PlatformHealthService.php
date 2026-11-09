@@ -39,6 +39,7 @@ class PlatformHealthService
             'errors' => $this->errors(),
             'server' => $this->server(),
             'database' => $this->schema(),
+            'admin_security' => $this->adminSecurity(),
         ];
         // protected = حماية تلقائية شغالة (زي إيقاف الحملة بسبب الراجع): مش مشكلة ومش بتأثر على الحالة العامة
         $counts = ['ok' => 0, 'warn' => 0, 'fail' => 0, 'protected' => 0];
@@ -547,6 +548,29 @@ class PlatformHealthService
             $checks[] = $this->c('env_exposed', 'ملف .env', 'fail', 'فيه نسخة من .env جوه public_html', 'امسحها فورًا - أي حد يقدر يقراها.');
         }
         return ['title' => 'السيرفر', 'checks' => $checks];
+    }
+
+    // ------------------------------------------------------------------ أمان حسابات الأدمن
+
+    /** تحذير لو فيه أدمن/Super Admin من غير تحقق بخطوتين (2FA) */
+    public function adminSecurity(): array
+    {
+        $checks = [];
+        try {
+            $bad = AdminRoleReview::without2fa($this->db);
+            $total = (int) ($this->db->query("SELECT COUNT(*) c FROM users WHERE role IN ('admin','super_admin') AND deleted_at IS NULL AND status = 'active'")[0]['c'] ?? 0);
+            if ($bad) {
+                $names = implode('، ', array_map(static fn ($b) => $b['email'], array_slice($bad, 0, 5)));
+                $checks[] = $this->c('admin_2fa', 'التحقق بخطوتين للأدمن', 'warn',
+                    count($bad) . ' من ' . $total . ' حساب أدمن من غير 2FA: ' . $names . (count($bad) > 5 ? ' …' : ''),
+                    'فعّل 2FA لكل حساب أدمن أو نزّل اللي مش محتاج صلاحيات من «مراجعة الأدوار» (/admin/role-review).');
+            } else {
+                $checks[] = $this->c('admin_2fa', 'التحقق بخطوتين للأدمن', 'ok', 'كل حسابات الأدمن (' . $total . ') مفعّل عليها 2FA');
+            }
+        } catch (Throwable $e) {
+            $checks[] = $this->c('admin_2fa', 'التحقق بخطوتين للأدمن', 'warn', 'مقدرناش نفحص: ' . mb_substr($e->getMessage(), 0, 120));
+        }
+        return ['title' => 'أمان حسابات الأدمن', 'checks' => $checks];
     }
 
     // ------------------------------------------------------------------ تحديثات قاعدة البيانات

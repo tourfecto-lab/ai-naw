@@ -294,6 +294,8 @@ class AdminAccess
                 '#^/admin/admin-security$#' => 'security.manage',
                 '#^/admin/status-page$#' => 'settings.manage',
                 '#^/admin/blog$#' => 'settings.manage',
+                '#^/admin/activity-log$#' => 'audit.view',
+                '#^/admin/role-review$#' => 'team.view',
             ];
             foreach ($pages as $re => $perm) {
                 if (preg_match($re, $path)) {
@@ -316,6 +318,7 @@ class AdminAccess
                 '#^/insights/errors$#' => ['system.view', 'system.view'],
                 '#^/insights/health/check-integrations$#' => ['settings.manage', 'settings.manage'],
                 '#^/insights/health/apply-schema$#' => ['settings.manage', 'settings.manage'],
+                '#^/insights/health/schema-dry-run$#' => ['settings.manage', 'settings.manage'],
                 '#^/insights/cleanup$#' => ['settings.manage', 'settings.manage'],
                 '#^/insights/emails(/\d+)?$#' => ['system.view', 'system.manage'],
                 '#^/insights/emails/\d+/resend$#' => ['system.manage', 'system.manage'],
@@ -346,6 +349,12 @@ class AdminAccess
             }
             return 'system.manage';
         }
+
+        // ---- حوكمة الأدمن: سجل النشاط (audit.view) ومراجعة الأدوار (team.view، والتنزيل team.manage = المالك)
+        if (strpos($rel, '/governance/activity') === 0) return 'audit.view';
+        if (preg_match('#^/governance/roles/\d+/demote$#', $rel)) return 'team.manage';
+        if ($rel === '/governance/roles') return 'team.view';
+        if (strpos($rel, '/governance/') === 0) return 'system.manage';
 
         // ---- Admin Pro / Ops
         if (preg_match('#^/pro/(overview|attention|activity|health)$#', $rel)) return 'analytics.view';
@@ -660,6 +669,9 @@ class AdminAccess
         $reason = self::requestReason();
         register_shutdown_function(static function () use ($uid, $method, $path, $keys, $reason) {
             self::writeAudit($uid, $method, $path, (int) http_response_code(), $keys, $reason);
+            if (class_exists('AdminActivityLog')) {
+                AdminActivityLog::recordGenericIfNone($uid, $method, $path, (int) http_response_code(), $keys);
+            }
         });
     }
 

@@ -144,6 +144,7 @@ class AdminOpsController extends Controller
         $this->db->exec('DELETE FROM admin_staff WHERE user_id = ?', [$id]);
         $this->revokeSessions($id);
         AdminAccess::resetCache();
+        AdminActivityLog::record($this->user ?? null, 'team.removed', 'users', $id, ['role' => $u[0]['role']], ['role' => $back]);
         return $this->success(['id' => $id, 'role' => $back], 'تمت إزالة العضو من فريق الأدمن وإنهاء جلساته');
     }
 
@@ -178,6 +179,7 @@ class AdminOpsController extends Controller
         }
         $revoked = $status === 'paused' ? $this->revokeSessions($id) : 0;
         AdminAccess::resetCache();
+        AdminActivityLog::record($this->user ?? null, 'team.status', 'users', $id, [], ['status' => $status], ['sessions_revoked' => $revoked]);
         return $this->success(['id' => $id, 'work_status' => $status, 'sessions_revoked' => $revoked], $status === 'paused' ? 'تم إيقاف الموظف وإنهاء جلساته' : 'تم تفعيل الموظف');
     }
 
@@ -222,6 +224,7 @@ class AdminOpsController extends Controller
             return $this->error('لا يمكن تنزيل آخر مالك للمنصة', 409);
         }
         $prevRole = in_array($currentUserRole, ['admin', 'super_admin'], true) ? null : $currentUserRole;
+        $beforeStaff = $this->rows('SELECT staff_role FROM admin_staff WHERE user_id = ? LIMIT 1', [$id])[0]['staff_role'] ?? null;
         if ($currentUserRole !== $newUserRole) {
             $this->db->exec('UPDATE users SET role = ? WHERE id = ?', [$newUserRole, $id]);
         }
@@ -237,6 +240,11 @@ class AdminOpsController extends Controller
             $this->revokeSessions($id);
         }
         AdminAccess::resetCache();
+        AdminActivityLog::record($this->user ?? null, 'team.role_set', 'users', $id,
+            ['role' => $currentUserRole, 'staff_role' => $beforeStaff], ['role' => $newUserRole, 'staff_role' => $staffRole, 'extra_permissions' => $extra]);
+        if ($currentUserRole !== $newUserRole || $promote) {
+            AdminRoleReview::scanQuietly();
+        }
         return $this->success(['id' => $id, 'staff_role' => $staffRole], $promote ? 'تمت إضافة العضو لفريق الأدمن' : 'تم تحديث دور العضو');
     }
 

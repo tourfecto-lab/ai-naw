@@ -110,6 +110,7 @@ class AdminAccountsController extends Controller
         }
         $vals[] = (int) $t['id'];
         $db->exec('UPDATE users SET ' . implode(', ', $set) . ', updated_at = NOW() WHERE id = ?', $vals);
+        $this->recordChange($t, $changingRole, $email);
         if ($changingRole && !in_array((string) $this->get('role'), self::ADMIN_ROLES, true)) {
             try {
                 $db->exec('DELETE FROM admin_staff WHERE user_id = ?', [(int) $t['id']]); // نزل من الفريق
@@ -427,8 +428,41 @@ class AdminAccountsController extends Controller
         }
     }
 
+    /** سجل حوكمة الأدمن: قبل/بعد للحقول اللي اتغيّرت (من غير أسرار)، وتنبيه المالك لو دور اترفع لأدمن */
+    private function recordChange(array $t, bool $changingRole, ?string $email): void
+    {
+        $before = [];
+        $after = [];
+        foreach (['company_name', 'display_name', 'phone'] as $f) {
+            if ($this->get($f) !== null && trim((string) $this->get($f)) !== (string) ($t[$f] ?? '')) {
+                $before[$f] = $t[$f] ?? '';
+                $after[$f] = trim((string) $this->get($f));
+            }
+        }
+        if ($email !== null && $email !== strtolower((string) $t['email'])) {
+            $before['email'] = $t['email'];
+            $after['email'] = $email;
+        }
+        if ($changingRole) {
+            $before['role'] = $t['role'];
+            $after['role'] = (string) $this->get('role');
+        }
+        AdminActivityLog::record($this->user ?? null, $changingRole ? 'account.role_changed' : 'account.updated', 'users', (int) $t['id'], $before, $after, [], (string) $t['email']);
+        if ($changingRole && in_array((string) $this->get('role'), self::ADMIN_ROLES, true)) {
+            AdminRoleReview::scanQuietly();
+        }
+    }
+
     private function audit(string $action, int $targetId, array $meta = []): void
     {
+        $map = [
+            'admin.account_password_set' => 'account.password_set', 'admin.account_password_link' => 'account.password_link',
+            'admin.account_hard_deleted' => 'account.hard_deleted', 'admin.account_deleted' => 'account.deleted',
+            'admin.account_restored' => 'account.restored',
+        ];
+        if (isset($map[$action])) {
+            AdminActivityLog::record($this->user ?? null, $map[$action], 'users', $targetId, [], [], $meta);
+        }
         try {
             Database::getInstance()->exec(
                 'INSERT INTO audit_logs (user_id, action, object_type, object_id, result, meta, ip_address, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())',
