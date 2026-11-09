@@ -66,6 +66,9 @@ $router->get('/agency/accept', 'AgencyController', 'acceptPage', ['AuthMiddlewar
 $router->get('/bookings', 'BookingController', 'page', ['AuthMiddleware']);
 // صفحة دفع العربون/الحجز للعميل (عامة، بالتوكن)
 $router->get('/pay/{token}', 'PaymentLinkController', 'page');
+// عروض أسعار CRM - صفحة العميل العامة (رابط موقّع)
+$router->get('/q/{token}', 'CrmExtrasController', 'publicQuote');
+$router->post('/q/{token}', 'CrmExtrasController', 'publicQuote');
 $router->post('/pay/{token}/checkout', 'PaymentLinkController', 'checkout');
 $router->post('/pay/{token}/paid', 'PaymentLinkController', 'paid');
 // رابط طلب التقييم المتتبَّع (عام)
@@ -201,6 +204,9 @@ $router->get('/crm/contacts', 'CrmController', 'showContacts', ['AuthMiddleware'
 $router->get('/crm/contacts/{id}', 'CrmController', 'showContactProfile', ['AuthMiddleware']);
 $router->get('/crm/companies', 'CrmController', 'showCompanies', ['AuthMiddleware']);
 $router->get('/crm/tasks', 'CrmController', 'showTasks', ['AuthMiddleware']);
+$router->get('/crm/today', 'CrmExtrasController', 'todayPage', ['AuthMiddleware']);
+$router->get('/crm/import', 'CrmExtrasController', 'importPage', ['AuthMiddleware']);
+$router->get('/crm/quotes', 'CrmExtrasController', 'quotesPage', ['AuthMiddleware']);
 $router->get('/crm/appointments', 'CrmController', 'showAppointments', ['AuthMiddleware']);
 $router->get('/crm/automation', 'CrmController', 'showAutomation', ['AuthMiddleware']);
 $router->get('/crm/team', 'CrmController', 'showTeam', ['AuthMiddleware']);

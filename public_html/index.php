@@ -369,6 +369,7 @@ $optionalNewClassFiles = [
     APP_PATH . '/Services/Crm/CrmWhatsAppService.php',
     APP_PATH . '/Controllers/CrmController.php',
     APP_PATH . '/Controllers/CrmApiController.php',
+    APP_PATH . '/Controllers/CrmExtrasController.php',
     APP_PATH . '/Controllers/CrmWhatsAppWebhookController.php',
     APP_PATH . '/Controllers/CrmSmsWebhookController.php',
     APP_PATH . '/Controllers/CrmEmailWebhookController.php',
@@ -412,6 +413,10 @@ $optionalNewClassFiles = [
     APP_PATH . '/Models/CrmSavedReport.php',
     APP_PATH . '/Services/Crm/CrmWebFormService.php',
     APP_PATH . '/Services/Crm/CrmSequenceService.php',
+    APP_PATH . '/Services/Crm/CrmCsvImportService.php',
+    APP_PATH . '/Services/Crm/CrmTodayTasksService.php',
+    APP_PATH . '/Services/Crm/CrmQuoteService.php',
+    APP_PATH . '/Services/Crm/CrmTimelineService.php',
     APP_PATH . '/Services/Crm/CrmReportBuilderService.php',
     APP_PATH . '/Services/Crm/CrmExternalImportService.php',
     // GBP Module Upgrade (2026-08-09/10) - Setup Wizard/Connection Center/

@@ -42,6 +42,9 @@ class CrmController extends Controller
             'contacts' => [$this->tr('crm.tab.contacts'), '/crm/contacts'],
             'companies' => [$this->tr('crm.tab.companies'), '/crm/companies'],
             'tasks' => [$this->tr('crm.tab.tasks'), '/crm/tasks'],
+            'today' => ['مهام النهاردة', '/crm/today'],
+            'quotes' => ['عروض الأسعار', '/crm/quotes'],
+            'import' => ['استيراد', '/crm/import'],
             'appointments' => [$this->tr('crm.tab.appointments'), '/crm/appointments'],
             'automation' => [$this->tr('crm.tab.automation'), '/crm/automation'],
             'sequences'=>[(function_exists('current_lang')&&current_lang()!=='ar'?'Follow-up sequences':'تسلسلات المتابعة'),'/crm/sequences'],
@@ -1251,6 +1254,14 @@ HTML;
         html += section(I18N['crm.timeline.title'], d.timeline.length ? d.timeline.map(x => `<div class="p-cell-muted" style="padding:6px 0;border-bottom:1px solid var(--border,#eee);">${esc(x.action)} · ${formatDate(x.created_at)}</div>`).join('') : `<p class="p-cell-muted">${I18N['crm.timeline.empty']}</p>`);
 
         root.innerHTML = html;
+        fetchJSON('/api/crm/contacts/' + contactId + '/timeline').then(function (tr) {
+            if (!tr.success) return;
+            var TL = {note: 'ملاحظة', task: 'مهمة', quote: 'عرض سعر', booking: 'حجز', message: 'رسالة', deal: 'صفقة', meeting: 'موعد'};
+            var items = tr.data.timeline || [];
+            root.insertAdjacentHTML('beforeend', section('التايم لاين الموحّد', items.length ? items.map(function (x) {
+                return '<div class="p-cell-muted" style="padding:6px 0;border-bottom:1px solid var(--border,#eee);"><b>' + esc(TL[x.type] || x.type) + '</b> · ' + esc(x.title) + (x.detail ? ' — ' + esc(x.detail) : '') + ' · ' + formatDate(x.at) + '</div>';
+            }).join('') : '<p class="p-cell-muted">لا يوجد نشاط بعد</p>'));
+        });
         loadCommStatus();
         loadCustomFields();
         loadTemplatePickers();

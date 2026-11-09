@@ -1411,6 +1411,17 @@ $router->delete('/api/crm/contacts/{id}', 'CrmApiController', 'deleteContact', [
 $router->get('/api/crm/contacts/{id}/duplicates', 'CrmApiController', 'contactDuplicates', ['AuthMiddleware']);
 $router->post('/api/crm/contacts/merge', 'CrmApiController', 'mergeContacts', ['AuthMiddleware']);
 $router->get('/api/crm/contacts/{id}/360', 'CrmApiController', 'customer360', ['AuthMiddleware']);
+// CRM extras: مهام النهاردة، استيراد CSV بخطوات، عروض أسعار، تايم لاين موحّد
+$router->get('/api/crm/today', 'CrmExtrasController', 'today', ['AuthMiddleware']);
+$router->post('/api/crm/today/{id}/done', 'CrmExtrasController', 'todayDone', ['AuthMiddleware']);
+$router->post('/api/crm/today/{id}/snooze', 'CrmExtrasController', 'todaySnooze', ['AuthMiddleware']);
+$router->post('/api/crm/import/parse', 'CrmExtrasController', 'importParse', ['AuthMiddleware']);
+$router->post('/api/crm/import/preview', 'CrmExtrasController', 'importPreview', ['AuthMiddleware']);
+$router->post('/api/crm/import/errors', 'CrmExtrasController', 'importErrorReport', ['AuthMiddleware']);
+$router->post('/api/crm/import/commit', 'CrmExtrasController', 'importCommit', ['AuthMiddleware']);
+$router->get('/api/crm/quotes', 'CrmExtrasController', 'quotes', ['AuthMiddleware']);
+$router->post('/api/crm/quotes', 'CrmExtrasController', 'createQuote', ['AuthMiddleware']);
+$router->get('/api/crm/contacts/{id}/timeline', 'CrmExtrasController', 'timeline', ['AuthMiddleware']);
 
 // Leads - عمليات إضافية
 $router->post('/api/crm/leads/{id}/assign', 'CrmApiController', 'assignLead', ['AuthMiddleware']);
