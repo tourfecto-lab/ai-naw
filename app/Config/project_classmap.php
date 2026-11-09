@@ -1104,4 +1104,11 @@ return [
     'ReferralService' => dirname(__DIR__,2).'/app/Services/Billing/ReferralService.php',
     'LedgerExport' => dirname(__DIR__,2).'/app/Services/Billing/LedgerExport.php',
     'BillingExtrasController' => dirname(__DIR__,2).'/app/Controllers/BillingExtrasController.php',
+    'SeoGrowthController' => dirname(__DIR__,2).'/app/Controllers/SeoGrowthController.php',
+    'SeoGrowthSchema' => dirname(__DIR__,2).'/app/Services/SeoGrowth/SeoGrowthSchema.php',
+    'RankTrackerPlan' => dirname(__DIR__,2).'/app/Services/SeoGrowth/RankTrackerPlan.php',
+    'RankTrackerRunner' => dirname(__DIR__,2).'/app/Services/SeoGrowth/RankTrackerRunner.php',
+    'RankTrackerReport' => dirname(__DIR__,2).'/app/Services/SeoGrowth/RankTrackerReport.php',
+    'AiAnswerMonthlyCheck' => dirname(__DIR__,2).'/app/Services/SeoGrowth/AiAnswerMonthlyCheck.php',
+    'InternalLinkSuggester' => dirname(__DIR__,2).'/app/Services/SeoGrowth/InternalLinkSuggester.php',
 ];

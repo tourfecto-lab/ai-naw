@@ -75,6 +75,8 @@ class RuntimeHealthService
             $r=$pdo->query("SELECT SUM(CASE WHEN reminder_status='manual_review' THEN 1 ELSE 0 END) AS needs_review, SUM(CASE WHEN reminder_status='failed' AND reminder_attempts>=3 THEN 1 ELSE 0 END) AS exhausted FROM bookings")->fetch(PDO::FETCH_ASSOC);
             $out['reminder_delivery']=['status'=>'available','needs_review'=>(int)($r['needs_review']??0),'exhausted'=>(int)($r['exhausted']??0)];
         } catch(Throwable $e) { $out['reminder_delivery']=['status'=>'unavailable']; }
+        // متابعة الترتيب واختبار ظهور AI: سطور معلوماتية بس، مش بتفشّل الفحص
+        try { $out['seo_growth']=['rank_tracker'=>RankTrackerRunner::healthLine($db),'ai_answer_checks'=>AiAnswerMonthlyCheck::healthLine($db)]; } catch(Throwable $e) { $out['seo_growth']=['status'=>'unavailable']; }
         return $out;
     }
 }

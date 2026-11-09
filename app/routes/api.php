@@ -2165,6 +2165,8 @@ $router->get('/api/seo/report-share','SeoReportShareController','links',['AuthMi
 $router->post('/api/seo/report-share/{id}/revoke','SeoReportShareController','revoke',['AuthMiddleware']);
 $router->get('/api/visibility/overview','VisibilityController','overview',['AuthMiddleware']);
 $router->get('/api/ai-visibility/data','AiVisibilityController','data',['AuthMiddleware']);
+$router->get('/api/seo/growth','SeoGrowthController','data',['AuthMiddleware']);
+$router->post('/api/seo/growth/link-status','SeoGrowthController','linkStatus',['AuthMiddleware']);
 $router->get('/api/ai-visibility/overview','AiVisibilityController','data',['AuthMiddleware']);
 $router->post('/api/ai-visibility/question','AiVisibilityController','question',['AuthMiddleware']);
 $router->post('/api/ai-visibility/questions','AiVisibilityController','questions',['AuthMiddleware']);
