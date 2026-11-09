@@ -1499,7 +1499,7 @@ JS;
             . ($progressiveOverview ? '' : '<div id="loadingMsg" class="p-empty" role="status"><div class="p-empty-icon">⏳</div>' . $loadingLabel . '</div>')
             . '<div id="dashboardContent"' . ($progressiveOverview ? '' : ' style="display:none;"') . '>' . $panelBody . '</div>';
 
-        return $this->renderPanelPage($tab, $pageTitle, $pageSubtitle, $bodyHtml, $script . "\n" . $onboardingScript);
+        return $this->renderPanelPage($tab, $pageTitle, $pageSubtitle, $bodyHtml, $script . "\n" . $onboardingScript . "\n" . ($tab === 'overview' ? $this->todayTasksScript() : ''));
     }
 
     /**
@@ -1740,6 +1740,64 @@ JS;
      * @param string $tab
      * @return string
      */
+    /** كارت «إيه اللي أعمله النهاردة»: بيجيب /api/today-tasks ويرسم أهم 3 مهام (RTL + موبايل). مستقل عن باقي سكريبت اللوحة. */
+    private function todayTasksScript(): string
+    {
+        $css = <<<'CSS'
+.today-list{display:flex;flex-direction:column;gap:10px;padding:0 20px 18px}
+.today-item{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--panel-border,#e5e7eb);border-radius:12px;background:var(--panel-card,transparent)}
+.today-item .ti-rank{flex:0 0 28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;background:var(--panel-accent,#2563eb);color:#fff}
+.today-item .ti-body{flex:1 1 auto;min-width:0}
+.today-item .ti-title{font-weight:700;font-size:14.5px}
+.today-item .ti-reason{font-size:12.5px;color:var(--panel-text-muted,#6b7280);margin-top:2px;line-height:1.6}
+.today-item .ti-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end}
+.today-item .ti-link{background:none;border:0;cursor:pointer;color:var(--panel-text-muted,#6b7280);font-size:12px;padding:4px 6px;text-decoration:underline}
+.today-empty{padding:22px 20px 26px;text-align:center;color:var(--panel-text-muted,#6b7280)}
+.today-empty .te-icon{font-size:32px;margin-bottom:6px}
+@media (max-width:640px){.today-item{flex-wrap:wrap}.today-item .ti-actions{width:100%;justify-content:flex-start}.today-item .ti-actions .p-btn{flex:1 1 auto;text-align:center}}
+CSS;
+        $js = <<<'JS'
+(function () {
+    var list = document.getElementById('todayTasksList');
+    if (!list || !window.Panel) return;
+    var P = window.Panel, esc = P.esc, fetchJSON = P.fetchJSON;
+    var en = (document.documentElement.lang || 'ar').toLowerCase().indexOf('ar') !== 0;
+    var L = function (ar, e) { return en ? e : ar; };
+    function render(data) {
+        var tasks = Array.isArray(data.tasks) ? data.tasks : [];
+        if (!tasks.length) {
+            list.innerHTML = '<div class="today-empty"><div class="te-icon">✅</div><strong>' + esc(L('كله تمام النهاردة', 'All clear today')) + '</strong><div style="font-size:12.5px;margin-top:4px">'
+                + esc(L('مفيش حاجة مستعجلة محتاجة منك. ارجع بكرة.', 'Nothing urgent needs you. Check back tomorrow.')) + '</div></div>';
+            return;
+        }
+        list.innerHTML = tasks.map(function (t) {
+            var url = String(t.url || ''), safe = url.charAt(0) === '/' && url.indexOf('//') !== 0 ? url : '#';
+            return '<div class="today-item" data-key="' + esc(t.key) + '"><span class="ti-rank">' + esc(String(t.rank || '')) + '</span>'
+                + '<div class="ti-body"><div class="ti-title">' + esc(t.icon || '') + ' ' + esc(t.title || '') + '</div><div class="ti-reason">' + esc(t.reason || '') + '</div></div>'
+                + '<div class="ti-actions"><a class="p-btn primary xs" href="' + esc(safe) + '">' + esc(t.cta || L('افتح', 'Open')) + '</a>'
+                + '<button type="button" class="ti-link" data-act="snooze">' + esc(L('بكرة', 'Tomorrow')) + '</button>'
+                + '<button type="button" class="ti-link" data-act="done">' + esc(L('تم', 'Done')) + '</button></div></div>';
+        }).join('');
+    }
+    function load() {
+        return fetchJSON('/api/today-tasks').then(function (r) { render((r && r.data) ? r.data : (r || {})); })
+            .catch(function () { var c = document.getElementById('todayTasksCard'); if (c) c.style.display = 'none'; });
+    }
+    list.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('button[data-act]') : null;
+        if (!b) return;
+        var item = b.closest('.today-item'), key = item && item.getAttribute('data-key');
+        if (!key) return;
+        b.disabled = true;
+        var body = new URLSearchParams(); body.set('key', key);
+        fetchJSON('/api/today-tasks/' + b.getAttribute('data-act'), { method: 'POST', body: body }).then(load).catch(function () { b.disabled = false; });
+    });
+    load();
+})();
+JS;
+        return "(function(){var s=document.createElement('style');s.textContent=" . json_encode($css, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . ";document.head.appendChild(s);})();\n" . $js;
+    }
+
     private function renderDashboardPanelBody(string $tab): string
     {
         switch ($tab) {
@@ -1907,6 +1965,11 @@ HTML;
             default:
                 return <<<HTML
                 <div id="onboardingChecklist"></div>
+
+                <section class="p-card today-card" id="todayTasksCard" aria-live="polite" style="margin-bottom:18px;">
+                    <div class="p-card-head"><h3>🎯 إيه اللي أعمله النهاردة</h3><span class="p-card-sub">أهم حاجات مرتبة بالأثر على شغلك</span></div>
+                    <div id="todayTasksList" class="today-list"><div class="p-loading-row">{$this->tr('common.loading')}</div></div>
+                </section>
 
                 <div class="p-card" style="margin-bottom:18px;">
                     <div class="p-card-head"><h3>{$this->tr('dashboard.quick_actions')}</h3></div>
