@@ -506,6 +506,8 @@ class ReputationManager
             return (int) $this->db->query($sql, $params);
 
         } catch (Exception $e) {
+            // تكرار (سباق بين طلبين) بيتعالج فوق كـ no-op: مش خطأ نسجّله
+            if (self::isDuplicateKeyError($e) || stripos($e->getMessage(), 'Duplicate entry') !== false) throw $e;
             Logger::error('Save Review Error', [
                 'user_id' => $userId,
                 'error' => $e->getMessage()
