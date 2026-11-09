@@ -466,7 +466,16 @@ class ArticleGenerator
 
         $pagesLine = '';
         if (!empty($existingPages)) {
-            $list = implode("\n", array_map(fn ($p) => "- {$p['title']} ({$p['path']})", array_slice($existingPages, 0, 15)));
+            // صفحات السيو المحفوظة (knownPages) فيها url مش path، وممكن من غير title: ماينفعش نفترض المفتاحين
+            $lines = [];
+            foreach (array_slice($existingPages, 0, 15) as $p) {
+                $loc = (string) ($p['path'] ?? $p['url'] ?? '');
+                if ($loc === '') {
+                    continue;
+                }
+                $lines[] = '- ' . (string) ($p['title'] ?? $loc) . ' (' . $loc . ')';
+            }
+            $list = implode("\n", $lines);
             $pagesLine = "\n\nصفحات موجودة فعليًا على الموقع (لو مناسب، اقترح روابط داخلية لها فقط، ماتخترعش صفحات مش موجودة):\n{$list}";
         }
 
