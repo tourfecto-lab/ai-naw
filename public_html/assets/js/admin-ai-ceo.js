@@ -67,10 +67,18 @@
         </div></div></section>`;
     }
 
+    function commandsPanel() {
+      const list = (data.commands || []).filter(c => c.status === 'pending' || c.status === 'executed' || c.status === 'failed').slice(0, 8);
+      if (!list.length) return '';
+      const label = { pending: 'Waiting for your OK', executed: 'Done ✓', failed: 'Failed ✗' };
+      return `<div class="br-card"><h4>Actions from chat</h4><ul class="br-proof">${list.map(c => `<li dir="auto"><b>${esc(label[c.status] || c.status)}</b> — ${esc(c.summary)}${c.result ? ' · ' + esc(c.result.message || c.result.error || '') : ''}
+        ${c.status === 'pending' && data.owner ? `<button type="button" class="p-btn xs primary" data-cmd-run="${c.id}">Execute</button> <button type="button" class="p-btn xs outline" data-cmd-cancel="${c.id}">Cancel</button>` : c.status === 'pending' ? '<span class="br-muted">(owner only)</span>' : ''}</li>`).join('')}</ul></div>`;
+    }
     function chat() {
-      const msgs = (data.chat || []).map(m => `<div class="ac-q" dir="auto">${esc(m.title)}</div><div class="ac-a" dir="auto">${esc(m.body || '')}</div>`).join('');
+      const msgs = (data.chat || []).map(m => `<div class="ac-q" dir="auto">${esc(m.title)}</div><div class="ac-a" dir="auto">${esc(m.body || '')}${(m.results || []).map(x => `<div class="br-muted"><b>${esc(x.title)}</b><br>${(x.lines || []).map(l => '• ' + esc(l)).join('<br>')}</div>`).join('')}${(m.errors || []).map(x => `<div class="br-muted">⚠ ${esc(x)}</div>`).join('')}</div>`).join('');
       return `<section class="br-card"><h3>AI CEO Chat</h3><p class="br-muted">Ask in Arabic or English. Core questions are answered straight from the numbers (no AI cost); other questions use the platform's AI with the same data.</p>
         <div class="ac-chat" id="acChatLog">${msgs || '<p class="br-muted">No questions yet.</p>'}</div>
+        ${commandsPanel()}
         <div class="br-actions">${QUICK.map(q => `<button type="button" class="p-btn xs outline" data-q="${esc(q)}" dir="rtl">${esc(q)}</button>`).join('')}</div>
         <form id="acChatForm" class="ac-form"><input class="p-select" id="acMsg" dir="auto" maxlength="1000" placeholder="اسأل AI CEO… / Ask the AI CEO…" autocomplete="off"><button class="p-btn primary" type="submit" ${chatBusy ? 'disabled' : ''}>${chatBusy ? 'Thinking…' : 'Ask'}</button></form></section>`;
     }
@@ -632,11 +640,13 @@
       root.querySelectorAll('[data-set]').forEach(b => b.onclick = () => act(async () => { const r = await req('/api/admin/ai-ceo/decisions/' + b.dataset.id, { status: b.dataset.set }); Object.assign(data, r); }, 'Saved ✓'));
       const ask = async q => {
         if (chatBusy || !q.trim()) return; chatBusy = true; render();
-        try { const r = await req('/api/admin/ai-ceo/chat', { message: q }); data.chat = [...(data.chat || []), { title: q, body: r.answer }].slice(-12); note = null; }
+        try { const r = await req('/api/admin/ai-ceo/command', { message: q }); data.chat = [...(data.chat || []), { title: q, body: r.answer, results: r.results, errors: r.errors }].slice(-12); if (r.commands) data.commands = r.commands; note = null; }
         catch (e) { note = { text: e.message, error: true }; }
         finally { chatBusy = false; render(); root.querySelector('#acMsg')?.focus(); }
       };
       root.querySelectorAll('[data-q]').forEach(b => b.onclick = () => ask(b.dataset.q));
+      root.querySelectorAll('[data-cmd-run]').forEach(b => b.onclick = () => { if (!confirm('Execute this action now? ' + b.closest('li').innerText.slice(0, 300))) return; act(async () => { const r = await req('/api/admin/ai-ceo/commands/' + b.dataset.cmdRun + '/execute', {}); data.commands = r.commands; if (r.status === 'failed') throw new Error(r.result.error || 'Failed'); }, 'Done ✓'); });
+      root.querySelectorAll('[data-cmd-cancel]').forEach(b => b.onclick = () => act(async () => { const r = await req('/api/admin/ai-ceo/commands/' + b.dataset.cmdCancel + '/cancel', {}); data.commands = r.commands; }, 'Cancelled'));
       const sAct = (action, body, okText) => act(async () => { const r = await req('/api/admin/ai-ceo/sales/' + action, body); await loadSales(); return r; }, okText);
       root.querySelector('#slSave')?.addEventListener('click', () => { const settings = { targets: [...root.querySelectorAll('[data-target]:checked')].map(x => x.dataset.target), spend_usd_month: root.querySelector('#slSpend').value.trim() };
         root.querySelectorAll('[data-basis]').forEach(x => { settings['basis_' + x.dataset.basis] = x.checked; }); sAct('settings', { settings }, 'Saved ✓'); });

@@ -2160,6 +2160,9 @@ $router->post('/api/admin/ai-ceo/decisions/{id}','AiCeoController','decision',['
 $router->post('/api/admin/ai-ceo/mode','AiCeoController','mode',['AuthMiddleware','AdminMiddleware']);
 $router->post('/api/admin/ai-ceo/pause','AiCeoController','pause',['AuthMiddleware','AdminMiddleware']);
 $router->post('/api/admin/ai-ceo/chat','AiCeoController','chat',['AuthMiddleware','AdminMiddleware']);
+$router->post('/api/admin/ai-ceo/command','AiCeoController','command',['AuthMiddleware','AdminMiddleware']);
+$router->post('/api/admin/ai-ceo/commands/{id}/execute','AiCeoController','commandExecute',['AuthMiddleware','AdminMiddleware']);
+$router->post('/api/admin/ai-ceo/commands/{id}/cancel','AiCeoController','commandCancel',['AuthMiddleware','AdminMiddleware']);
 $router->post('/api/admin/ai-ceo/memory','AiCeoController','memory',['AuthMiddleware','AdminMiddleware']);
 $router->get('/api/admin/ai-ceo/costs','AiCeoController','costs',['AuthMiddleware','AdminMiddleware']);
 $router->post('/api/admin/ai-ceo/budgets','AiCeoController','budgets',['AuthMiddleware','AdminMiddleware']);

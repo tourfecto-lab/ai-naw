@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../Services/AiCeo/AiCeoStore.php';
 require_once __DIR__ . '/../Services/AiCeo/AiCeoMeasure.php';
+require_once __DIR__ . '/../Services/AiCeo/AiCeoCommands.php';
 require_once __DIR__ . '/../Services/AiCeo/PlatformSnapshot.php';
 require_once __DIR__ . '/../Services/AiCeo/AiCeoChat.php';
 require_once __DIR__ . '/../Services/AiCeo/AiCostIntelligence.php';
@@ -60,7 +61,7 @@ class AiCeoController extends Controller
             $decisions = $fresh ? $store->sync($snap) : $store->list();
             $measure = new AiCeoMeasure($this->db);
             if ($fresh) $measure->measureDue($snap, $store);
-            return $this->success(['settings' => $store->settings(), 'owner' => $this->owner(), 'snapshot' => $snap, 'decisions' => $decisions, 'measurements' => $measure->report(),
+            return $this->success(['settings' => $store->settings(), 'owner' => $this->owner(), 'snapshot' => $snap, 'decisions' => $decisions, 'measurements' => $measure->report(), 'commands' => (new AiCeoCommands($this->db))->pending(),
                 'activity' => $store->activity(40), 'memory' => $store->memory(20), 'chat' => array_reverse($store->memory(12, 'chat')), 'csrf_token' => Csrf::token()]);
         } catch (Throwable $e) {
             Logger::error('AI CEO data failed', ['error' => $e->getMessage()]);
@@ -135,6 +136,56 @@ class AiCeoController extends Controller
             Logger::error('AI CEO chat failed', ['error' => $e->getMessage()]);
             return $this->error('The AI CEO could not answer right now.', 503);
         }
+    }
+
+    /**
+     * POST /api/admin/ai-ceo/command  {message}
+     * الأسئلة الأساسية بتتجاوب من الأرقام (زي /chat). أي طلب تاني بيتحوّل لإجراءات: القراءة فورًا، والتغيير مقترح بيستنى تنفيذ صاحب المنصة.
+     */
+    public function command(array $params = []): array
+    {
+        if ($e = $this->guard(false)) return $e;
+        if ($e = $this->rateLimitGuard('user', 'ai_ceo_command', 40, 3600)) return $e;
+        $q = trim(mb_substr((string) $this->get('message', ''), 0, 1500));
+        if ($q === '') return $this->error('Write a request first.', 422);
+        try {
+            $store = new AiCeoStore($this->db);
+            if (AiCeoChat::intent($q) !== null) return $this->chat();
+            if ($store->settings()['paused']) return $this->success(['answer' => 'AI CEO متوقف بزرار الطوارئ، فمش هنفّذ ولا هقترح حاجة.', 'results' => [], 'proposals' => [], 'errors' => []]);
+            $costs = new AiCostIntelligence($this->db);
+            if ($costs->aiCeoBlocked()) return $this->success(['answer' => 'AI CEO وصل ميزانيته للذكاء الاصطناعي، فمقدرش أفهم طلب جديد. زوّد الميزانية من AI Cost Optimization.', 'results' => [], 'proposals' => [], 'errors' => []]);
+            [$snap] = $this->snapshot(false);
+            $summary = ['mrr' => $snap['revenue']['mrr']['now'] ?? null, 'paying' => $snap['revenue']['paying']['now'] ?? null, 'open_decisions' => count(array_filter($store->list(), static fn ($d) => in_array($d['status'], ['proposed', 'approved'], true)))];
+            $r = (new AiCeoCommands($this->db))->handle($q, $summary, (int) $this->user['id'], (int) $this->user['id']);
+            $store->log((int) $this->user['id'], 'command_request', ['proposals' => count($r['proposals']), 'reads' => count($r['results'])]);
+            return $this->success(['answer' => $r['reply'], 'commands' => (new AiCeoCommands($this->db))->pending()] + $r);
+        } catch (Throwable $e) {
+            Logger::error('AI CEO command failed', ['error' => $e->getMessage()]);
+            return $this->error('The AI CEO could not handle the request right now.', 503);
+        }
+    }
+
+    /** POST /api/admin/ai-ceo/commands/{id}/execute — صاحب المنصة بس */
+    public function commandExecute(array $params = []): array
+    {
+        if ($e = $this->guard(true)) return $e;
+        try {
+            $store = new AiCeoStore($this->db);
+            if ($store->settings()['paused']) return $this->error('AI CEO is on emergency stop.', 409);
+            $cmd = new AiCeoCommands($this->db);
+            return $this->success($cmd->execute((int) ($params['id'] ?? 0), (int) $this->user['id'], $store) + ['commands' => $cmd->pending()]);
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    /** POST /api/admin/ai-ceo/commands/{id}/cancel — صاحب المنصة بس */
+    public function commandCancel(array $params = []): array
+    {
+        if ($e = $this->guard(true)) return $e;
+        $cmd = new AiCeoCommands($this->db);
+        $cmd->cancel((int) ($params['id'] ?? 0), (int) $this->user['id']);
+        return $this->success(['commands' => $cmd->pending()]);
     }
 
     /** GET /api/admin/ai-ceo/costs — AI Cost Optimization: الإنفاق والتوقع والميزانيات والاستهلاك غير الطبيعي والتوفير */
