@@ -6,6 +6,7 @@ require_once __DIR__ . '/MarketIntelligenceService.php';
 require_once __DIR__ . '/GrowthAdvisor.php';
 require_once __DIR__ . '/BrainConfig.php';
 require_once __DIR__ . '/BrainProfitability.php';
+require_once __DIR__ . '/BrainAds.php';
 
 /**
  * Tourfecto - العقل الاستراتيجي لكل شركة (الفهم)
@@ -112,7 +113,7 @@ final class CompanyBrainService
             ],
             'competitors' => ['tracked' => $int($competitors, 'c')],
             'social' => $social === null ? null : ['published_30' => $int($social, 'published_30') ?? 0, 'scheduled' => $int($social, 'scheduled') ?? 0],
-            'ads' => $ads === null ? null : ['active' => $int($ads, 'active') ?? 0, 'spend_total' => isset($ads['spend_total']) ? round((float) $ads['spend_total'], 2) : null],
+            'ads' => $ads === null ? null : ['active' => $int($ads, 'active') ?? 0, 'spend_total' => isset($ads['spend_total']) ? round((float) $ads['spend_total'], 2) : null, 'recommendations' => (new BrainAds($this->db))->forCompany($uid)],
             'market' => $market,
             'profitability' => (new BrainProfitability())->forCompany($uid),
             'growth_advice' => $this->safe(fn () => (new GrowthAdvisor($this->db))->forCompany($uid)),

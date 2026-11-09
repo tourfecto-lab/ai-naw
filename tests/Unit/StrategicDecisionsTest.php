@@ -167,4 +167,29 @@ class StrategicDecisionsTest extends TestCase
         $this->assertNull($r['trips'][0]['margin_percent']);
         $this->assertNull(BrainProfitability::summarize(['has_data' => false]));
     }
+
+    private function adRec(int $id, string $action, ?float $roas = 0.3): array
+    {
+        return ['campaign_id' => $id, 'name' => 'Camp ' . $id, 'currency' => 'USD', 'action' => $action, 'confidence' => 'high', 'reason' => 'سبب بأرقام', 'roas' => $roas, 'recent_spend' => 120.5];
+    }
+
+    public function testAdsRecommendationsBecomeDecisions(): void
+    {
+        $s = $this->snapshot(['ads' => ['active' => 3, 'spend_total' => 900.0, 'recommendations' => [
+            $this->adRec(1, 'decrease_budget'), $this->adRec(2, 'increase_budget', 2.4), $this->adRec(3, 'rotate_creative', null),
+        ]]]);
+        $by = array_column(StrategicDecisions::decide($s), null, 'key');
+        $this->assertArrayHasKey('ads_cut_1', $by);
+        $this->assertFalse($by['ads_cut_1']['requires_spend']);
+        $this->assertTrue($by['ads_raise_2']['requires_spend'], 'raising a budget spends money, so it needs explicit approval');
+        $this->assertArrayHasKey('ads_fix_3', $by);
+        $this->assertSame(1.0, StrategicDecisions::metricValue($s, 'ads.cut_count'));
+        $this->assertNull(StrategicDecisions::metricValue($this->snapshot(['ads' => ['active' => 1]]), 'ads.cut_count'));
+    }
+
+    public function testNoAdsRecommendationsNoAdsDecisions(): void
+    {
+        $this->assertSame([], StrategicDecisions::adsDecisions(null));
+        $this->assertSame([], StrategicDecisions::adsDecisions([]));
+    }
 }

@@ -170,6 +170,8 @@ final class StrategicDecisions
         foreach (self::bookingDecisions($s['bookings'] ?? null) as $d) $add($d);
         // 9ج) ربحية الرحلات من التكاليف المسجلة (ذكاء الإيرادات)
         foreach (self::profitabilityDecisions($s['profitability'] ?? null) as $d) $add($d);
+        // 9د) توصيات الإعلانات المحسوبة من مزامنة الحملات (خدمة الإعلانات)
+        foreach (self::adsDecisions($s['ads']['recommendations'] ?? null) as $d) $add($d);
         // 10) الأهداف: هدف نشط متأخر عن المسار بقرار يوجّه للخدمة اللي بتأثر على مقياسه
         foreach (self::goalDecisions($goals) as $d) $add($d);
 
@@ -430,6 +432,49 @@ final class StrategicDecisions
         return $out;
     }
 
+    /**
+     * قرارات الإعلانات من توصيات خدمة الإعلانات المحفوظة. العقل مابيغيّرش ميزانية ولا بيوقف حملة:
+     * خفض الصرف أو الإيقاف قرار عادي، وزيادة الميزانية فيها صرف فمحتاجة موافقة صريحة (requires_spend).
+     * @param array<int,array>|null $recs من BrainAds
+     */
+    public static function adsDecisions(?array $recs): array
+    {
+        if (!$recs) return [];
+        $out = [];
+        $cuts = count(array_filter($recs, static fn ($r) => in_array($r['action'], ['decrease_budget', 'pause_campaign'], true)));
+        $label = ['rotate_creative' => ['غيّر الإعلان', 'rotate the creative'], 'review_targeting' => ['راجع الاستهداف', 'review the targeting']];
+        foreach ($recs as $r) {
+            $id = (int) $r['campaign_id'];
+            $roas = $r['roas'] !== null ? ' (ROAS ' . $r['roas'] . ')' : '';
+            $evidence = [[$r['reason'], 'Campaign "' . $r['name'] . '"' . $roas . ($r['recent_spend'] !== null ? ', spend last 7 days ' . $r['recent_spend'] . ' ' . $r['currency'] : '')]];
+            switch ($r['action']) {
+                case 'decrease_budget':
+                case 'pause_campaign':
+                    $out[] = self::d('ads_cut_' . $id, 'ads', 3,
+                        ['خفّض صرف حملة "' . $r['name'] . '"', 'Cut spend on the campaign "' . $r['name'] . '"'],
+                        ['الحملة بتصرف أكتر مما بترجّع، وكل يوم زيادة بيزوّد الخسارة. خفّض الميزانية أو أوقفها مؤقتًا من صفحة الإعلانات.', 'The campaign spends more than it returns and each extra day adds to the loss. Lower the budget or pause it from the Ads page.'],
+                        $evidence, '/ads', ['افتح الإعلانات', 'Open Ads'], 'ads.cut_count', $cuts, 'down');
+                    break;
+                case 'increase_budget':
+                    $d = self::d('ads_raise_' . $id, 'ads', 2,
+                        ['الحملة "' . $r['name'] . '" مرشحة لزيادة الميزانية', 'The campaign "' . $r['name'] . '" is a candidate for a bigger budget'],
+                        ['بتصرف ميزانيتها كلها وبترجّع أكتر مما بتصرف. الزيادة فيها صرف فلوس، فالقرار ليك انت وحدك ومن صفحة الإعلانات.', 'It spends its full budget and returns more than it costs. A raise means spending money, so the decision is yours alone, from the Ads page.'],
+                        $evidence, '/ads', ['افتح الإعلانات', 'Open Ads'], null, null, null);
+                    $d['requires_spend'] = true;
+                    $out[] = $d;
+                    break;
+                case 'rotate_creative':
+                case 'review_targeting':
+                    $out[] = self::d('ads_fix_' . $id, 'ads', 1,
+                        ['حسّن حملة "' . $r['name'] . '": ' . $label[$r['action']][0], 'Improve the campaign "' . $r['name'] . '": ' . $label[$r['action']][1]],
+                        ['الأرقام بتقول إن الحملة مش بتاخد حقها من الصرف أو من الضغطات.', 'The numbers show the campaign is not getting its share of spend or clicks.'],
+                        $evidence, '/ads', ['افتح الإعلانات', 'Open Ads'], null, null, null);
+                    break;
+            }
+        }
+        return $out;
+    }
+
     /** الخدمة اللي بتأثر على كل مجال، لما هدف يتأخر */
     private const GOAL_URL = ['acquisition' => '/crm', 'reputation' => '/reputation/reviews', 'seo' => '/seo-expert', 'social' => '/social#plan', 'whatsapp' => '/chat'];
     private const GOAL_NAME = [
@@ -473,6 +518,10 @@ final class StrategicDecisions
         if (preg_match('/^trip\.(\d+)\.(recent|upcoming)$/', $key, $m)) {
             foreach (($s['growth']['focus_trips'] ?? []) as $t) if ((int) $t['id'] === (int) $m[1]) return (float) $t[$m[2]];
             return null;
+        }
+        if ($key === 'ads.cut_count') {
+            $recs = $s['ads']['recommendations'] ?? null;
+            return $recs === null ? null : (float) count(array_filter($recs, static fn ($r) => in_array($r['action'], ['decrease_budget', 'pause_campaign'], true)));
         }
         if (preg_match('/^profitability\.trip\.(\d+)\.margin$/', $key, $m)) {
             foreach (($s['profitability']['trips'] ?? []) as $t) if ((int) $t['id'] === (int) $m[1]) return $t['margin_percent'] === null ? null : (float) $t['margin_percent'];
