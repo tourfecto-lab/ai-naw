@@ -129,7 +129,7 @@ final class AiCeoCommands
         return "You are the command planner of TOURFECTO AI CEO, the assistant of the platform owner. Turn the owner's request into actions from this fixed list ONLY: {$names}.\n"
             . "Params: find_customer{q}; customer_overview{customer}; diagnose_complaint{customer,complaint}; extend_trial{customer,days 1-90}; grant_plan{customer,plan,days 1-90}; suspend_user{customer}; activate_user{customer}; "
             . "email_customer{customer,subject,body}; add_backlog{service,problem,improvement,severity}. 'customer' is an email, a company name or a numeric id exactly as the owner wrote it.\n"
-            . "A complaint from a customer -> diagnose_complaint first. A change to the platform itself (a feature, a fix, a page) -> add_backlog. If the request needs something not in the list, say so in reply and return no actions. Never invent customers, emails or ids.\n"
+            . "A complaint from a customer -> diagnose_complaint first. A change to the platform itself (a feature, a fix, a page) -> add_backlog. If the owner only asks a question or wants an analysis (why, how many, what should we do), return an EMPTY reply and no actions: another module answers from the platform data. If the request is an action that is not in the list, say so in reply and return no actions. Never invent customers, emails or ids.\n"
             . "Return ONLY JSON: {\"reply\": \"one or two short sentences in the owner's language (Egyptian Arabic if they wrote Arabic)\", \"actions\": [{\"name\": \"...\", \"params\": {...}}]}\n\n"
             . 'PLATFORM SUMMARY: ' . json_encode($summary, JSON_UNESCAPED_UNICODE) . "\n\nOWNER REQUEST:\n" . mb_substr($question, 0, 1500);
     }

@@ -163,6 +163,8 @@ class AiCeoController extends Controller
             [$snap] = $this->snapshot(false);
             $summary = ['mrr' => $snap['revenue']['mrr']['now'] ?? null, 'paying' => $snap['revenue']['paying']['now'] ?? null, 'open_decisions' => count(array_filter($store->list(), static fn ($d) => in_array($d['status'], ['proposed', 'approved'], true)))];
             $r = (new AiCeoCommands($this->db))->handle($q, $summary, (int) $this->user['id'], (int) $this->user['id']);
+            // مفيش إجراء اتفهم (سؤال أو تحليل مش أمر): نجاوبه من بيانات المنصة بدل ما نقول "مش مدعوم"
+            if (!$r['proposals'] && !$r['results'] && !$r['errors'] && trim((string) $r['reply']) === '') return $this->chat();
             $store->log((int) $this->user['id'], 'command_request', ['proposals' => count($r['proposals']), 'reads' => count($r['results'])]);
             return $this->success(['answer' => $r['reply'], 'commands' => (new AiCeoCommands($this->db))->pending()] + $r);
         } catch (Throwable $e) {
