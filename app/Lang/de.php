@@ -1569,6 +1569,11 @@ return [
     'auth.switch.login' => 'Anmelden',
     'auth.switch.register' => 'Kostenloses Konto erstellen',
     'auth.processing' => 'Wird verarbeitet...',
+    'auth.error.generic' => 'Etwas ist schiefgelaufen. Bitte erneut versuchen',
+    'auth.error.network' => 'Server nicht erreichbar. Bitte erneut versuchen',
+    'auth.error.server' => 'Bei uns ist ein Fehler aufgetreten. Bitte in einer Minute erneut versuchen.',
+    'auth.plan.selected' => 'Gewählter Tarif: ',
+    'auth.verified.notice' => '✅ Ihre E-Mail ist bestätigt - melden Sie sich an.',
     'nav.home' => 'Startseite',
     'nav.help' => 'Hilfe',
 

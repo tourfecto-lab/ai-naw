@@ -1067,6 +1067,10 @@ JS;
     {
         // تصحيح: بقت الباقات قابلة للتعديل من لوحة الأدمن بدل الثابت الجامد.
         $plans = SubscriptionPlan::allAsLegacyArray();
+        $chosenPlan = is_string($_GET['plan'] ?? null) ? trim($_GET['plan']) : (string) ($_SESSION['signup_plan'] ?? '');
+        if (!isset($plans[$chosenPlan])) {
+            $chosenPlan = '';
+        }
         $cardsHtml = '';
         $walletBalance = null;
         if (!$plans) $cardsHtml = '<div class="p-card"><p>الباقات غير متاحة حاليًا. تواصل مع الدعم لتأكيد السعر والحدود قبل الدفع.</p><a href="/contact">تواصل معنا</a></div>';
@@ -1130,15 +1134,19 @@ JS;
                     $amount = (float) $plan['price_' . $cycle];
                     $transferBtn[$cycle] = $this->isAuthenticated()
                         ? '<button type="button" class="p-btn primary btn-block" data-manual-pay data-plan="' . $keySafe . '" data-cycle="' . $cycle . '" data-amount="' . $amount . '" data-name="' . $name . '">💸 ادفع بالتحويل وفعّل</button>'
-                        : '<a href="/register" class="p-btn primary btn-block">ابدأ مجانًا</a>';
+                        : '<a href="/register?plan=' . rawurlencode((string) $key) . '" class="p-btn primary btn-block">ابدأ مجانًا</a>';
                 }
                 $waBtnMonthly = $waBtnMonthly ? str_replace('p-btn primary btn-block"', 'p-btn outline btn-block" style="margin-top:8px;"', $waBtnMonthly) : '';
                 $waBtnYearly = $waBtnYearly ? str_replace('p-btn primary btn-block"', 'p-btn outline btn-block" style="margin-top:8px;"', $waBtnYearly) : '';
             }
 
+            // الباقة اللي العميل اختارها من /pricing («ابدأ مجانًا») أو وقت التسجيل: بتتعلّم وتتنزل عليها الشاشة
+            $isChosen = $chosenPlan !== '' && (string) $key === $chosenPlan;
+            $cardAttrs = $isChosen ? ' id="plan-' . $keySafe . '" style="outline:2px solid #1F4FFF;outline-offset:2px;" aria-current="true"' : '';
+            $chosenBadge = $isChosen ? '<span class="pill green">الباقة اللي اخترتها</span>' : '';
             $cardsHtml .= <<<HTML
-            <div class="p-card">
-                <div class="p-card-head"><h3>{$name}</h3></div>
+            <div class="p-card"{$cardAttrs}>
+                <div class="p-card-head"><h3>{$name}</h3> {$chosenBadge}</div>
 
                 <div class="plan-cycle-block" data-cycle-block="monthly">
                     <div style="font-size:32px;font-weight:700;margin:10px 0;">{$currencySymbol}{$priceMonthly} <span style="font-size:14px;font-weight:400;">/شهر</span></div>
@@ -1199,6 +1207,8 @@ HTML;
             });
         });
     });
+    var chosen = document.querySelector('.p-card[aria-current="true"]');
+    if (chosen && chosen.scrollIntoView) { chosen.scrollIntoView({ block: 'center' }); }
 })();
 JS;
 

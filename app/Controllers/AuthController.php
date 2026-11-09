@@ -164,6 +164,32 @@ class AuthController extends Controller
         return class_exists('MarketingContent') && isset(MarketingContent::features()[$feature]) ? $feature : '';
     }
 
+    /**
+     * الباقة اللي العميل داس عليها في /pricing («ابدأ مجانًا») - بتتقبل بس لو مفتاح باقة موجود فعلًا
+     * ومفعّل، عشان ?plan= ماينفعش يكتب أي نص في الصفحة. بترجّع [المفتاح, الاسم] أو null.
+     * @return array{0:string,1:string}|null
+     */
+    private function selectedPlanFromRequest(): ?array
+    {
+        $key = is_string($_GET['plan'] ?? null) ? trim($_GET['plan']) : '';
+        if ($key === '' || strlen($key) > 60 || !preg_match('/^[a-z0-9][a-z0-9_-]*$/i', $key)) {
+            return null;
+        }
+        try {
+            $plans = class_exists('SubscriptionPlan') ? SubscriptionPlan::allAsLegacyArray() : [];
+        } catch (Throwable $e) {
+            return null;
+        }
+        if (!isset($plans[$key]) || !is_array($plans[$key])) {
+            return null;
+        }
+        $name = (string) ($plans[$key]['name'] ?? $key);
+        if (class_exists('MarketingContent')) {
+            $name = MarketingContent::planName($key, $name);
+        }
+        return [$key, $name];
+    }
+
     public function showLoginForm(array $params = []): array
     {
         if ($this->hasValidSessionUser()) {
@@ -344,7 +370,7 @@ class AuthController extends Controller
         if (session_status() !== PHP_SESSION_ACTIVE) {
             return;
         }
-        $_SESSION = array_intersect_key($_SESSION, array_flip(['smart_onboarding', 'signup_site']));
+        $_SESSION = array_intersect_key($_SESSION, array_flip(['smart_onboarding', 'signup_site', 'signup_plan']));
     }
 
     private function markLoggedIn(int $userId): void
@@ -413,6 +439,9 @@ class AuthController extends Controller
         $tSubmit = $this->tr('auth.2fa.submit');
         $tRecoveryHint = $this->tr('auth.2fa.recovery_hint');
         $tProcessing = $this->trJs('auth.processing');
+        $tGeneric = $this->trJs('auth.error.generic');
+        $tNetwork = $this->trJs('auth.error.network');
+        $tfaRedirect = json_encode($this->safeRedirectParam() ?? '/dashboard', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
 
         echo <<<HTML
 <!DOCTYPE html>
@@ -461,13 +490,13 @@ class AuthController extends Controller
                 });
                 const result = await res.json();
                 if (result.success) {
-                    window.location.href = '/dashboard';
+                    window.location.href = {$tfaRedirect};
                     return;
                 }
-                alertBox.textContent = result.error || 'حدث خطأ';
+                alertBox.textContent = result.error || {$tGeneric};
                 alertBox.style.display = 'block';
             } catch (err) {
-                alertBox.textContent = 'تعذر الاتصال بالخادم';
+                alertBox.textContent = {$tNetwork};
                 alertBox.style.display = 'block';
             } finally {
                 submitBtn.disabled = false;
@@ -556,7 +585,9 @@ HTML;
     public function showRegisterForm(array $params = []): array
     {
         if ($this->hasValidSessionUser()) {
-            header('Location: ' . ($this->safeRedirectParam() ?? '/dashboard'));
+            // عميل داخل بالفعل داس «ابدأ مجانًا» على باقة: يروح لصفحة الباقات عليها، مش للوحة
+            $plan = $this->selectedPlanFromRequest();
+            header('Location: ' . ($this->safeRedirectParam() ?? ($plan !== null ? '/plans?plan=' . rawurlencode($plan[0]) : '/dashboard')));
             exit;
         }
         header('Content-Type: text/html; charset=utf-8');
@@ -1194,7 +1225,7 @@ HTML;
             $this->log('Password Reset Requested', ['user_id' => $user->getAttribute('id')]);
 
             return $this->success([], $genericMessage);
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             Logger::error('Forgot Password Error', ['message' => $e->getMessage()]);
             // برضو رسالة عامة - مفيش داعي نكشف وجود مشكلة تقنية للمهاجم المحتمل
             return $this->success([], $genericMessage);
@@ -1254,10 +1285,21 @@ HTML;
             $resetToken->setAttribute('used_at', date('Y-m-d H:i:s'));
             $resetToken->save();
 
+            // باقي الروابط اللي لسه صالحة (العميل ضغط «نسيت كلمة السر» أكتر من مرة) تتقفل: رابط قديم في إيميل
+            // قديم ماينفعش يغيّر كلمة السر تاني بعد ما العميل خلّصها.
+            try {
+                Database::getInstance()->query(
+                    "UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL",
+                    [(int) $user->getAttribute('id')]
+                );
+            } catch (Throwable $e) {
+                Logger::warning('Reset: could not expire sibling tokens', ['message' => $e->getMessage()]);
+            }
+
             $this->log('Password Reset Completed', ['user_id' => $user->getAttribute('id')]);
 
             return $this->success([], 'تم تغيير كلمة المرور بنجاح، تقدر تسجّل دخول دلوقتي');
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             Logger::error('Reset Password Error', ['message' => $e->getMessage()]);
             return $this->error('تعذر إعادة تعيين كلمة المرور', 500);
         }
@@ -1744,7 +1786,15 @@ HTML;
             $featureNote .= '<p role="status">' . htmlspecialchars(($lang === 'ar' ? 'موقعك: ' : 'Your website: ') . $checkedSite . ($lang === 'ar' ? ' - هنكمّل عليه بعد التسجيل' : ' - we will continue with it after sign-up'), ENT_QUOTES, 'UTF-8') . '</p>';
         }
 
-        $redirectPathJson = json_encode($safeRedirect ?? ($isRegister ? '/onboarding' : '/dashboard'));
+        // جاي من «ابدأ مجانًا» على باقة معيّنة: نفتكرها لحد ما يخلّص الإعداد ونعرضله الباقة في /plans
+        $plan = $isRegister ? $this->selectedPlanFromRequest() : null;
+        if ($plan !== null) {
+            $_SESSION['signup_plan'] = $plan[0];
+            $safeRedirect = $safeRedirect ?? '/onboarding?plan=' . rawurlencode($plan[0]);
+            $featureNote .= '<p role="status">' . htmlspecialchars($this->tr('auth.plan.selected') . $plan[1], ENT_QUOTES, 'UTF-8') . '</p>';
+        }
+
+        $redirectPathJson = json_encode($safeRedirect ?? ($isRegister ? '/onboarding' : '/dashboard'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
         $socialFeatureQuery = $feature !== '' ? '?feature=' . rawurlencode($feature) : '';
         $switchText = $isRegister ? t('auth.switch.have_account') : t('auth.switch.new_user');
         $switchLink = ($isRegister ? '/login' : '/register') . ($safeRedirect ? '?redirect=' . rawurlencode($safeRedirect) : '');
@@ -1792,7 +1842,7 @@ HTML;
         $oauthErrorStyle = $oauthError !== '' ? ' style="display:block;"' : '';
         // رجوع من رابط تأكيد البريد وهو مش مسجّل دخول
         $verifiedNotice = (!$isRegister && ($_GET['verified'] ?? '') === '1')
-            ? '<div class="alert alert-success" style="display:block;">✅ تم تأكيد بريدك الإلكتروني بنجاح - سجّل دخولك وكمّل.</div>'
+            ? '<div class="alert alert-success" style="display:block;">' . $this->tr('auth.verified.notice') . '</div>'
             : '';
         $csrfField = class_exists('Csrf') ? Csrf::field() : '';
         // التسجيل الذكي: رابط الموقع الأول → تحليل → مراجعة → الحساب في الآخر (assets/js/onboarding-smart.js)
@@ -1934,7 +1984,7 @@ HTML;
     </div>
 
     <script>
-        const AUTH_I18N = { processing: {$this->trJs('auth.processing')} };
+        const AUTH_I18N = { processing: {$this->trJs('auth.processing')}, generic: {$this->trJs('auth.error.generic')}, network: {$this->trJs('auth.error.network')}, server: {$this->trJs('auth.error.server')} };
         const REDIRECT_PATH = {$redirectPathJson};
         document.getElementById('authForm').addEventListener('submit', async function (e) {
             e.preventDefault();
@@ -1956,15 +2006,20 @@ HTML;
                     body: JSON.stringify(payload)
                 });
                 // خطأ من السيرفر مش انقطاع اتصال: كانت بتظهر «تعذر الاتصال بالخادم» لأي رد مش JSON
-                const result = await res.json().catch(() => ({ success: false, error: 'حصلت مشكلة عندنا، جرّب تاني بعد دقيقة. لو اتكررت كلّمنا على واتساب.' }));
+                const result = await res.json().catch(() => ({ success: false, error: AUTH_I18N.server }));
 
                 if (result.success) {
+                    // الحساب عليه تحقق بخطوتين: لسه ماحصلش دخول، نكمّل بصفحة الكود (كان بيتحوّل للوحة ويرجع للدخول في دايرة)
+                    if (result.data && result.data.two_factor_required) {
+                        window.location.href = '/login/2fa' + (REDIRECT_PATH && REDIRECT_PATH !== '/dashboard' ? '?redirect=' + encodeURIComponent(REDIRECT_PATH) : '');
+                        return;
+                    }
                     // «معنديش موقع» في التسجيل الذكي ← منشئ المواقع مباشرة
                     window.location.href = window.OB_NO_SITE ? '/dashboard?skip_onboarding=1&next=%2Fwebsite-builder' : REDIRECT_PATH;
                     return;
                 }
 
-                let message = result.error || 'حدث خطأ، حاول مرة أخرى';
+                let message = result.error || AUTH_I18N.generic;
                 if (result.details && typeof result.details === 'object') {
                     const fieldErrors = Object.values(result.details).flat();
                     if (fieldErrors.length) {
@@ -1974,7 +2029,7 @@ HTML;
                 alertBox.textContent = message;
                 alertBox.style.display = 'block';
             } catch (err) {
-                alertBox.textContent = 'تعذر الاتصال بالخادم، حاول مرة أخرى';
+                alertBox.textContent = AUTH_I18N.network;
                 alertBox.style.display = 'block';
             } finally {
                 submitBtn.disabled = false;
@@ -2009,9 +2064,12 @@ HTML;
         try {
             $db = Database::getInstance();
             $rows = $db->query(
+                // المحاولات الفاشلة قبل آخر إعادة تعيين لكلمة المرور ما بتتحسبش: الرسالة بتنصحه بـ«نسيت كلمة المرور؟»،
+                // فمايصحش بعد ما يغيّرها يفضل مقفول لحد ما الـ15 دقيقة تخلص.
                 "SELECT COUNT(*) AS attempts FROM login_history
-                 WHERE email_attempted = ? AND status = 'failed' AND created_at > (NOW() - INTERVAL 15 MINUTE)",
-                [$email]
+                 WHERE email_attempted = ? AND status = 'failed' AND created_at > (NOW() - INTERVAL 15 MINUTE)
+                   AND created_at > COALESCE((SELECT MAX(t.used_at) FROM password_reset_tokens t JOIN users u ON u.id = t.user_id WHERE u.email = ?), '1970-01-02')",
+                [$email, $email]
             );
             $attempts = (int) ($rows[0]['attempts'] ?? 0);
 
@@ -2021,7 +2079,7 @@ HTML;
                     429
                 );
             }
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             // لو فشل الفحص لأي سبب، منمنعش تسجيل الدخول العادي بسببه -
             // الحماية دي إضافية مش أساسية لعمل الموقع
             Logger::error('checkLoginRateLimit Error', ['message' => $e->getMessage()]);
