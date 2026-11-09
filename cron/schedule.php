@@ -44,6 +44,10 @@ return [
         'file' => 'scrub_logs.php', 'when' => '40 3 * * *', 'group' => 'core',
         'title' => 'تنظيف اللوجات من الباسوردات والتوكنات', 'enabled' => true, 'max_minutes' => 20,
     ],
+    'backup_database' => [
+        'file' => 'backup_database.php', 'when' => '20 3 * * *', 'group' => 'core',
+        'title' => 'نسخة احتياطية يومية لقاعدة البيانات (بتتحفظ آخر 7 أيام)', 'enabled' => true, 'max_minutes' => 20,
+    ],
     'operator_payments' => [
         'file' => 'verify_operator_payments.php', 'when' => '*/10 * * * *', 'group' => 'core',
         'title' => 'تأكيد حجوزات اتدفعت على حساب Stripe بتاع العميل', 'enabled' => true, 'max_minutes' => 9,

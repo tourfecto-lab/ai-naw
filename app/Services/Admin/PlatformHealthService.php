@@ -503,6 +503,12 @@ class PlatformHealthService
             $checks[] = $this->c('disk', 'المساحة', $pct > 15 ? 'ok' : ($pct > 7 ? 'warn' : 'fail'), $pct . '% فاضي (' . round($free / 1073741824, 1) . ' GB)',
                 $pct <= 15 ? 'امسح اللوجات القديمة والنسخ الاحتياطية من storage.' : null);
         }
+        try {
+            $bk = (new DatabaseBackupService($this->root))->health();
+            $checks[] = $this->c('db_backup', 'النسخ الاحتياطي لقاعدة البيانات', $bk['status'], $bk['message'], $bk['status'] === 'ok' ? null : 'تأكد إن الكرون شغّال، أو شغّل: php cron/scheduler.php --run=backup_database');
+        } catch (Throwable $e) {
+            $checks[] = $this->c('db_backup', 'النسخ الاحتياطي لقاعدة البيانات', 'warn', 'مقدرناش نفحص');
+        }
         $writable = is_writable($storage);
         $checks[] = $this->c('storage', 'فولدر storage', $writable ? 'ok' : 'fail', $writable ? 'قابل للكتابة' : 'مش قابل للكتابة',
             $writable ? null : 'من Terminal: chown -R www:www storage');
