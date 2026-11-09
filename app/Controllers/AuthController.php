@@ -689,6 +689,11 @@ HTML;
             }
 
             $this->queueOwnerAlert('registration',(int)$newUser->getAttribute('id'),'password');
+            try { // إحالة: الكود جاي من كوكي /ref/{code}، وفشلها عمره ما يمنع التسجيل
+                if (!empty($_COOKIE['tf_ref']) && class_exists('ReferralService')) {
+                    (new ReferralService())->attach((int) $newUser->getAttribute('id'), (string) $_COOKIE['tf_ref'], function_exists('get_client_ip') ? (string) get_client_ip() : '', (string) ($userData['email'] ?? $newUser->getAttribute('email')));
+                }
+            } catch (Throwable $e) { Logger::warning('Referral attach failed', ['error' => $e->getMessage()]); }
             if (class_exists('PlanExtras')) { (new PlanExtras())->autoStartOnSignup((int) $newUser->getAttribute('id')); }
             $userData = $newUser->toArray();
             $this->resetSessionForNewLogin();

@@ -1228,6 +1228,7 @@ JS;
                 + '<h3 style="margin:0 0 6px;font-size:17px;color:var(--panel-text,#e8ecf3);opacity:1">' + (quote.unschedule ? 'إلغاء التغيير المجدول' : quote.scheduled ? 'تأكيد تغيير الباقة' : 'تأكيد الاشتراك') + '</h3>'
                 + '<p style="margin:0 0 14px;font-size:13px;opacity:.8">باقة "' + P.esc(planName) + '".</p>'
                 + '<div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:12px"><span>السعر</span><b id="coPrice" style="direction:ltr">' + P.esc(currency) + ' ' + Number(price).toFixed(2) + '</b></div>'
+                + (quote.proration && quote.is_plan_change && !quote.scheduled && !quote.unschedule ? '<div style="font-size:12.5px;line-height:1.9;border:1px dashed var(--panel-border,#2a3247);border-radius:10px;padding:8px 10px;margin-bottom:10px;direction:rtl">رصيد الأيام المتبقية (' + Number(quote.proration.remaining_days) + ' يوم): <b style="direction:ltr;display:inline-block">- ' + P.esc(currency) + ' ' + P.esc(quote.proration.unused_credit) + '</b><br>تكلفة الباقة الجديدة: <b style="direction:ltr;display:inline-block">' + P.esc(currency) + ' ' + P.esc(quote.proration.new_cost) + '</b><br>هتدفع دلوقتي: <b style="direction:ltr;display:inline-block">' + P.esc(currency) + ' ' + P.esc(quote.proration.charge) + '</b></div>' : '')
                 + '<p style="font-size:12px;line-height:1.8">نهاية الفترة: ' + P.esc(quote.ends_at) + '<br>سعر التجديد: ' + P.esc(currency) + ' ' + Number(quote.renewal_price).toFixed(2) + '<br>' + (quote.unschedule ? '<b>هتلغي تغيير الباقة المجدول</b> وتفضل على باقتك الحالية وتتجدد بيها عادي.' : quote.scheduled ? '<b>مش هيتخصم منك أي حاجة دلوقتي.</b> هتفضل على باقتك الحالية لحد ' + P.esc(quote.effective_at) + '، وبعدها هتتجدد على الباقة دي بسعرها. تقدر تلغي التغيير قبل الميعاد ده.' : (quote.preserve_usage ? 'الاستخدام السابق يفضل محسوبًا، وبتدفع فرق السعر عن الأيام الباقية بس.' : 'تبدأ فترة مدفوعة جديدة، والحصص تتجدد شهريًا.')) + (quote.scheduled || quote.unschedule ? '' : '<br>الخصم لأول فترة فقط، ولا يشمل التجديد أو تغيير الباقة.') + '</p>'
                 + '<label style="font-size:12.5px;opacity:.8">عندك كود خصم؟</label>'
                 + '<div style="display:flex;gap:8px;margin:6px 0 4px"><input id="coCode" class="p-input" style="flex:1;direction:ltr;text-transform:uppercase" placeholder="CODE" autocomplete="off">'
@@ -1679,6 +1680,7 @@ HTML;
 
             <div style="display:flex;gap:10px;margin-top:18px;" class="no-print">
                 <button class="p-btn outline" onclick="window.print()">🖨️ طباعة / حفظ كـ PDF</button>
+                <a href="/invoice/{$invId}/tax" class="p-btn outline" target="_blank" rel="noopener">📄 فاتورة ضريبية</a>
                 <a href="/subscription" class="p-btn outline">← رجوع للاشتراك</a>
             </div>
         </div>

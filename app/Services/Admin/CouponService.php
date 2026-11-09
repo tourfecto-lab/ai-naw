@@ -136,6 +136,28 @@ class CouponService
         if (empty($fresh['ok']) || (int)$fresh['coupon_id']!==(int)$quoted['coupon_id'] || abs((float)$fresh['discount']-(float)$quoted['discount'])>0.00001) throw new RuntimeException('COUPON:الكود اتغير أو انتهى. طبّقه مرة أخرى.');
     }
 
+    /**
+     * تقرير الاستخدام للأدمن: لكل كود عدد الاستخدامات وإجمالي الخصم، ولو couponId اتحدد بتفاصيل كل استخدام.
+     * @return array{coupons:array, redemptions:array}
+     */
+    public function usageReport(?int $couponId = null): array
+    {
+        $coupons = $this->all();
+        foreach ($coupons as &$c) {
+            $c['total_discount_cents'] = (int) round(((float) ($c['total_discount'] ?? 0)) * 100);
+            $c['remaining'] = $c['max_redemptions'] === null ? null : max(0, (int) $c['max_redemptions'] - (int) $c['used']);
+        }
+        unset($c);
+        $redemptions = [];
+        if ($couponId) {
+            $redemptions = $this->db->query(
+                'SELECT r.*, u.email FROM coupon_redemptions r LEFT JOIN users u ON u.id = r.user_id WHERE r.coupon_id = ? ORDER BY r.id DESC LIMIT 500',
+                [$couponId]
+            );
+        }
+        return ['coupons' => $coupons, 'redemptions' => $redemptions];
+    }
+
     // ------------------------------------------------------------------ للأدمن
 
     public function all(): array

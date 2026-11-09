@@ -55,6 +55,24 @@ class TaxService
         ];
     }
 
+    /**
+     * ضريبة مشمولة في السعر (السعر النهائي ما بيتغيّرش): بترجّع الصافي والضريبة بالـ cents.
+     * بدون قاعدة مفعّلة للدولة: ضريبة صفر (الافتراضي).
+     * @return array{configured:bool, country_code:?string, tax_type:?string, rate_percent:?float, gross_cents:int, net_cents:int, tax_cents:int}
+     */
+    public function splitInclusive(int $grossCents, ?string $countryCode): array
+    {
+        $none = ['configured' => false, 'country_code' => $countryCode, 'tax_type' => null, 'rate_percent' => null, 'gross_cents' => $grossCents, 'net_cents' => $grossCents, 'tax_cents' => 0];
+        $t = $this->computeTax(100.0, $countryCode);
+        if (empty($t['configured']) || (float) $t['rate_percent'] <= 0 || $grossCents <= 0) {
+            return $none;
+        }
+        $bp = (int) round((float) $t['rate_percent'] * 100); // basis points
+        $net = intdiv($grossCents * 2 * 10000 + (10000 + $bp), 2 * (10000 + $bp));
+        return ['configured' => true, 'country_code' => $t['country_code'], 'tax_type' => $t['tax_type'], 'rate_percent' => (float) $t['rate_percent'],
+            'gross_cents' => $grossCents, 'net_cents' => $net, 'tax_cents' => $grossCents - $net];
+    }
+
     /** كل قواعد الضرائب (لعرضها/تعديلها في لوحة الأدمن) */
     public function listAll(): array
     {
