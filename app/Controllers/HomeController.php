@@ -52,7 +52,7 @@ class HomeController extends Controller
         // مقالات المدونة المنشورة
         try {
             foreach (Database::getInstance()->query("SELECT DISTINCT slug, MAX(updated_at) u FROM blog_posts WHERE status = 'published' AND published_at <= NOW() GROUP BY slug ORDER BY u DESC LIMIT 1000") as $p) {
-                $slug = htmlspecialchars((string) $p['slug'], ENT_XML1 | ENT_QUOTES, 'UTF-8');
+                $slug = htmlspecialchars(rawurlencode((string) $p['slug']), ENT_XML1 | ENT_QUOTES, 'UTF-8');
                 $mod = date('Y-m-d', strtotime((string) $p['u']));
                 $urlsXml .= "    <url>\n        <loc>{$baseUrl}/blog/{$slug}</loc>\n        <lastmod>{$mod}</lastmod>\n        <priority>0.6</priority>\n    </url>\n";
             }

@@ -613,6 +613,12 @@ class AdminInsightsController extends Controller
             return $this->error('رابط الصورة لازم يبدأ بـ https:// أو /', 422);
         }
         $status = ($in['status'] ?? 'draft') === 'published' ? 'published' : 'draft';
+        if ($status === 'published' && trim((string) ($in['body'] ?? '')) === '') {
+            return $this->error('اكتب نص المقال قبل النشر (أو احفظه كمسودة)', 422);
+        }
+        if ($id && !$this->db->query('SELECT id FROM blog_posts WHERE id = ? LIMIT 1', [$id])) {
+            return $this->error('المقال مش موجود', 404);
+        }
         $pubAt = trim((string) ($in['published_at'] ?? ''));
         $pubAt = $pubAt !== '' && strtotime($pubAt) ? date('Y-m-d H:i:s', strtotime($pubAt)) : null;
         $dup = $this->db->query('SELECT id FROM blog_posts WHERE slug = ? AND lang = ? AND id <> ? LIMIT 1', [$slug, $lang, $id]);
@@ -635,7 +641,7 @@ class AdminInsightsController extends Controller
             $id = (int) $this->db->query('INSERT INTO blog_posts (slug, lang, title, excerpt, body, cover_url, tags, meta_description, status, published_at, author_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
                 array_merge($vals, [$status === 'published' ? ($pubAt ?: date('Y-m-d H:i:s')) : $pubAt, (int) ($this->user['id'] ?? 0) ?: null]));
         }
-        return $this->success(['id' => $id, 'slug' => $slug, 'url' => '/blog/' . $slug], $status === 'published' ? 'اتنشر' : 'اتحفظ كمسودة');
+        return $this->success(['id' => $id, 'slug' => $slug, 'url' => '/blog/' . rawurlencode($slug)], $status === 'published' ? 'اتنشر' : 'اتحفظ كمسودة');
     }
 
     /** POST /api/admin/insights/blog/preview - معاينة الـ Markdown */

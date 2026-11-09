@@ -134,7 +134,7 @@ class HostedBlogService
             $lang = 'ar';
         }
         $taken = $this->db->query('SELECT article_id FROM hosted_blog_posts WHERE website_id = ? AND slug = ? LIMIT 1', [$websiteId, $slug]);
-        if ($taken && (int) $taken[0]['article_id'] !== $articleId) $slug = substr($slug, 0, 180) . '-' . substr(bin2hex(random_bytes(3)), 0, 5);
+        if ($taken && (int) $taken[0]['article_id'] !== $articleId) $slug = mb_substr($slug, 0, 120) . '-' . substr(bin2hex(random_bytes(3)), 0, 5);
         $this->db->query(
             'INSERT INTO hosted_blog_posts (website_id, article_id, slug, lang, title, excerpt, html, image_url, published_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())

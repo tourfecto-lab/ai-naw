@@ -62,6 +62,7 @@ class HostedBlogController extends Controller
             . '<title>' . self::e($title) . '</title><meta name="description" content="' . self::e($desc) . '"><link rel="canonical" href="' . self::e($canonical) . '">'
             . '<meta property="og:title" content="' . self::e($title) . '"><meta property="og:description" content="' . self::e($desc) . '"><meta property="og:url" content="' . self::e($canonical) . '"><meta property="og:site_name" content="' . self::e($site['name']) . '">'
             . '<link rel="alternate" type="application/rss+xml" title="' . self::e($site['name']) . '" href="' . self::e(HostedBlogService::baseUrl($blog)) . '/feed">'
+            . '<meta name="twitter:card" content="' . (str_contains($head, 'og:image') ? 'summary_large_image' : 'summary') . '">'
             . $head
             . '<style>' . self::CSS . '</style></head><body>'
             . '<header class="hb-top"><div class="hb-w"><a class="hb-brand" href="' . self::e($local ?: '/') . '">' . $logo . '<b>' . self::e($site['name']) . '</b><small>' . $T['home'] . '</small></a><a class="hb-main" href="' . $main . '">' . $T['site'] . ' ↗</a></div></header>'
@@ -77,6 +78,19 @@ class HostedBlogController extends Controller
     {
         if ($url === '') return '#';
         return $url . (str_contains($url, '?') ? '&' : '?') . 'utm_source=tourfecto_blog&utm_medium=referral&utm_content=' . $content;
+    }
+
+    /** سهم الرجوع/التالي حسب اتجاه اللغة (في العربي بيتعكسوا) */
+    public static function arrow(string $lang, string $kind): string
+    {
+        $rtl = $lang === 'ar';
+        return ($kind === 'back') === $rtl ? '→' : '←';
+    }
+
+    /** صور جسم المقال: lazy + async decode (من غير ما نلمس اللي عنده loading أصلًا) */
+    public static function lazyImages(string $html): string
+    {
+        return (string) preg_replace_callback('~<img\b([^>]*)>~i', fn ($m) => stripos($m[1], 'loading=') !== false ? $m[0] : '<img loading="lazy" decoding="async"' . $m[1] . '>', $html);
     }
 
     private static function minutes(int $len): int
@@ -99,9 +113,9 @@ class HostedBlogController extends Controller
     {
         $T = self::UI[$lang === 'ar' ? 'ar' : 'en'];
         $url = $local . '/' . rawurlencode($p['slug']);
-        $img = $p['image_url'] ? '<img src="' . self::e($p['image_url']) . '" alt="" loading="lazy">' : '<span class="ph"></span>';
+        $img = $p['image_url'] ? '<img src="' . self::e($p['image_url']) . '" alt="" width="640" height="360" loading="lazy" decoding="async">' : '<span class="ph"></span>';
         return '<a class="hb-card" href="' . self::e($url) . '">' . $img . '<div><small>' . self::e(self::date($p['published_at'], $lang)) . ' · ' . self::minutes((int) $p['len']) . ' ' . $T['min'] . '</small><h3 dir="auto">' . self::e($p['title']) . '</h3>'
-            . ($p['excerpt'] ? '<p dir="auto">' . self::e(mb_substr($p['excerpt'], 0, 170)) . '</p>' : '') . '<span class="go">' . $T['read'] . ' →</span></div></a>';
+            . ($p['excerpt'] ? '<p dir="auto">' . self::e(mb_substr($p['excerpt'], 0, 170)) . '</p>' : '') . '<span class="go">' . $T['read'] . ' ' . self::arrow($lang, 'next') . '</span></div></a>';
     }
 
     /** GET /stories/{handle} */
@@ -112,16 +126,17 @@ class HostedBlogController extends Controller
         $page = max(1, (int) ($_GET['page'] ?? 1));
         $posts = $svc->posts((int) $site['id'], $page);
         $total = $svc->count((int) $site['id']);
+        if ($page > 1 && !$posts) $this->notFound();
         $lang = $posts ? $posts[0]['lang'] : (preg_match('/^ar/', (string) $site['target_language']) ? 'ar' : 'en');
         $T = self::UI[$lang === 'ar' ? 'ar' : 'en'];
         $body = '<section class="hb-hero"><h1 dir="auto">' . self::e($site['name']) . ' — ' . $T['home'] . '</h1></section>';
         $body .= $posts ? '<h2 class="hb-h">' . $T['latest'] . '</h2><div class="hb-grid">' . implode('', array_map(fn ($p) => $this->card($p, $local, $lang), $posts)) . '</div>' : '<p class="hb-empty">' . $T['empty'] . '</p>';
         $nav = '';
-        if ($page > 1) $nav .= '<a href="' . self::e($local ?: '/') . ($page > 2 ? '?page=' . ($page - 1) : '') . '">← ' . $T['newer'] . '</a>';
-        if ($page * 12 < $total) $nav .= '<a href="' . self::e(($local ?: '/') . '?page=' . ($page + 1)) . '">' . $T['older'] . ' →</a>';
+        if ($page > 1) $nav .= '<a href="' . self::e($local ?: '/') . ($page > 2 ? '?page=' . ($page - 1) : '') . '">' . self::arrow($lang, 'back') . ' ' . $T['newer'] . '</a>';
+        if ($page * 12 < $total) $nav .= '<a href="' . self::e(($local ?: '/') . '?page=' . ($page + 1)) . '">' . $T['older'] . ' ' . self::arrow($lang, 'next') . '</a>';
         if ($nav) $body .= '<nav class="hb-pager">' . $nav . '</nav>';
         $canon = HostedBlogService::baseUrl($blog) . ($page > 1 ? '?page=' . $page : '');
-        $head = $total === 0 ? '<meta name="robots" content="noindex">' : '';
+        $head = '<meta property="og:type" content="website">' . ($total === 0 ? '<meta name="robots" content="noindex">' : '');
         $this->page($blog, $site, $lang, $site['name'] . ' — ' . $T['home'], $site['name'] . ': ' . $T['latest'], $canon, $body, $head);
     }
 
@@ -136,18 +151,19 @@ class HostedBlogController extends Controller
         $T = self::UI[$lang === 'ar' ? 'ar' : 'en'];
         $canon = HostedBlogService::baseUrl($blog) . '/' . rawurlencode($p['slug']);
         $more = array_values(array_filter($svc->posts((int) $site['id'], 1, 4), fn ($x) => $x['slug'] !== $p['slug']));
-        $ld = ['@context' => 'https://schema.org', '@type' => 'BlogPosting', 'headline' => mb_substr($p['title'], 0, 110), 'description' => (string) $p['excerpt'], 'datePublished' => date('c', strtotime($p['published_at'])), 'dateModified' => date('c', strtotime($p['updated_at'])),
+        $desc = (string) ($p['excerpt'] ?: mb_substr(trim(strip_tags($p['html'])), 0, 155));
+        $ld = ['@context' => 'https://schema.org', '@type' => 'BlogPosting', 'headline' => mb_substr($p['title'], 0, 110), 'description' => $desc, 'datePublished' => date('c', strtotime($p['published_at'])), 'dateModified' => date('c', strtotime($p['updated_at'])),
             'mainEntityOfPage' => $canon, 'inLanguage' => $lang, 'author' => ['@type' => 'Organization', 'name' => $site['name'], 'url' => $site['main_url']], 'publisher' => ['@type' => 'Organization', 'name' => $site['name'], 'url' => $site['main_url']] + (!empty($site['logo_url']) ? ['logo' => ['@type' => 'ImageObject', 'url' => $site['logo_url']]] : [])]
             + ($p['image_url'] ? ['image' => $p['image_url']] : []);
         $head = '<script type="application/ld+json">' . json_encode($ld, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) . '</script>'
             . '<meta property="og:type" content="article">' . ($p['image_url'] ? '<meta property="og:image" content="' . self::e($p['image_url']) . '">' : '');
-        $body = '<article class="hb-art"><a class="hb-back" href="' . self::e($local ?: '/') . '">← ' . $T['home'] . '</a>'
+        $body = '<article class="hb-art"><a class="hb-back" href="' . self::e($local ?: '/') . '">' . self::arrow($lang, 'back') . ' ' . $T['home'] . '</a>'
             . '<h1 dir="auto">' . self::e($p['title']) . '</h1><div class="hb-meta">' . self::e(self::date($p['published_at'], $lang)) . ' · ' . self::minutes(strlen($p['html'])) . ' ' . $T['min'] . '</div>'
-            . ($p['image_url'] ? '<img class="hb-cover" src="' . self::e($p['image_url']) . '" alt="' . self::e($p['title']) . '">' : '')
-            . '<div class="hb-body" dir="auto">' . $p['html'] . '</div>'
+            . ($p['image_url'] ? '<img class="hb-cover" src="' . self::e($p['image_url']) . '" alt="' . self::e($p['title']) . '" width="1200" height="675" fetchpriority="high" decoding="async">' : '')
+            . '<div class="hb-body" dir="auto">' . self::lazyImages((string) $p['html']) . '</div>'
             . '<aside class="hb-cta"><div><b>' . $T['cta_t'] . '</b><p>' . $T['cta_b'] . '</p></div><a href="' . self::e(self::utm((string) $site['main_url'], 'article_cta')) . '">' . $T['cta'] . ' →</a></aside></article>';
         if ($more) $body .= '<h2 class="hb-h">' . $T['more'] . '</h2><div class="hb-grid">' . implode('', array_map(fn ($x) => $this->card($x, $local, $lang), array_slice($more, 0, 3))) . '</div>';
-        $this->page($blog, $site, $lang, $p['title'] . ' | ' . $site['name'], (string) ($p['excerpt'] ?: mb_substr(trim(strip_tags($p['html'])), 0, 155)), $canon, $body, $head);
+        $this->page($blog, $site, $lang, $p['title'] . ' | ' . $site['name'], $desc, $canon, $body, $head);
     }
 
     /** GET /stories/{handle}/feed */
@@ -156,8 +172,9 @@ class HostedBlogController extends Controller
         [$svc, $blog, $site] = $this->resolve($params);
         $base = HostedBlogService::baseUrl($blog);
         header('Content-Type: application/rss+xml; charset=utf-8');
+        $feedLang = (string) ($svc->posts((int) $site['id'], 1, 1)[0]['lang'] ?? '');
         $x = fn ($s) => htmlspecialchars((string) $s, ENT_XML1 | ENT_QUOTES, 'UTF-8');
-        echo '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>' . $x($site['name']) . '</title><link>' . $x($base) . '</link><description>' . $x($site['name']) . '</description>';
+        echo '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>' . $x($site['name']) . '</title><link>' . $x($base) . '</link><description>' . $x($site['name']) . '</description>' . ($feedLang ? '<language>' . $x($feedLang) . '</language>' : '');
         foreach ($svc->posts((int) $site['id'], 1, 30) as $p) {
             echo '<item><title>' . $x($p['title']) . '</title><link>' . $x($base . '/' . rawurlencode($p['slug'])) . '</link><guid>' . $x($base . '/' . rawurlencode($p['slug'])) . '</guid><pubDate>' . date(DATE_RSS, strtotime($p['published_at'])) . '</pubDate><description>' . $x($p['excerpt']) . '</description></item>';
         }
@@ -323,7 +340,7 @@ class HostedBlogController extends Controller
         . '.hb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:20px}.hb-card{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;text-decoration:none;color:var(--ink);display:flex;flex-direction:column;transition:transform .15s,box-shadow .15s}.hb-card:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(20,32,46,.08)}'
         . '.hb-card img,.hb-card .ph{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:linear-gradient(135deg,#e7f3f1,#f5efe3)}.hb-card div{padding:16px 18px 18px}.hb-card small{color:var(--mut);font-size:13px}.hb-card h3{font-size:18px;line-height:1.35;margin:6px 0 8px}.hb-card p{color:var(--mut);font-size:15px;line-height:1.6;margin:0 0 10px}.hb-card .go{color:var(--acc);font-weight:600;font-size:14px}'
         . '.hb-pager{display:flex;justify-content:space-between;margin:28px 0}.hb-art{max-width:740px;margin:0 auto;padding:30px 0 10px}.hb-back{font-size:14px;text-decoration:none}.hb-art h1{font-size:clamp(28px,4.4vw,42px);line-height:1.2;margin:14px 0 8px}.hb-meta{color:var(--mut);font-size:14px;margin-bottom:22px}'
-        . '.hb-cover{width:100%;border-radius:16px;margin:0 0 26px;aspect-ratio:16/9;object-fit:cover}.hb-body h2,.hb-body h3{font-size:26px;line-height:1.3;margin:38px 0 10px}.hb-body h4{font-size:20px;line-height:1.35;margin:28px 0 8px}.hb-body ul,.hb-body ol{padding-inline-start:24px}.hb-body li{margin:6px 0}.hb-body li::marker{color:var(--acc)}.hb-body img{max-width:100%;border-radius:12px}.hb-body table{border-collapse:collapse;width:100%;font-size:15px}.hb-body td,.hb-body th{border:1px solid var(--line);padding:8px}.hb-body blockquote{margin:24px 0;padding:12px 20px;border-inline-start:4px solid var(--acc);background:#eef6f5;border-radius:0 12px 12px 0;color:var(--ink)}.hb-body blockquote p{margin:0}'
+        . '.hb-cover{width:100%;border-radius:16px;margin:0 0 26px;aspect-ratio:16/9;object-fit:cover}.hb-body h2,.hb-body h3{font-size:26px;line-height:1.3;margin:38px 0 10px}.hb-body h4{font-size:20px;line-height:1.35;margin:28px 0 8px}.hb-body ul,.hb-body ol{padding-inline-start:24px}.hb-body li{margin:6px 0}.hb-body li::marker{color:var(--acc)}.hb-body img{max-width:100%;border-radius:12px}.hb-body table{border-collapse:collapse;width:100%;font-size:15px;display:block;overflow-x:auto}.hb-body pre{overflow-x:auto}.hb-body{overflow-wrap:anywhere}.hb-body td,.hb-body th{border:1px solid var(--line);padding:8px}.hb-body blockquote{margin:24px 0;padding:12px 20px;border-inline-start:4px solid var(--acc);background:#eef6f5;border-radius:12px;color:var(--ink)}.hb-body blockquote p{margin:0}'
         . '.hb-cta{margin:40px 0 10px;background:#0f2a2a;color:#fff;border-radius:18px;padding:22px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.hb-cta p{margin:4px 0 0;opacity:.8;font-size:15px}.hb-cta a{background:#fff;color:#0f2a2a;text-decoration:none;font-weight:700;padding:11px 20px;border-radius:999px;white-space:nowrap}'
         . '.hb-foot{margin-top:auto;border-top:1px solid var(--line);padding:22px 0;color:var(--mut);font-size:14px;background:#fff}'
         . '@media(max-width:600px){body{font-size:16px}.hb-brand small{display:none}.hb-hero{padding-top:28px}}';

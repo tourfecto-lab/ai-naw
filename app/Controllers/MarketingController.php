@@ -1608,15 +1608,34 @@ HTML;
         return max(1, (int) ceil($words / 200));
     }
 
+    /** رابط المقال (الـ slug العربي لازم يتعمله percent-encode في الـ sitemap والـ JSON-LD والـ canonical) */
+    public static function blogPath(string $slug): string
+    {
+        return '/blog/' . rawurlencode($slug);
+    }
+
+    /** رابط مطلق للصورة (JSON-LD و og:image لازم يكونوا مطلقين) */
+    public static function absoluteUrl(string $url): ?string
+    {
+        $url = trim($url);
+        if ($url === '' || !MarkdownLite::safeUrl($url)) {
+            return null;
+        }
+        if (str_starts_with($url, '//')) {
+            return null;
+        }
+        return str_starts_with($url, '/') ? PublicLayout::baseUrl() . $url : $url;
+    }
+
     private function postCard(array $p): string
     {
         $cover = !empty($p['cover_url']) && MarkdownLite::safeUrl((string) $p['cover_url'])
-            ? '<div class="post-cover"><img src="' . $this->e($p['cover_url']) . '" alt="" loading="lazy"></div>'
+            ? '<div class="post-cover"><img src="' . $this->e($p['cover_url']) . '" alt="" width="640" height="360" loading="lazy" decoding="async"></div>'
             : '<div class="post-cover ph"><span>' . $this->e(mb_substr((string) $p['title'], 0, 1)) . '</span></div>';
         $date = $p['published_at'] ? date('Y-m-d', strtotime((string) $p['published_at'])) : '';
         $excerpt = (string) ($p['excerpt'] ?: mb_substr(MarkdownLite::plain((string) $p['body']), 0, 160));
         $dir = $p['lang'] === 'ar' ? 'rtl' : 'ltr';
-        return '<a class="post-card reveal" href="/blog/' . $this->e($p['slug']) . '" dir="' . $dir . '" lang="' . $this->e($p['lang']) . '">' . $cover . '<div class="post-body">'
+        return '<a class="post-card reveal" href="' . $this->e(self::blogPath((string) $p['slug'])) . '" dir="' . $dir . '" lang="' . $this->e($p['lang']) . '">' . $cover . '<div class="post-body">'
             . '<div class="post-meta"><span>' . $this->e($date) . '</span><span>' . self::readMinutes((string) $p['body']) . ' ' . $this->te(['دقايق قراءة', 'min read']) . '</span></div>'
             . '<h3>' . $this->e($p['title']) . '</h3><p>' . $this->e($excerpt) . '</p></div></a>';
     }
@@ -1637,7 +1656,10 @@ HTML;
             $wl = $cntLang > 0 ? ' AND lang = ?' : '';
             $total = $cntLang > 0 ? $cntLang : (int) ($this->db->query("SELECT COUNT(*) c FROM blog_posts WHERE {$w}")[0]['c'] ?? 0);
             $off = ($page - 1) * $per;
-            $posts = $this->db->query("SELECT id, slug, lang, title, excerpt, body, cover_url, published_at FROM blog_posts WHERE {$w}{$wl} ORDER BY published_at DESC LIMIT {$per} OFFSET {$off}", $args);
+            $posts = $this->db->query("SELECT id, slug, lang, title, excerpt, body, cover_url, published_at FROM blog_posts WHERE {$w}{$wl} ORDER BY published_at DESC, id DESC LIMIT {$per} OFFSET {$off}", $args);
+            if ($page > 1 && !$posts) {
+                return $this->notFound(); // صفحة بعد آخر صفحة: 404 مش "المقالات جاية قريب" بـ 200
+            }
         }
         $grid = '';
         foreach ($posts as $p) {
@@ -1659,6 +1681,7 @@ HTML;
             'title' => $this->t(['المدونة', 'Blog']),
             'description' => $this->t(['مقالات ونصايح لشركات الرحلات والسياحة عن الحجوزات والتسويق وتقييمات العملاء والسيو، علشان تزوّد حجوزاتك وتظهر أكتر في البحث.', 'Articles and practical tips for tour and travel companies on bookings, marketing, customer reviews and SEO, to help you get found and booked more.']),
             'path' => '/blog', 'active' => 'blog', 'body' => $body,
+            'noindex' => $total === 0 || $page > 1,
         ]));
         return [];
     }
@@ -1677,13 +1700,15 @@ HTML;
         }
         $p = $rows[0];
         try {
-            $this->db->exec('UPDATE blog_posts SET views = views + 1 WHERE id = ?', [(int) $p['id']]);
+            // updated_at = updated_at: العدّاد ماينفعش يغيّر "آخر تعديل" (dateModified و lastmod في الـ sitemap)
+            $this->db->exec('UPDATE blog_posts SET views = views + 1, updated_at = updated_at WHERE id = ?', [(int) $p['id']]);
         } catch (Throwable $e) {
         error_log('[MarketingController] ignored error: ' . $e->getMessage());
         }
         $dir = $p['lang'] === 'ar' ? 'rtl' : 'ltr';
         $date = date('Y-m-d', strtotime((string) $p['published_at']));
-        $cover = !empty($p['cover_url']) && MarkdownLite::safeUrl((string) $p['cover_url']) ? '<div class="post-hero-img"><img src="' . $this->e($p['cover_url']) . '" alt=""></div>' : '';
+        $coverAbs = !empty($p['cover_url']) ? self::absoluteUrl((string) $p['cover_url']) : null;
+        $cover = $coverAbs ? '<div class="post-hero-img"><img src="' . $this->e($p['cover_url']) . '" alt="' . $this->e($p['title']) . '" width="1200" height="630" fetchpriority="high" decoding="async"></div>' : '';
         $tags = '';
         foreach (array_filter(array_map('trim', explode(',', (string) $p['tags']))) as $tg) {
             $tags .= '<span>' . $this->e($tg) . '</span>';
@@ -1703,13 +1728,15 @@ HTML;
         $this->out(PublicLayout::render([
             'title' => (string) $p['title'],
             'description' => $desc,
-            'path' => '/blog/' . $p['slug'], 'active' => 'blog', 'body' => $body, 'ogType' => 'article',
-            'ogImage' => !empty($p['cover_url']) && preg_match('#^https?://#', (string) $p['cover_url']) ? (string) $p['cover_url'] : null,
+            'path' => self::blogPath((string) $p['slug']), 'active' => 'blog', 'body' => $body, 'ogType' => 'article',
+            'singleLang' => true, 'contentLang' => (string) $p['lang'],
+            'ogImage' => $coverAbs,
             'jsonld' => [
                 ['@context' => 'https://schema.org', '@type' => 'BlogPosting', 'headline' => (string) $p['title'], 'description' => $desc, 'datePublished' => date('c', strtotime((string) $p['published_at'])),
-                    'dateModified' => date('c', strtotime((string) $p['updated_at'])), 'inLanguage' => $p['lang'], 'mainEntityOfPage' => $base . '/blog/' . $p['slug'],
-                    'publisher' => ['@type' => 'Organization', 'name' => 'Tourfecto']] + (!empty($p['cover_url']) ? ['image' => (string) $p['cover_url']] : []),
-                PublicLayout::breadcrumb([[$this->t(['المدونة', 'Blog']), '/blog'], [(string) $p['title'], '/blog/' . $p['slug']]]),
+                    'dateModified' => date('c', strtotime((string) $p['updated_at'])), 'inLanguage' => $p['lang'], 'mainEntityOfPage' => $base . self::blogPath((string) $p['slug']),
+                    'author' => ['@type' => 'Organization', 'name' => 'Tourfecto', 'url' => $base],
+                    'publisher' => ['@type' => 'Organization', 'name' => 'Tourfecto']] + ($coverAbs ? ['image' => $coverAbs] : []),
+                PublicLayout::breadcrumb([[$this->t(['المدونة', 'Blog']), '/blog'], [(string) $p['title'], self::blogPath((string) $p['slug'])]]),
             ],
         ]));
         return [];

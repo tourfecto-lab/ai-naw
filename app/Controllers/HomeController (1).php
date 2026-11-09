@@ -41,7 +41,7 @@ class HomeController extends Controller
         // مقالات المدونة المنشورة
         try {
             foreach (Database::getInstance()->query("SELECT DISTINCT slug, MAX(updated_at) u FROM blog_posts WHERE status = 'published' AND published_at <= NOW() GROUP BY slug ORDER BY u DESC LIMIT 1000") as $p) {
-                $urlsXml .= "    <url>\n        <loc>" . $x($baseUrl . '/blog/' . $p['slug']) . "</loc>\n        <lastmod>" . date('Y-m-d', strtotime((string) $p['u'])) . "</lastmod>\n        <priority>0.6</priority>\n    </url>\n";
+                $urlsXml .= "    <url>\n        <loc>" . $x($baseUrl . '/blog/' . rawurlencode((string) $p['slug'])) . "</loc>\n        <lastmod>" . date('Y-m-d', strtotime((string) $p['u'])) . "</lastmod>\n        <priority>0.6</priority>\n    </url>\n";
             }
         } catch (Throwable $e) {
             // جدول المدونة لسه ماتعملش

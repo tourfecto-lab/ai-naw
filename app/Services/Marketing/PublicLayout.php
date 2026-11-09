@@ -38,7 +38,14 @@ class PublicLayout
         $desc = (string) ($o['description'] ?? '');
         $path = (string) ($o['path'] ?? strtok($_SERVER['REQUEST_URI'] ?? '/', '?'));
         $base = self::baseUrl();
-        $canonical = $base . $path . ($isAr ? '?lang=ar' : '?lang=en');
+        // صفحة بلغة واحدة (مقال مدونة): الكانونيكال هو الرابط نفسه من غير ?lang، ومفيش hreflang لنسخة مش موجودة
+        $singleLang = !empty($o['singleLang']);
+        $canonical = $base . $path . ($singleLang ? '' : ($isAr ? '?lang=ar' : '?lang=en'));
+        $alternates = $singleLang ? '' : '<link rel="alternate" hreflang="ar" href="' . $e($base . $path . '?lang=ar') . '">' . "
+"
+            . '<link rel="alternate" hreflang="en" href="' . $e($base . $path . '?lang=en') . '">' . "
+"
+            . '<link rel="alternate" hreflang="x-default" href="' . $e($base . $path) . '">';
         $ogImage = (string) ($o['ogImage'] ?? $base . '/assets/brand/og-image.png');
         $active = (string) ($o['active'] ?? '');
         $brand = function_exists('site_brand_html') ? site_brand_html(false) : $e($site);
@@ -104,15 +111,13 @@ class PublicLayout
 <meta name="description" content="{$e($desc)}">
 {$robots}
 <link rel="canonical" href="{$e($canonical)}">
-<link rel="alternate" hreflang="ar" href="{$e($base . $path . '?lang=ar')}">
-<link rel="alternate" hreflang="en" href="{$e($base . $path . '?lang=en')}">
-<link rel="alternate" hreflang="x-default" href="{$e($base . $path)}">
+{$alternates}
 <meta property="og:type" content="{$ogType}">
 <meta property="og:title" content="{$e($fullTitle)}">
 <meta property="og:description" content="{$e($desc)}">
 <meta property="og:url" content="{$e($canonical)}">
 <meta property="og:image" content="{$e($ogImage)}">
-<meta property="og:locale" content="{$e($isAr ? 'ar_EG' : 'en_US')}">
+<meta property="og:locale" content="{$e((($o['contentLang'] ?? $lang) === 'ar') ? 'ar_EG' : 'en_US')}">
 <meta name="twitter:card" content="summary_large_image">
 
 {$favicon}
