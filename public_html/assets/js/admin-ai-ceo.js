@@ -100,7 +100,7 @@
         <h4>${esc(L(d.title))}</h4><p>${esc(L(d.why))}</p>
         ${(d.evidence || []).length ? `<ul class="br-proof">${d.evidence.map(e => `<li dir="auto">${esc(L(e))}</li>`).join('')}</ul>` : ''}
         <p class="br-muted">Impact ${num(sc.impact)} · ROI ${num(sc.roi)} · Urgency ${num(sc.urgency)} · Confidence ${num(sc.confidence)} · Risk ${num(sc.risk)} · Cost ${num(sc.cost)} · Effort ${num(sc.effort)}${(d.dependencies || []).length ? ' · depends on: ' + esc(d.dependencies.join(', ')) : ''}${d.decided_by === null && d.status === 'approved' ? ' · auto-approved' : ''}</p>
-        ${measureLine(d)}
+        ${measureLine(d)}${d.learning ? `<p class="br-muted">Learned from past results of this decision type: ${num(d.learning.improved)} helped, ${num(d.learning.worse)} got worse, ${num(d.learning.unchanged)} no change → priority ×${num(d.learning.weight)}.</p>` : ''}
         <div class="br-actions"><a class="p-btn xs" href="${esc(d.action_url || '#')}">${esc(L(d.action))}</a>${btns}</div></li>`;
     }
 

@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../Brain/BrainSchema.php';
 require_once __DIR__ . '/../Brain/BrainConfig.php';
 require_once __DIR__ . '/PlatformDecisions.php';
+require_once __DIR__ . '/AiCeoMeasure.php';
 
 /**
  * TOURFECTO AI CEO — القرارات والمهام والموافقات، والذاكرة المؤسسية، وسجل الأنشطة، والأوضاع، وزرار الطوارئ.
@@ -59,6 +60,18 @@ final class AiCeoStore
     {
         $now = gmdate('Y-m-d H:i:s');
         $decisions = PlatformDecisions::decide($snapshot);
+        // التعلّم من القياس: نوع القرار اللي نفع قبل كده أولويته أعلى شوية، واللي ساء أقل (0.8–1.2)
+        try {
+            $learning = (new AiCeoMeasure($this->db))->learning();
+        } catch (Throwable $e) {
+            $learning = [];
+        }
+        foreach ($decisions as &$ld) {
+            if (!isset($learning[$ld['key']])) continue;
+            $ld['learning'] = $learning[$ld['key']];
+            $ld['priority'] = round($ld['priority'] * $learning[$ld['key']]['weight'], 2);
+        }
+        unset($ld);
         $seen = [];
         $existing = [];
         foreach ($this->db->query('SELECT id, decision_key, status, done_at FROM aiceo_decisions') ?: [] as $r) $existing[$r['decision_key']] = $r;

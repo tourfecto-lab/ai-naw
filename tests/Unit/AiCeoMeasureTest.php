@@ -58,4 +58,13 @@ final class AiCeoMeasureTest extends TestCase
             $this->assertNull(AiCeoMeasure::value($metric, []), $key);
         }
     }
+
+    public function testLearningWeightIsBoundedAndNeedsTwoVerdicts(): void
+    {
+        $this->assertSame(1.0, AiCeoMeasure::weight(1, 0, 0));
+        $this->assertSame(1.2, AiCeoMeasure::weight(4, 0, 0));
+        $this->assertSame(0.8, AiCeoMeasure::weight(0, 5, 0));
+        $this->assertSame(1.0, AiCeoMeasure::weight(2, 2, 0));
+        $this->assertSame(1.1, AiCeoMeasure::weight(1, 0, 1));
+    }
 }

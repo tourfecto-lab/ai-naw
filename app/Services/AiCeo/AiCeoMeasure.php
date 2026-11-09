@@ -81,6 +81,29 @@ final class AiCeoMeasure
         $this->db = $db ?? Database::getInstance();
     }
 
+    public const MIN_JUDGED = 2;
+
+    /** وزن التعلّم من نتايج القياس: 1 + 0.2 × (نفع − ساء) / عدد الأحكام، بين 0.8 و1.2. أقل من حكمين = من غير أثر. */
+    public static function weight(int $improved, int $worse, int $unchanged): float
+    {
+        $judged = $improved + $worse + $unchanged;
+        if ($judged < self::MIN_JUDGED) return 1.0;
+        return round(max(0.8, min(1.2, 1 + 0.2 * ($improved - $worse) / $judged)), 3);
+    }
+
+    /** @return array<string,array{weight:float,improved:int,worse:int,unchanged:int}> حسب نوع القرار */
+    public function learning(): array
+    {
+        if (!$this->ready()) return [];
+        $out = [];
+        foreach ($this->db->query("SELECT decision_key, SUM(outcome = 'improved') i, SUM(outcome = 'worse') w, SUM(outcome = 'unchanged') u FROM aiceo_measurements WHERE outcome IS NOT NULL GROUP BY decision_key") ?: [] as $r) {
+            $i = (int) $r['i']; $w = (int) $r['w']; $u = (int) $r['u'];
+            $wt = self::weight($i, $w, $u);
+            if ($wt !== 1.0) $out[$r['decision_key']] = ['weight' => $wt, 'improved' => $i, 'worse' => $w, 'unchanged' => $u];
+        }
+        return $out;
+    }
+
     /** لازم الأول. لو السيرفر مارضيش DDL، القياس بيتعطل بس والقرارات تفضل شغالة. */
     public function ready(): bool
     {

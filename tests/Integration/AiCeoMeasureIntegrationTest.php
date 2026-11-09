@@ -82,4 +82,23 @@ final class AiCeoMeasureIntegrationTest extends TestCase
         $this->assertFalse($m->recordBaseline(2, 'sales_postal_address', 'sales', ['errors' => ['errors_24h' => 1]]));
         $this->assertSame([], $m->report()['items']);
     }
+
+    public function testPastResultsChangeThePriorityOfTheSameDecisionType(): void
+    {
+        $m = new AiCeoMeasure($this->db);
+        $store = new AiCeoStore($this->db);
+        $snap = ['customers' => ['healthy' => 1, 'watch' => 0, 'at_risk' => 9, 'paying_at_risk' => 9, 'mrr_at_risk' => 500]];
+        $base = null;
+        foreach ($store->sync($snap) as $d) if ($d['key'] === 'save_at_risk_customers') $base = $d['priority'];
+        $this->assertNotNull($base);
+        // حكمين "نفع" على نفس النوع
+        foreach ([101, 102] as $id) {
+            $m->recordBaseline($id, 'save_at_risk_customers', 'customer_success', $snap);
+        }
+        $this->makeDue();
+        $m->measureDue(['customers' => ['paying_at_risk' => 0]]);
+        $after = null;
+        foreach ($store->sync($snap) as $d) if ($d['key'] === 'save_at_risk_customers') { $after = $d['priority']; $this->assertSame(1.2, $d['learning']['weight']); }
+        $this->assertEqualsWithDelta($base * 1.2, $after, 0.02);
+    }
 }
