@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/BrainLeadFollowups.php';
 require_once __DIR__ . '/BrainSocialDrafts.php';
+require_once __DIR__ . '/BrainSeoReadiness.php';
 
 /**
  * تنفيذ العقل جوه الخدمات نفسها (B2+).
@@ -22,7 +23,7 @@ class BrainActions
     private const DAYS = 30;
 
     /** القرار ← التنفيذ اللي جوه الخدمة */
-    private const ACTIONS = ['reply_negative_reviews' => 'review_drafts', 'follow_up_leads' => 'lead_followups'];
+    private const ACTIONS = ['reply_negative_reviews' => 'review_drafts', 'follow_up_leads' => 'lead_followups', 'seo_autopilot' => 'seo_readiness'];
 
     /** أقصى عدد تقييمات بنفحصها في المرة (بعضها ممكن يكون مش موجود على جوجل) */
     private const POOL = 200;
@@ -54,6 +55,7 @@ class BrainActions
     public function preview(int $uid, string $action, int $wid = 0, string $key = ''): array
     {
         if ($action === 'social_drafts') return (new BrainSocialDrafts($this->db))->preview($uid, $wid, $key);
+        if ($action === 'seo_readiness') return (new BrainSeoReadiness($this->db))->check($uid, $wid);
         if ($action === 'lead_followups') return (new BrainLeadFollowups($this->db, $this->noteWriter))->preview($uid);
         if ($action !== 'review_drafts') throw new InvalidArgumentException('Unknown action');
         $ready = (int) ($this->db->query("SELECT COUNT(*) AS c FROM reviews WHERE user_id = ? AND rating <= 3 AND reply_sent_at IS NULL
@@ -69,6 +71,8 @@ class BrainActions
     public function run(int $uid, string $action, int $limit = self::BATCH, int $wid = 0, string $key = ''): array
     {
         if ($action === 'social_drafts') return (new BrainSocialDrafts($this->db))->run($uid, $wid, $key);
+        // جاهزية السيو قراءة بس: التأكيد والميزانية والتفعيل بيعملهم صاحب الشركة في مركز السيو
+        if ($action === 'seo_readiness') throw new InvalidArgumentException('This action is read-only');
         $limit = max(1, min(self::MAX_DRAFTS, $limit));
         if ($action === 'lead_followups') return (new BrainLeadFollowups($this->db, $this->noteWriter))->run($uid, $limit);
         if ($action !== 'review_drafts') throw new InvalidArgumentException('Unknown action');

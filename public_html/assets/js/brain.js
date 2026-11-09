@@ -23,7 +23,7 @@
     const OUTCOME = { improved: ['✓ اتحسّن', '✓ Improved'], unchanged: ['ماتغيرش', 'No change'], worse: ['اتراجع', 'Got worse'] };
     const num = v => v === null || v === undefined ? '—' : Number(v).toLocaleString('en-US');
     // التنفيذ جوه الخدمة: معاينة الأول (هيحصل إيه وبيكلّف قد إيه)، وبعدين تنفيذ بموافقة صريحة
-    const ACT_LABEL = { review_drafts: ['✍️ جهّز ردود التقييمات', '✍️ Draft the review replies'], lead_followups: ['✍️ جهّز رسائل المتابعة', '✍️ Draft the follow-up messages'], social_drafts: ['✍️ جهّز مسودات بوستات', '✍️ Draft the posts'] };
+    const ACT_LABEL = { review_drafts: ['✍️ جهّز ردود التقييمات', '✍️ Draft the review replies'], lead_followups: ['✍️ جهّز رسائل المتابعة', '✍️ Draft the follow-up messages'], social_drafts: ['✍️ جهّز مسودات بوستات', '✍️ Draft the posts'], seo_readiness: ['🔎 شوف واقف فين', '🔎 See where you stand'] };
     let act = null; // {id, preview?, result?, error?, loading?}
     // مسودات متابعة العملاء المحتملين: قوالب جاهزة من غير ذكاء اصطناعي، بتتحط ملاحظة على العميل في الـ CRM ومفيش حاجة بتتبعت
     function leadBox(d) {
@@ -57,8 +57,25 @@
         <div class="br-actions"><button type="button" class="p-btn xs primary" data-act-run="${d.id}">${t('موافق، جهّز المسودات', 'Approve, prepare the drafts')}</button><button type="button" class="p-btn xs outline" data-act-cancel="1">${t('لأ', 'Cancel')}</button></div></div>`;
     }
 
+    function seoBox(d) {
+      if (act.loading) return `<div class="br-act" role="status">${t('بنفحص…', 'Checking…')}</div>`;
+      if (act.error) return `<div class="br-act error" role="alert">${esc(act.error)}</div>`;
+      const p = act.preview || {};
+      const steps = { on: [t('الطيار الآلي شغال.', 'Autopilot is on.')], profile: [t('الخطوة الجاية: أكد بيانات الشركة في ملف الشركة.', 'Next: confirm your company profile.')], configure: [t('الخطوة الجاية: اضبط إعدادات السيو (عدد الفحوصات وحدود الصرف).', 'Next: set up SEO (checks and spend limits).')], activate: [t('الخطوة الجاية: فعّل الطيار الآلي بعد ما تراجع عرض السعر.', 'Next: activate autopilot after reviewing the quote.')] };
+      const mark = ok => ok ? '✓' : '○';
+      return `<div class="br-act"><b>${t('واقف فين:', 'Where you stand:')}</b><ul>
+        <li>${mark(p.profile_confirmed)} ${t('ملف الشركة مؤكد', 'Company profile confirmed')}</li>
+        <li>${mark(p.configured)} ${t('إعدادات السيو محفوظة', 'SEO set up')}</li>
+        <li>${mark(p.autopilot_on)} ${t('الطيار الآلي شغال', 'Autopilot on')}</li>
+        ${p.plan_cycles_per_month ? `<li>${t(`باقتك: لحد ${num(p.plan_cycles_per_month)} فحص في الشهر، و${num(p.plan_pages_per_check)} صفحة في الفحص.`, `Your plan: up to ${num(p.plan_cycles_per_month)} checks a month, ${num(p.plan_pages_per_check)} pages each.`)}</li>` : ''}
+        ${p.worker_ready ? '' : `<li>${t('المنفّذ في الخلفية مش شغال دلوقتي، فالفحص الأوتوماتيك هيتأخر لحد ما يرجع.', 'The background worker is not running, so automatic checks will wait until it is back.')}</li>`}</ul>
+        <p>${steps[p.next_step] || ''} ${t('التأكيد والميزانية بتاعتك انت، فالعقل مابيغيّرهم ولا بيصرف حاجة.', 'Confirmation and budget are yours to set; the brain changes nothing and spends nothing.')}</p>
+        <a class="p-btn xs primary" href="${esc(p.review_url || '/seo-expert')}">${p.next_step === 'profile' ? t('افتح ملف الشركة', 'Open company profile') : t('افتح مركز السيو', 'Open the SEO hub')}</a></div>`;
+    }
+
     function actionBox(d) {
       if (!act || act.id !== d.id) return '';
+      if (d.service_action === 'seo_readiness') return seoBox(d);
       if (d.service_action === 'social_drafts') return socialBox(d);
       if (d.service_action === 'lead_followups') return leadBox(d);
       if (act.loading) return `<div class="br-act" role="status">${act.progress ? t(`بنكتب الردود… اتكتب ${num(act.progress.done)} من ${num(act.progress.target)}`, `Drafting replies… ${num(act.progress.done)} of ${num(act.progress.target)} done`) : t('بنجهّز…', 'Preparing…')}</div>`;
