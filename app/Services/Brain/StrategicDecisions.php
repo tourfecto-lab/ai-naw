@@ -109,9 +109,11 @@ final class StrategicDecisions
         }
 
         // 5) الحجوزات والرحلات (من إشارات النمو الحقيقية)
+        // رحلة خسرانة بعد التكاليف مانروّجلهاش (قرار الربحية بيتعامل معاها الأول)
+        $lossIds = self::lossMakingIds($s['profitability'] ?? null);
         foreach (($s['growth']['focus_trips'] ?? []) as $t) {
             $name = (string) ($t['name'] ?? '');
-            if ($name === '') continue;
+            if ($name === '' || in_array((int) ($t['id'] ?? 0), $lossIds, true)) continue;
             if (($t['reason'] ?? '') === 'needs_bookings_in_peak') {
                 $add(self::d('promote_peak_' . (int) $t['id'], 'social', 3,
                     ['روّج لـ"' . $name . '" قبل الموسم', 'Promote "' . $name . '" before peak season'],
@@ -166,6 +168,8 @@ final class StrategicDecisions
         foreach (self::growthDecisions($s) as $d) $add($d);
         // 9ب) مراحل الحجز: حجوزات مستنية تأكيد، ونسبة مفقودة عالية
         foreach (self::bookingDecisions($s['bookings'] ?? null) as $d) $add($d);
+        // 9ج) ربحية الرحلات من التكاليف المسجلة (ذكاء الإيرادات)
+        foreach (self::profitabilityDecisions($s['profitability'] ?? null) as $d) $add($d);
         // 10) الأهداف: هدف نشط متأخر عن المسار بقرار يوجّه للخدمة اللي بتأثر على مقياسه
         foreach (self::goalDecisions($goals) as $d) $add($d);
 
@@ -381,6 +385,51 @@ final class StrategicDecisions
         ];
     }
 
+    public const MIN_BOOKINGS_FOR_MARGIN = 3;
+    public const LOW_MARGIN_PERCENT = 10.0;
+
+    /** @return int[] رحلات هامشها سالب (3 حجوزات على الأقل في آخر 90 يوم) */
+    public static function lossMakingIds(?array $p): array
+    {
+        $ids = [];
+        foreach ((array) ($p['trips'] ?? []) as $t) {
+            if ($t['net_profit'] !== null && $t['net_profit'] < 0 && $t['bookings'] >= self::MIN_BOOKINGS_FOR_MARGIN) $ids[] = (int) $t['id'];
+        }
+        return $ids;
+    }
+
+    /**
+     * قرارات الربحية. الأرقام كلها من التكاليف اللي العميل سجلها؛ الرحلة من غير تكاليف مش بتتحسب خسرانة ولا رابحة.
+     * @param array|null $p من BrainProfitability
+     */
+    public static function profitabilityDecisions(?array $p): array
+    {
+        if (!$p) return [];
+        $out = [];
+        $fmt = static fn ($v) => number_format((float) $v, 2, '.', ',') . ' ' . ($p['currency'] ?? '');
+        $n = (int) ($p['missing_costs_count'] ?? 0);
+        if ($n > 0) {
+            $names = implode('، ', array_slice(array_column($p['missing_costs'], 'name'), 0, 3));
+            $out[] = self::d('record_trip_costs', 'data', 2,
+                ['سجّل تكلفة رحلاتك', "Record your trips' costs"],
+                ['من غير تكلفة الفندق والمرشد والمواصلات العقل مايعرفش الرحلة بتكسّب ولا بتخسّر، فمايقدرش ينصحك بالتسعير أو بأنهي رحلة تروّجلها.', 'Without hotel, guide and transport costs the brain cannot tell which trips make money, so it cannot advise on pricing or what to promote.'],
+                [[$n . ' رحلة اتحجزت في آخر 90 يوم ومالهاش تكاليف مسجلة (' . $names . ')', $n . ' trips were booked in the last 90 days with no recorded costs']],
+                '/revenue/intelligence', ['سجّل التكاليف', 'Record costs'], 'profitability.missing_costs_count', $n, 'down');
+        }
+        foreach ($p['trips'] as $t) {
+            if ($t['net_profit'] === null || $t['bookings'] < self::MIN_BOOKINGS_FOR_MARGIN || $t['margin_percent'] === null) continue;
+            $loss = $t['net_profit'] < 0;
+            if (!$loss && $t['margin_percent'] >= self::LOW_MARGIN_PERCENT) continue;
+            $ev = [[$t['bookings'] . ' حجز في آخر 90 يوم: إيراد ' . $fmt($t['revenue']) . '، تكاليف ' . $fmt($t['direct_costs']) . '، عمولات ' . $fmt($t['commission']) . ' = صافي ' . $fmt($t['net_profit']) . ' (هامش ' . $t['margin_percent'] . '%)',
+                $t['bookings'] . ' bookings in 90 days: revenue ' . $fmt($t['revenue']) . ', costs ' . $fmt($t['direct_costs']) . ', commissions ' . $fmt($t['commission']) . ' = net ' . $fmt($t['net_profit']) . ' (' . $t['margin_percent'] . '% margin)']];
+            $out[] = self::d(($loss ? 'loss_trip_' : 'low_margin_trip_') . (int) $t['id'], 'acquisition', $loss ? 3 : 2,
+                [$loss ? 'رحلة "' . $t['name'] . '" بتخسّر' : 'هامش رحلة "' . $t['name'] . '" ضعيف', $loss ? 'The trip "' . $t['name'] . '" is losing money' : 'The trip "' . $t['name'] . '" has a thin margin'],
+                ['كل حجز جديد فيها ' . ($loss ? 'بيزوّد الخسارة' : 'بيكسّب قليل') . '. راجع السعر أو التكاليف قبل ما تروّجلها، والعقل مش هيقترح ترويجها لحد ما الهامش يتحسن.', 'Each new booking ' . ($loss ? 'adds to the loss' : 'earns little') . '. Review price or costs before promoting it; the brain will not suggest promoting it until the margin improves.'],
+                $ev, '/revenue/intelligence', ['راجع الربحية', 'Review profitability'], 'profitability.trip.' . (int) $t['id'] . '.margin', $t['margin_percent'], 'up');
+        }
+        return $out;
+    }
+
     /** الخدمة اللي بتأثر على كل مجال، لما هدف يتأخر */
     private const GOAL_URL = ['acquisition' => '/crm', 'reputation' => '/reputation/reviews', 'seo' => '/seo-expert', 'social' => '/social#plan', 'whatsapp' => '/chat'];
     private const GOAL_NAME = [
@@ -423,6 +472,10 @@ final class StrategicDecisions
     {
         if (preg_match('/^trip\.(\d+)\.(recent|upcoming)$/', $key, $m)) {
             foreach (($s['growth']['focus_trips'] ?? []) as $t) if ((int) $t['id'] === (int) $m[1]) return (float) $t[$m[2]];
+            return null;
+        }
+        if (preg_match('/^profitability\.trip\.(\d+)\.margin$/', $key, $m)) {
+            foreach (($s['profitability']['trips'] ?? []) as $t) if ((int) $t['id'] === (int) $m[1]) return $t['margin_percent'] === null ? null : (float) $t['margin_percent'];
             return null;
         }
         $v = $s;

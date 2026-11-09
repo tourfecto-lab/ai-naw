@@ -3,6 +3,7 @@
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../app/Services/Brain/StrategicDecisions.php';
+require_once __DIR__ . '/../../app/Services/Brain/BrainProfitability.php';
 
 /** قرارات العقل: مبنية على أرقام مقاسة بس، ومرتبة حسب الأثر والهدف ونتايج الشركة */
 class StrategicDecisionsTest extends TestCase
@@ -110,5 +111,60 @@ class StrategicDecisionsTest extends TestCase
         $this->assertSame(21, StrategicDecisions::measureAfterDays('seo'));
         $this->assertSame(3, StrategicDecisions::measureAfterDays('whatsapp'));
         $this->assertSame(7, StrategicDecisions::measureAfterDays('unknown_area'));
+    }
+
+    private function profit(array $trips): array
+    {
+        $missing = array_values(array_filter($trips, static fn ($t) => $t['net_profit'] === null));
+        return ['currency' => 'USD', 'coverage_percent' => 50.0, 'trips' => $trips, 'missing_costs' => $missing, 'missing_costs_count' => count($missing)];
+    }
+
+    private function trip(int $id, string $name, int $bookings, ?float $net, ?float $margin): array
+    {
+        return ['id' => $id, 'name' => $name, 'bookings' => $bookings, 'revenue' => 1000.0, 'direct_costs' => 900.0, 'commission' => 150.0, 'net_profit' => $net, 'margin_percent' => $margin];
+    }
+
+    public function testMissingCostsAskTheOwnerToRecordThem(): void
+    {
+        $d = StrategicDecisions::decide($this->snapshot(['profitability' => $this->profit([$this->trip(5, 'Nile', 4, null, null)])]));
+        $this->assertContains('record_trip_costs', $this->keys($d));
+        $this->assertNotContains('loss_trip_5', $this->keys($d), 'no cost recorded is not a loss');
+    }
+
+    public function testLossMakingTripGetsADecisionAndIsNotPromoted(): void
+    {
+        $s = $this->snapshot([
+            'profitability' => $this->profit([$this->trip(5, 'Nile', 4, -50.0, -5.0), $this->trip(6, 'Siwa', 4, 300.0, 30.0)]),
+            'growth' => ['focus_trips' => [['id' => 5, 'name' => 'Nile', 'reason' => 'needs_bookings_in_peak', 'upcoming' => 1], ['id' => 6, 'name' => 'Siwa', 'reason' => 'needs_bookings_in_peak', 'upcoming' => 1]]],
+        ]);
+        $keys = $this->keys(StrategicDecisions::decide($s));
+        $this->assertContains('loss_trip_5', $keys);
+        $this->assertNotContains('promote_peak_5', $keys, 'never promote a trip that loses money');
+        $this->assertContains('promote_peak_6', $keys);
+        $this->assertNotContains('loss_trip_6', $keys);
+        $this->assertSame(-5.0, StrategicDecisions::metricValue($s, 'profitability.trip.5.margin'));
+        $this->assertNull(StrategicDecisions::metricValue($s, 'profitability.trip.99.margin'));
+    }
+
+    public function testThinMarginAndSmallSamples(): void
+    {
+        $keys = $this->keys(StrategicDecisions::decide($this->snapshot(['profitability' => $this->profit([
+            $this->trip(1, 'Thin', 5, 40.0, 4.0), $this->trip(2, 'Healthy', 5, 300.0, 30.0), $this->trip(3, 'Too few bookings', 2, -100.0, -10.0),
+        ])])));
+        $this->assertContains('low_margin_trip_1', $keys);
+        $this->assertNotContains('low_margin_trip_2', $keys);
+        $this->assertNotContains('loss_trip_3', $keys, 'two bookings are not enough to call a loss');
+    }
+
+    public function testProfitabilitySummaryKeepsNullMarginsAndSkipsManualProducts(): void
+    {
+        $r = BrainProfitability::summarize(['has_data' => true, 'currency' => 'USD', 'coverage_percent' => 50.0, 'products' => [
+            ['product_id' => 5, 'product_name' => 'A', 'bookings' => 3, 'revenue' => 100, 'direct_costs' => 0, 'commission' => 0, 'net_profit' => null, 'margin_percent' => null],
+            ['product_id' => null, 'product_name' => 'Manual', 'bookings' => 3, 'revenue' => 100, 'direct_costs' => 0, 'commission' => 0, 'net_profit' => 10, 'margin_percent' => 10],
+        ]]);
+        $this->assertSame(1, $r['missing_costs_count']);
+        $this->assertCount(1, $r['trips']);
+        $this->assertNull($r['trips'][0]['margin_percent']);
+        $this->assertNull(BrainProfitability::summarize(['has_data' => false]));
     }
 }
