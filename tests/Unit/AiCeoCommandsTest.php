@@ -92,4 +92,11 @@ final class AiCeoCommandsTest extends TestCase
             $this->assertNotSame($name, AiCeoCommands::describe($name, $p, 'عميل (#1)'), $name);
         }
     }
+
+    public function testListCustomersSegmentIsWhitelisted(): void
+    {
+        $this->assertSame('past_due', AiCeoCommands::normalize(['name' => 'list_customers', 'params' => ['segment' => 'past_due']])['params']['segment']);
+        $this->expectException(InvalidArgumentException::class);
+        AiCeoCommands::normalize(['name' => 'list_customers', 'params' => ['segment' => "x'; DROP TABLE users"]]);
+    }
 }

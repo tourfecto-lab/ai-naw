@@ -16,6 +16,7 @@ final class AiCeoCommands
     /** اسم الإجراء => [النوع، المعاملات المطلوبة] */
     public const ACTIONS = [
         'find_customer' => ['read', ['q']],
+        'list_customers' => ['read', ['segment']],
         'customer_overview' => ['read', ['customer']],
         'diagnose_complaint' => ['read', ['customer']],
         'extend_trial' => ['write', ['customer', 'days']],
@@ -25,6 +26,8 @@ final class AiCeoCommands
         'email_customer' => ['write', ['customer', 'subject', 'body']],
         'add_backlog' => ['write', ['service', 'problem']],
     ];
+
+    public const SEGMENTS = ['at_risk', 'past_due', 'unprofitable', 'paying', 'watch'];
 
     // ------------------------------------------------------------------ منطق نقي
 
@@ -50,6 +53,7 @@ final class AiCeoCommands
             $clean['service'] = mb_substr($clean['service'], 0, 80);
             $clean['problem'] = mb_substr($clean['problem'], 0, 500);
         }
+        if ($name === 'list_customers' && !in_array($clean['segment'], self::SEGMENTS, true)) throw new InvalidArgumentException('الشريحة لازم تكون وحدة من: ' . implode(', ', self::SEGMENTS));
         if ($name === 'diagnose_complaint' && isset($p['complaint'])) $clean['complaint'] = mb_substr(trim((string) $p['complaint']), 0, 1000);
         return ['name' => $name, 'params' => $clean];
     }
@@ -127,7 +131,7 @@ final class AiCeoCommands
     {
         $names = implode(', ', array_keys(self::ACTIONS));
         return "You are the command planner of TOURFECTO AI CEO, the assistant of the platform owner. Turn the owner's request into actions from this fixed list ONLY: {$names}.\n"
-            . "Params: find_customer{q}; customer_overview{customer}; diagnose_complaint{customer,complaint}; extend_trial{customer,days 1-90}; grant_plan{customer,plan,days 1-90}; suspend_user{customer}; activate_user{customer}; "
+            . "Params: find_customer{q}; list_customers{segment: at_risk|past_due|unprofitable|paying|watch}; customer_overview{customer}; diagnose_complaint{customer,complaint}; extend_trial{customer,days 1-90}; grant_plan{customer,plan,days 1-90}; suspend_user{customer}; activate_user{customer}; "
             . "email_customer{customer,subject,body}; add_backlog{service,problem,improvement,severity}. 'customer' is an email, a company name or a numeric id exactly as the owner wrote it.\n"
             . "A complaint from a customer -> diagnose_complaint first. A change to the platform itself (a feature, a fix, a page) -> add_backlog. If the owner only asks a question or wants an analysis (why, how many, what should we do), return an EMPTY reply and no actions: another module answers from the platform data. If the request is an action that is not in the list, say so in reply and return no actions. Never invent customers, emails or ids.\n"
             . "Return ONLY JSON: {\"reply\": \"one or two short sentences in the owner's language (Egyptian Arabic if they wrote Arabic)\", \"actions\": [{\"name\": \"...\", \"params\": {...}}]}\n\n"
@@ -224,6 +228,13 @@ final class AiCeoCommands
             $q = $p['q'];
             $rows = $this->db->query("SELECT id, email, company_name, status FROM users WHERE deleted_at IS NULL AND role NOT IN ('admin','super_admin') AND (email LIKE ? OR company_name LIKE ?) ORDER BY id DESC LIMIT 8", ['%' . $q . '%', '%' . $q . '%']) ?: [];
             return ['title' => 'نتيجة البحث عن «' . $q . '»', 'lines' => $rows ? array_map(fn ($r) => '#' . $r['id'] . ' ' . ($r['company_name'] ?: '-') . ' · ' . $r['email'] . ' · ' . $r['status'], $rows) : ['مفيش نتايج.']];
+        }
+        if ($name === 'list_customers') {
+            $seg = $p['segment'] === 'past_due' ? 'all' : $p['segment'];
+            $items = (new CustomerHealthService($this->db))->list($seg, '', 200)['items'] ?? [];
+            if ($p['segment'] === 'past_due') $items = array_values(array_filter($items, static fn ($i) => ($i['status'] ?? '') === 'past_due'));
+            $lines = array_map(static fn ($i) => '#' . $i['id'] . ' ' . $i['name'] . ' · ' . ($i['plan'] ?: '-') . ' · MRR ' . $i['mrr'] . ' · صحة ' . $i['score'] . ($i['reasons'] ? ' · ' . implode('، ', array_slice($i['reasons'], 0, 2)) : ''), array_slice($items, 0, 10));
+            return ['title' => 'عملاء: ' . $p['segment'] . ' (' . count($items) . ')', 'lines' => $lines ?: ['مفيش عملاء في الشريحة دي.']];
         }
         $u = $this->resolveCustomer($p['customer']);
         $f = $this->facts($u);

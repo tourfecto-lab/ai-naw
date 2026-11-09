@@ -132,4 +132,13 @@ final class AiCeoCommandsIntegrationTest extends TestCase
         $this->assertSame('executed', $r['status']);
         $this->assertNotEmpty($this->db->query("SELECT 1 FROM aiceo_dev_backlog WHERE problem = 'Add a coupon field'"));
     }
+
+    public function testListCustomersRunsAgainstTheDatabase(): void
+    {
+        $ai = fn () => json_encode(['reply' => '', 'actions' => [['name' => 'list_customers', 'params' => ['segment' => 'past_due']]]]);
+        $r = (new AiCeoCommands($this->db, $ai))->handle('مين متأخر في الدفع؟', [], 1);
+        $this->assertSame('list_customers', $r['results'][0]['action']);
+        $this->assertNotEmpty($r['results'][0]['lines']);
+        $this->assertSame([], $r['errors']);
+    }
 }
