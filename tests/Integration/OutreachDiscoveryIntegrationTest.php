@@ -160,6 +160,8 @@ final class OutreachDiscoveryIntegrationTest extends TestCase
     protected function setUp(): void
     {
         // المتحكم بقى بيطلب CSRF (Controller::verifyCsrf بيقرأ هيدر X-CSRF-Token زي Panel.fetchJSON)
+        // توكن قديم متسرّب من اختبار تاني في $_POST/$_REQUEST بياخد أولوية على الهيدر (ترتيب عشوائي)
+        unset($_POST['csrf_token'], $_GET['csrf_token'], $_REQUEST['csrf_token']);
         $_SERVER['HTTP_X_CSRF_TOKEN'] = Csrf::token();
         $pdo = $this->db();
         if ($pdo === null) {

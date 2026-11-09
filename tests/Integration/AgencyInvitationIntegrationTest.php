@@ -142,7 +142,7 @@ final class AgencyInvitationIntegrationTest extends TestCase
             return;
         }
         $this->cleanup();
-        unset($_SESSION['user'], $_POST['token'], $_POST['email']);
+        unset($_SESSION['user'], $_POST['token'], $_POST['email'], $_POST['name'], $_POST['csrf_token'], $_SERVER['CONTENT_TYPE']);
     }
 
     private function cleanup(): void
@@ -385,7 +385,7 @@ final class AgencyInvitationIntegrationTest extends TestCase
     public function testCreateInvitationEndpointRequiresCsrf(): void
     {
         $this->sessionAs(self::OWNER);
-        unset($_POST['csrf_token']);
+        unset($_POST['csrf_token'], $_GET['csrf_token'], $_REQUEST['csrf_token'], $_SERVER['HTTP_X_CSRF_TOKEN']);
         $_POST['email'] = 'client@tourfecto.test';
         $res = (new AgencyController())->createInvitation(['id' => self::AGENCY]);
         $this->assertSame(419, $res['code']);
@@ -394,7 +394,7 @@ final class AgencyInvitationIntegrationTest extends TestCase
     public function testWriteEndpointsRequireCsrf(): void
     {
         $this->sessionAs(self::OWNER);
-        unset($_POST['csrf_token']);
+        unset($_POST['csrf_token'], $_GET['csrf_token'], $_REQUEST['csrf_token'], $_SERVER['HTTP_X_CSRF_TOKEN']);
         $_POST['email'] = 'client@tourfecto.test';
         $_POST['name'] = 'X';
         $ctrl = new AgencyController();
