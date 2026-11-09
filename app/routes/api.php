@@ -550,6 +550,10 @@ $router->get('/api/wallet/history', 'WalletController', 'getHistory', ['AuthMidd
 $router->post('/api/wallet/deposit', 'WalletController', 'requestDeposit', ['AuthMiddleware']);
 $router->post('/api/wallet/subscribe', 'WalletController', 'subscribeWithBalance', ['AuthMiddleware']);
 $router->post('/api/wallet/coupon/validate', 'WalletController', 'validateCoupon', ['AuthMiddleware']);
+$router->get('/api/referral', 'BillingExtrasController', 'referralInfo', ['AuthMiddleware']);
+$router->get('/api/admin/billing-extras', 'BillingExtrasController', 'adminData', ['AuthMiddleware','AdminMiddleware']);
+$router->post('/api/admin/billing-extras/settings', 'BillingExtrasController', 'adminSaveSettings', ['AuthMiddleware','AdminMiddleware']);
+$router->post('/api/admin/billing-extras/referral/{id}/{action}', 'BillingExtrasController', 'adminReferralAction', ['AuthMiddleware','AdminMiddleware']);
 $router->post('/api/subscription/upgrade', 'SubscriptionController', 'upgrade', ['AuthMiddleware']);
 $router->get('/api/subscription/plans', 'SubscriptionController', 'getPlans');
 $router->get('/api/subscription/invoices', 'SubscriptionController', 'getInvoices', ['AuthMiddleware']);

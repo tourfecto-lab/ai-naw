@@ -73,7 +73,7 @@ class BillingManager
             $paymentMethod = $options['payment_method'] ?? null;
             $transactionId = $options['transaction_id'] ?? null;
             $paidAtSql = ($status === 'paid') ? 'NOW()' : 'NULL';
-            $subtotal = $options['subtotal'] ?? $amount;
+            $subtotal = $options['net_subtotal'] ?? $options['subtotal'] ?? $amount;
             $taxCountry = $options['tax_country'] ?? null;
             $taxType = $options['tax_type'] ?? null;
             $taxAmount = $options['tax_amount'] ?? null;
@@ -385,6 +385,9 @@ class BillingManager
      */
     private function generateInvoiceNumber(): string
     {
+        if (class_exists('InvoiceNumberer')) {
+            return InvoiceNumberer::next($this->db);
+        }
         return 'INV-' . date('Ymd') . '-' . strtoupper(substr(uniqid(), -6));
     }
 

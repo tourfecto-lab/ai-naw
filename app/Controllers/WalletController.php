@@ -138,7 +138,7 @@ class WalletController extends Controller
         $price=$quote['charge'];$isChange=$quote['change'];
         $cur = Subscription::activeSubscriptionRow((int) $this->user['id']);
         $scheduled = WalletService::isScheduledDowngrade($cur, $quote, (float) $plan['price_' . $planType]);
-        if ($this->get('quote_only',false)) return $this->success(['price'=>$price,'ends_at'=>$quote['end'],'is_plan_change'=>$isChange,'preserve_usage'=>$quote['preserve'],'renewal_price'=>(float)$plan['price_'.$planType],'downgrade_refund'=>false,'scheduled'=>$scheduled,'effective_at'=>$scheduled ? substr((string) $cur['current_period_end'], 0, 10) : null]);
+        if ($this->get('quote_only',false)) return $this->success(['price'=>$price,'ends_at'=>$quote['end'],'is_plan_change'=>$isChange,'preserve_usage'=>$quote['preserve'],'renewal_price'=>(float)$plan['price_'.$planType],'proration'=>ProrationCalculator::preview($quote),'downgrade_refund'=>false,'scheduled'=>$scheduled,'effective_at'=>$scheduled ? substr((string) $cur['current_period_end'], 0, 10) : null]);
         $r = (new CouponService())->evaluate((string) $this->get('code', ''), (int) $this->user['id'], $planKey, $price, $isChange);
         if (empty($r['ok'])) {
             return $this->error($r['error'] ?? 'كود غير صالح', 422);

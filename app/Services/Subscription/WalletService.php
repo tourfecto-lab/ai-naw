@@ -302,17 +302,8 @@ class WalletService
 
     public static function subscriptionQuote(?array $current, array $plan, string $cycle): array
     {
-        $price=(float)$plan['price_'.$cycle]; $now=date('Y-m-d H:i:s');
-        $end=SubscriptionPeriod::nextPeriodEnd($now,$cycle);
-        // تجربة / متأخر / منحة مجانية من الأدمن: الاشتراك المدفوع بيبدأ فترة جديدة بسعره كامل (مش «تغيير باقة» بفرق)
-        if (!$current || in_array($current['lifecycle_status']??$current['status']??'', ['trialing','past_due'],true) || (string)($current['payment_gateway']??'')==='admin_grant') return ['charge'=>$price,'change'=>false,'end'=>$end,'preserve'=>false,'credit'=>0.0];
-        $oldKey=(string)$current['plan_name'];$oldCycle=(string)$current['plan_type'];
-        if ($oldKey===$plan['id'] && $oldCycle===$cycle) return ['charge'=>0.0,'change'=>true,'end'=>$current['current_period_end'],'preserve'=>true,'same'=>true,'credit'=>0.0];
-        $start=strtotime($current['current_period_start']);$finish=strtotime($current['current_period_end']);
-        $ratio=$finish>$start ? max(0,min(1,($finish-time())/($finish-$start))) : 0;
-        if ($oldCycle===$cycle) return ['charge'=>round(max(0,$price-(float)$current['price'])*$ratio,2),'change'=>true,'end'=>$current['current_period_end'],'preserve'=>true,'credit'=>0.0];
-        $credit=round((float)$current['price']*$ratio,2);
-        return ['charge'=>round(max(0,$price-$credit),2),'change'=>true,'end'=>$end,'preserve'=>false,'credit'=>$credit];
+        // الحساب بالـ cents في ProrationCalculator (مرجع واحد للمعاينة والخصم الفعلي)
+        return ProrationCalculator::compute($current, $plan, $cycle);
     }
 
     public function subscribeWithBalance(int $userId, string $planKey, string $planType, ?string $idempotencyKey = null, ?string $couponCode = null, ?float $expectedCharge = null): array
@@ -389,7 +380,7 @@ class WalletService
         }
 
         try {
-            return $this->db->transaction(function () use ($userId, $planKey, $planType, $plan, $newPrice, $oldPrice, $chargeAmount, $isPlanChange, $currentRow, $idempotencyKey, $coupon, $quote) {
+            $result = $this->db->transaction(function () use ($userId, $planKey, $planType, $plan, $newPrice, $oldPrice, $chargeAmount, $isPlanChange, $currentRow, $idempotencyKey, $coupon, $quote) {
                 // قفل صف المستخدم - نفس تصحيح Section 6 المطبّق في
                 // chargeForUsage(): بيمنع سباق بين تغيير باقة وخصم
                 // pay-as-you-go متزامنين لنفس العميل. الفحص فوق (قبل
@@ -571,6 +562,8 @@ class WalletService
                     'coupon' => $coupon ? $coupon['code'] : null,
                 ];
             });
+            $this->afterPaidCommit($userId, $chargeAmount, $planKey, $result);
+            return $result;
         } catch (Exception $e) {
             // مفتاح idempotency مكرر = نفس الطلب اتبعت قبل كده ونفّذ بنجاح -
             // نرجّع النتيجة الحالية بدل ما نخصم تاني أو نرجّع خطأ مربك.
@@ -592,6 +585,28 @@ class WalletService
             }
             Logger::error('subscribeWithBalance Error', ['user_id' => $userId, 'message' => $e->getMessage()]);
             return ['success' => false, 'error' => 'تعذر إنشاء الاشتراك - تواصل مع الدعم الفني'];
+        }
+    }
+
+    /** بعد الـ commit بس: إيميل الفاتورة الضريبية + مكافأة الإحالة. فشلهم عمره ما يأثر على الدفع. */
+    private function afterPaidCommit(int $userId, float $charged, string $planKey, array $result): void
+    {
+        if ($charged <= 0 || empty($result['success']) || !empty($result['duplicate_request'])) {
+            return;
+        }
+        try {
+            if (class_exists('TaxInvoiceService')) {
+                TaxInvoiceService::emailLatestPaid($userId);
+            }
+        } catch (Throwable $e) {
+            Logger::warning('Invoice email failed after payment', ['user_id' => $userId, 'error' => $e->getMessage()]);
+        }
+        try {
+            if (class_exists('ReferralService')) {
+                (new ReferralService($this->db))->onPaidPlan($userId, BillingMoney::toCents($charged), $planKey);
+            }
+        } catch (Throwable $e) {
+            Logger::warning('Referral reward failed after payment', ['user_id' => $userId, 'error' => $e->getMessage()]);
         }
     }
 
@@ -1590,16 +1605,19 @@ class WalletService
             $taxCountry = null;
             $taxType = null;
             $taxAmount = null;
+            $taxSubtotal = null;
             try {
                 if (class_exists('BillingProfile') && class_exists('TaxService')) {
                     $profile = BillingProfile::forUser($userId);
                     $country = $profile ? $profile->getAttribute('country') : null;
                     if ($country) {
-                        $tax = (new TaxService())->computeTax($amount, $country);
+                        // الضريبة مشمولة في السعر المخصوم (مفيش مبلغ بيتضاف): الصافي = subtotal والضريبة = tax_amount
+                        $tax = (new TaxService())->splitInclusive(BillingMoney::toCents($amount), $country);
                         if ($tax['configured']) {
                             $taxCountry = $tax['country_code'];
                             $taxType = $tax['tax_type'];
-                            $taxAmount = $tax['tax_amount'];
+                            $taxAmount = BillingMoney::fromCents($tax['tax_cents']);
+                            $taxSubtotal = BillingMoney::fromCents($tax['net_cents']);
                         }
                     }
                 }
@@ -1623,6 +1641,7 @@ class WalletService
                 'transaction_id' => $chargeTx ? 'wallet_tx_' . $chargeTx->getAttribute('id') : 'wallet_free_sub_' . (int)(Subscription::activeSubscriptionRow($userId)['id']??0),
                 'currency'=>'USD',
                 'subtotal' => $amount,
+                'net_subtotal' => $taxSubtotal ?? $amount,
                 'tax_country' => $taxCountry,
                 'tax_type' => $taxType,
                 'tax_amount' => $taxAmount,

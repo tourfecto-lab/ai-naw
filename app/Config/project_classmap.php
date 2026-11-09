@@ -1080,4 +1080,11 @@ return [
     'SeoImpactSummary' => dirname(__DIR__,2).'/app/Services/SeoImpact/SeoImpactSummary.php',
     'SeoReportShareService' => dirname(__DIR__,2).'/app/Services/Visibility/SeoReportShareService.php',
     'SeoReportShareController' => dirname(__DIR__,2).'/app/Controllers/SeoReportShareController.php',
+    'BillingMoney' => dirname(__DIR__,2).'/app/Services/Billing/BillingMoney.php',
+    'InvoiceNumberer' => dirname(__DIR__,2).'/app/Services/Billing/InvoiceNumberer.php',
+    'ProrationCalculator' => dirname(__DIR__,2).'/app/Services/Billing/ProrationCalculator.php',
+    'TaxInvoiceService' => dirname(__DIR__,2).'/app/Services/Billing/TaxInvoiceService.php',
+    'ReferralService' => dirname(__DIR__,2).'/app/Services/Billing/ReferralService.php',
+    'LedgerExport' => dirname(__DIR__,2).'/app/Services/Billing/LedgerExport.php',
+    'BillingExtrasController' => dirname(__DIR__,2).'/app/Controllers/BillingExtrasController.php',
 ];

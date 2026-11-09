@@ -298,6 +298,10 @@ $router->get('/support', 'SupportController', 'page', ['AuthMiddleware']);
 $router->get('/admin/support', 'AdminSupportController', 'page', ['AuthMiddleware','AdminMiddleware']);
 $router->get('/plans', 'SubscriptionController', 'showPlans');
 $router->get('/invoice/{id}', 'SubscriptionController', 'showInvoice', ['AuthMiddleware']);
+$router->get('/invoice/{id}/tax', 'BillingExtrasController', 'taxInvoice', ['AuthMiddleware']);
+$router->get('/ref/{code}', 'BillingExtrasController', 'referralLanding', []);
+$router->get('/admin/billing-extras', 'BillingExtrasController', 'adminPage', ['AuthMiddleware','AdminMiddleware']);
+$router->get('/admin/export/ledger', 'BillingExtrasController', 'exportLedger', ['AuthMiddleware','AdminMiddleware']);
 
 // ============================================
 // صفحات الملف الشخصي
