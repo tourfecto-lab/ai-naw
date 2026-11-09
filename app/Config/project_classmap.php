@@ -905,6 +905,7 @@ return [
     'VideoEditing' => dirname(__DIR__,2).'/app/Services/CreativeStudio/VideoEditing.php',
     'VideoScript' => dirname(__DIR__,2).'/app/Models/VideoScript.php',
     'VideoScriptService' => dirname(__DIR__,2).'/app/Services/CreativeStudio/VideoScriptService.php',
+    'VisitorQuality' => dirname(__DIR__,2).'/app/Services/Analytics/VisitorQuality.php',
     'VisitorTrackingMiddleware' => dirname(__DIR__,2).'/app/Middleware/VisitorTrackingMiddleware.php',
     'WalletController' => dirname(__DIR__,2).'/app/Controllers/WalletController.php',
     'WalletGatewayAdapter' => dirname(__DIR__,2).'/app/Services/Payment/WalletGatewayAdapter.php',

@@ -58,6 +58,7 @@
             funnel: 'Signup funnel', plans: 'Recurring revenue by plan', no_plans: 'No active subscriptions',
             'f.signed': 'Signed up', 'f.verified': 'Verified email', 'f.has_site': 'Added a website', 'f.subscribed': 'Subscribed',
             traffic: 'Traffic quality', countries: 'Top countries', pages: 'Top pages', devices: 'Devices',
+            bot_note: 'Raw traffic is {raw} visitors; {real} are real. The other {n} are bots, crawlers and automated checks, kept out of these numbers.',
             probe_note: '{n} scanner visitors were excluded from these numbers. They only probed paths like wp-admin and are not customers.',
             ai: 'AI usage by feature', calls: 'calls', health: 'System health',
             'h.database': 'Database', 'h.queue': 'Job queue', 'h.job_failures': 'Job failures (24h)', 'h.ai_api': 'AI API errors (24h)', 'h.disk': 'Disk', 'h.storage_writable': 'Storage writable', 'h.php': 'PHP',
@@ -96,6 +97,7 @@
             funnel: 'مسار التسجيل', plans: 'الإيراد المتكرر حسب الباقة', no_plans: 'مفيش اشتراكات نشطة',
             'f.signed': 'سجّلوا', 'f.verified': 'أكّدوا البريد', 'f.has_site': 'أضافوا موقع', 'f.subscribed': 'اشتركوا',
             traffic: 'جودة الزيارات', countries: 'أعلى الدول', pages: 'أكثر الصفحات زيارة', devices: 'الأجهزة',
+            bot_note: 'إجمالي الطلبات الخام {raw} زائر، والحقيقي منهم {real}. الباقي ({n}) بوتات وزواحف وفحوصات آلية واتفصلوا عن الأرقام دي.',
             probe_note: 'تم استبعاد {n} زائر من نوع بوت مسح من الأرقام دي. كانوا بيجرّبوا مسارات زي wp-admin بس، ومش عملاء.',
             ai: 'استخدام الذكاء الاصطناعي حسب الميزة', calls: 'طلب', health: 'صحة النظام',
             'h.database': 'قاعدة البيانات', 'h.queue': 'طابور المهام', 'h.job_failures': 'فشل المهام (24 ساعة)', 'h.ai_api': 'أخطاء AI API (24 ساعة)', 'h.disk': 'المساحة', 'h.storage_writable': 'التخزين قابل للكتابة', 'h.php': 'PHP',
@@ -481,6 +483,7 @@
         const dev = d.devices, tot = dev.reduce((a, b) => a + +b.visitors, 0) || 1, pal = ['var(--panel-accent)', 'var(--panel-teal)', 'var(--ap-info)', 'var(--ap-bad)'];
         let html = '<div class="ap-sec-title">' + esc(t('devices')) + '</div><div class="ap-split">' + dev.map((x, i) => '<i style="width:' + (100 * x.visitors / tot) + '%;background:' + pal[i % 4] + '"></i>').join('') + '</div><div class="ap-legend">' + dev.map((x, i) => '<span><b style="background:' + pal[i % 4] + '"></b>' + esc(x.device) + ' ' + Math.round(100 * x.visitors / tot) + '%</span>').join('') + '</div>';
         html += '<div class="ap-sec-title">' + esc(t('pages')) + '</div>' + (d.pages.length ? bars(d.pages, 'views', p => p.page_url, p => num(+p.views), 'violet') : '<div class="ap-empty">—</div>');
+        if (d.kpis.raw_visitors && d.kpis.raw_visitors.value > d.kpis.visitors.value) html += '<div class="ap-note">' + esc(t('bot_note', { raw: num(d.kpis.raw_visitors.value), real: num(d.kpis.visitors.value), n: num(d.kpis.raw_visitors.value - d.kpis.visitors.value) })) + '</div>';
         if (d.kpis.probes.value > 0) html += '<div class="ap-note">' + esc(t('probe_note', { n: num(d.kpis.probes.value) })) + '</div>';
         body('apTraffic').innerHTML = html;
     }

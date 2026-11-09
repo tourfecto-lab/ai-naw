@@ -26,6 +26,13 @@ final class VisitorAgentFilterTest extends TestCase
         }
     }
 
+    public function testClientsThatAreNotBrowsersAreNotVisitors(): void
+    {
+        foreach (['Apache-HttpClient/4.5', 'Dalvik/2.1.0', 'node', 'Scanner/1.0', 'Mozilla/5.0 (X11; Linux) HeadlessChrome/119'] as $ua) {
+            $this->assertTrue(VisitorQuality::isNonHumanAgent($ua), $ua);
+        }
+    }
+
     public function testRealBrowsersAreStillTracked(): void
     {
         foreach ([
