@@ -9,6 +9,25 @@ use PHPUnit\Framework\TestCase;
  */
 final class BookingCheckoutGatewayFallbackTest extends TestCase
 {
+    private const KEYS = ['STRIPE_API_KEY', 'PAYMOB_API_KEY', 'PAYMOB_INTEGRATION_ID', 'PAYMOB_IFRAME_ID'];
+    /** @var array<string,array{0:string|false,1:mixed}> */
+    private array $saved = [];
+
+    protected function setUp(): void
+    {
+        foreach (self::KEYS as $k) {
+            $this->saved[$k] = [getenv($k), $_ENV[$k] ?? null];
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->saved as $k => [$env, $arr]) {
+            if ($env === false) { putenv($k); } else { putenv($k . '=' . $env); }
+            if ($arr === null) { unset($_ENV[$k]); } else { $_ENV[$k] = $arr; }
+        }
+    }
+
     public function testNoGatewayConfiguredGivesClearArabicErrorNotPaymobDefault(): void
     {
         foreach (['STRIPE_API_KEY', 'PAYMOB_API_KEY', 'PAYMOB_INTEGRATION_ID', 'PAYMOB_IFRAME_ID'] as $k) {
