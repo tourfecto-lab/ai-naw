@@ -1555,7 +1555,20 @@ JS;
         return "(function(){var el=document.getElementById('onboardingChecklist');if(el){el.innerHTML={$json};el.hidden=false;el.style.display='';}})();";
     }
 
+    /** كارت «فعّل حسابك» (قايمة التفعيل) + دليل أول حجز / خطة التجربة */
     private function buildOnboardingScript(): string
+    {
+        $card = '';
+        try {
+            if (class_exists('ActivationController')) {
+                $card = ActivationController::cardScript((int) $this->user['id'], function_exists('current_lang') ? current_lang() : 'ar');
+            }
+        } catch (Throwable $e) {
+        }
+        return $card . $this->buildLegacyOnboardingScript();
+    }
+
+    private function buildLegacyOnboardingScript(): string
     {
         try {
             $userId = (int) $this->user['id'];

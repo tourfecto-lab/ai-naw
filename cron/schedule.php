@@ -64,6 +64,10 @@ return [
         'file' => 'send_trial_plan_emails.php', 'when' => '7 * * * *', 'group' => 'core',
         'title' => 'إيميل خطة أول 3 أيام للعملاء في التجربة المجانية', 'enabled' => true, 'max_minutes' => 10,
     ],
+    'activation_emails' => [
+        'file' => 'send_activation_emails.php', 'when' => '37 * * * *', 'group' => 'core',
+        'title' => 'إيميلات تفعيل الحساب (يوم 1 و3 و7 و14) بالخطوات الناقصة بس', 'enabled' => true, 'max_minutes' => 10,
+    ],
     'trip_reminders' => [
         'file' => 'send_trip_reminders.php', 'when' => '*/15 * * * *', 'group' => 'core',
         'title' => 'تذكير العملاء برحلات بكرة (واتساب/إيميل)', 'enabled' => true, 'max_minutes' => 10,

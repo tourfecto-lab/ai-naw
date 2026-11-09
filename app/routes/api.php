@@ -1070,6 +1070,8 @@ $router->get('/api/email-marketing/unsubscribe/{unsubscribe_token}', 'EmailMarke
 $router->post('/api/email-marketing/unsubscribe/{unsubscribe_token}', 'EmailMarketingController', 'unsubscribeLink', []);
 // تسويق المنصة: إلغاء الاشتراك وتتبع الضغطات (لينكات عامة في الإيميلات)
 $router->get('/p/u/{token}', 'PlatformOutreachController', 'unsubscribe', []);
+$router->get('/api/activation', 'ActivationController', 'progress', ['AuthMiddleware']);
+$router->post('/api/activation/business-type', 'ActivationController', 'saveBusinessType', ['AuthMiddleware']);
 $router->post('/p/u/{token}', 'PlatformOutreachController', 'unsubscribe', []);
 $router->get('/p/c/{token}/{step}', 'PlatformOutreachController', 'click', []);
 $router->get('/p/o/{token}/{step}', 'PlatformOutreachController', 'open', []);

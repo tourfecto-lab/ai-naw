@@ -1796,6 +1796,7 @@ HTML;
 
         $redirectPathJson = json_encode($safeRedirect ?? ($isRegister ? '/onboarding' : '/dashboard'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
         $socialFeatureQuery = $feature !== '' ? '?feature=' . rawurlencode($feature) : '';
+        $magicLinkHtml = $isRegister ? '' : '<p class="auth-switch"><a href="/login/magic">' . ($lang === 'ar' ? 'ادخل برابط على إيميلك (من غير باسورد)' : 'Sign in with an email link (no password)') . '</a></p>';
         $switchText = $isRegister ? t('auth.switch.have_account') : t('auth.switch.new_user');
         $switchLink = ($isRegister ? '/login' : '/register') . ($safeRedirect ? '?redirect=' . rawurlencode($safeRedirect) : '');
         $switchLabel = $isRegister ? t('auth.switch.login') : t('auth.switch.register');
@@ -1977,6 +1978,7 @@ HTML;
                 </a>
             </div>
 
+            {$magicLinkHtml}
             <p class="auth-switch">
                 {$switchText} <a href="{$switchLink}">{$switchLabel}</a>
             </p>

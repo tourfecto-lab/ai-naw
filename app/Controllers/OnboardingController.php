@@ -834,6 +834,20 @@ class OnboardingController extends Controller
             header('Location: /login');
             exit;
         }
+        // أول شاشة: نوع النشاط (مرة واحدة؛ ?bt=skip بيتخطاها)
+        if (($_GET['bt'] ?? '') !== 'skip' && class_exists('ActivationService')) {
+            try {
+                if ((new ActivationService())->businessType((int) $this->user['id']) === null) {
+                    $q = $_GET;
+                    unset($q['bt']);
+                    $next = '/onboarding' . ($q ? '?' . http_build_query($q) : '');
+                    header('Location: /welcome/business-type?next=' . rawurlencode($next));
+                    exit;
+                }
+            } catch (Throwable $e) {
+                error_log('[OnboardingController] business type step skipped: ' . $e->getMessage());
+            }
+        }
         $this->recordEvent('onboarding.viewed');
         header('Content-Type: text/html; charset=utf-8');
         echo $this->renderWizardPage();
@@ -869,6 +883,13 @@ class OnboardingController extends Controller
         $smartJs = htmlspecialchars(asset_v('/assets/js/onboarding-smart.js'), ENT_QUOTES, 'UTF-8');
         // بيانات اتراجعت في التسجيل الذكي قبل إنشاء الحساب → التجهيز بيبدأ لوحده
         $smartReady = class_exists('SmartSignupController') ? SmartSignupController::take() : null;
+        $bizIndustry = null;
+        try {
+            $bt = class_exists('ActivationService') ? (new ActivationService())->businessType((int) ($this->user['id'] ?? 0)) : null;
+            $bizIndustry = $bt ? ActivationService::defaults($bt)['wizard_industry'] : null;
+        } catch (Throwable $e) {
+        }
+        $bizIndustryJson = json_encode($bizIndustry, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT);
         $smartReadyJson = json_encode($smartReady, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP);
         $serviceContext = '';
         $serviceToolPath = '/dashboard';
@@ -1840,6 +1861,7 @@ class OnboardingController extends Controller
     obShowStep(obCurrentStep);
     </script>
     <script>window.OB_SMART_READY = {$smartReadyJson};</script>
+    <script>window.OB_BIZ_INDUSTRY = {$bizIndustryJson};document.addEventListener('DOMContentLoaded',function(){var s=document.getElementById('obIndustry');if(s&&window.OB_BIZ_INDUSTRY&&!window.OB_SMART_READY&&s.selectedIndex===0){s.value=window.OB_BIZ_INDUSTRY;}});</script>
     <script src="{$smartJs}"></script>
 </body>
 </html>
