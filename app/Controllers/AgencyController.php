@@ -21,6 +21,7 @@ class AgencyController extends Controller
         $body = <<<HTML
         <div class="p-toolbar">
             <button class="p-btn" onclick="document.getElementById('newAgencyModal').classList.add('open')">+ New agency</button>
+            <a class="p-btn" href="/agency/hub">Agency hub</a>
         </div>
         <div class="p-grid cols-2" id="agencyGrid"><div class="p-empty">Loading...</div></div>
 

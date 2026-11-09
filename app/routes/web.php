@@ -163,6 +163,9 @@ $router->get('/marketing-assistant', 'MarketingAssistantController', 'index', ['
 $router->get('/monthly-report', 'MonthlyReportController', 'show', ['AuthMiddleware']);
 $router->get('/monthly-report/print', 'MonthlyReportController', 'printPage', ['AuthMiddleware']);
 $router->get('/agency', 'AgencyController', 'index', ['AuthMiddleware']);
+$router->get('/agency/hub', 'AgencyHubController', 'page', ['AuthMiddleware']);
+$router->get('/agency/hub/invoice/{id}', 'AgencyHubController', 'invoicePage', ['AuthMiddleware']);
+$router->get('/agency/hub/report', 'AgencyHubController', 'reportPage', ['AuthMiddleware']);
 $router->get('/ads', 'AdsController', 'index', ['AuthMiddleware']);
 $router->get('/ads/reports', 'AdsController', 'showReportsPage', ['AuthMiddleware']);
 $router->get('/ads/budget', 'AdsController', 'showBudgetPage', ['AuthMiddleware']);

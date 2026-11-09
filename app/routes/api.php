@@ -964,6 +964,15 @@ $router->post('/api/agency/{id}/invitations', 'AgencyController', 'createInvitat
 $router->get('/api/agency/{id}/invitations', 'AgencyController', 'listInvitations', ['AuthMiddleware']);
 $router->delete('/api/agency/{id}/invitations/{inviteId}', 'AgencyController', 'revokeInvitation', ['AuthMiddleware']);
 $router->post('/api/agency/invitations/accept', 'AgencyController', 'acceptInvitation', ['AuthMiddleware']);
+$router->get('/api/agency/{id}/hub', 'AgencyHubController', 'health', ['AuthMiddleware']);
+$router->post('/api/agency/{id}/branding/preview', 'AgencyHubController', 'previewBranding', ['AuthMiddleware']);
+$router->post('/api/agency/{id}/branding', 'AgencyHubController', 'saveBranding', ['AuthMiddleware']);
+$router->get('/api/agency/{id}/billing', 'AgencyHubController', 'billing', ['AuthMiddleware']);
+$router->post('/api/agency/{id}/markup', 'AgencyHubController', 'saveMarkup', ['AuthMiddleware']);
+$router->post('/api/agency/{id}/invoices', 'AgencyHubController', 'issueInvoice', ['AuthMiddleware']);
+$router->post('/api/agency/{id}/invoices/{invoiceId}/status', 'AgencyHubController', 'invoiceStatus', ['AuthMiddleware']);
+$router->post('/api/agency/{id}/bulk-report', 'AgencyHubController', 'bulkRun', ['AuthMiddleware']);
+$router->get('/api/agency/{id}/bulk-report', 'AgencyHubController', 'bulkStatus', ['AuthMiddleware']);
 
 // إدارة الإعلانات
 $router->get('/api/ads/campaigns', 'AdsController', 'list', ['AuthMiddleware']);
