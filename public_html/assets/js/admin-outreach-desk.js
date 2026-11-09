@@ -69,7 +69,7 @@
     const toast = (msg, bad) => {
         const el = root.querySelector('#dkMsg'); if (!el) return;
         el.textContent = msg; el.className = 'dk-msg' + (bad ? ' bad' : ''); el.hidden = !msg;
-        clearTimeout(toast.t); if (msg) toast.t = setTimeout(() => { el.hidden = true; }, 2600);
+        clearTimeout(toast.t); if (msg) toast.t = setTimeout(() => { el.hidden = true; }, bad ? 9000 : 2600);
     };
     const copy = async text => {
         try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* بنجرّب الطريقة القديمة */ }

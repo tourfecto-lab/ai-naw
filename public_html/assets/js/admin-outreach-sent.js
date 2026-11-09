@@ -29,7 +29,7 @@
     const toast = (msg, bad) => {
         const el = root.querySelector('#snMsg'); if (!el) return;
         el.textContent = msg; el.className = 'dk-msg' + (bad ? ' bad' : ''); el.hidden = !msg;
-        clearTimeout(toast.t); if (msg) toast.t = setTimeout(() => { el.hidden = true; }, 2600);
+        clearTimeout(toast.t); if (msg) toast.t = setTimeout(() => { el.hidden = true; }, bad ? 9000 : 2600);
     };
     const dayLabel = d => {
         const t = new Date(d + 'T00:00:00'), diff = Math.round((new Date(today() + 'T00:00:00') - t) / 86400000);

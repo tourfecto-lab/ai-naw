@@ -2800,8 +2800,9 @@ class AdminController extends Controller
         const formData = new FormData();
         formData.append('logo', input.files[0]);
 
-        const res = await fetch('/api/admin/branding/logo', { method: 'POST', body: formData });
-        const data = await res.json();
+        // fetchJSON: بيبعت توكن الحماية وبيرجّع رسالة مفهومة لو الرد مش JSON (ملف كبير/جدار حماية) بدل ما يفشل بصمت
+        const data = await fetchJSON('/api/admin/branding/logo', { method: 'POST', body: formData });
+        input.value = '';
 
         if (data.success) {
             document.getElementById('brLogoPreview').innerHTML = `<img src="${data.data.url}" style="max-width:100%;max-height:100%;object-fit:contain;">`;
@@ -2816,8 +2817,9 @@ class AdminController extends Controller
         const formData = new FormData();
         formData.append('favicon', input.files[0]);
 
-        const res = await fetch('/api/admin/branding/favicon', { method: 'POST', body: formData });
-        const data = await res.json();
+        // fetchJSON: بيبعت توكن الحماية وبيرجّع رسالة مفهومة لو الرد مش JSON (ملف كبير/جدار حماية) بدل ما يفشل بصمت
+        const data = await fetchJSON('/api/admin/branding/favicon', { method: 'POST', body: formData });
+        input.value = '';
 
         if (data.success) {
             document.getElementById('brFaviconPreview').innerHTML = `<img src="${data.data.url}" style="max-width:100%;max-height:100%;object-fit:contain;">`;
