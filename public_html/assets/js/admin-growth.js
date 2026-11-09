@@ -32,6 +32,13 @@
         return r.data;
     };
     const toast = (msg, bad) => { const el = root.querySelector('#grMsg'); el.textContent = msg; el.className = 'gr-msg' + (bad ? ' bad' : ''); el.hidden = !msg; if (msg) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+    // تأكيد بضغطتين بدل confirm(): نافذة confirm بتتلغي لوحدها في متصفح التطبيق فالزرار كان بيبان إنه مش شغال
+    const armTwice = (btn, label) => {
+        if (btn.dataset.armed === '1') { delete btn.dataset.armed; if (btn.dataset.orig) btn.textContent = btn.dataset.orig; return true; }
+        btn.dataset.armed = '1'; btn.dataset.orig = btn.textContent; btn.textContent = label;
+        setTimeout(() => { if (btn.dataset.armed === '1') { delete btn.dataset.armed; btn.textContent = btn.dataset.orig; } }, 7000);
+        return false;
+    };
     const run = async (btn, fn) => { if (btn) btn.disabled = true; try { await fn(); } catch (e) { toast(e.message, true); } finally { if (btn) btn.disabled = false; } };
     const v = id => root.querySelector('#' + id);
     const tested = () => { try { return !!localStorage.getItem('gr-tested'); } catch (e) { return false; } };
@@ -357,7 +364,7 @@ ${cs.length ? `<div class="gr-scroll"><table class="gr-table"><thead><tr><th>ا�
             if (t.dataset.toggle !== undefined) return run(t, async () => {
                 const on = data.settings.enabled === '1';
                 if (!on && !data.settings.from_email) throw new Error('حط إيميل المرسل في الإعدادات الأول');
-                if (!on && !confirm('هيبدأ يبعت للشركات تلقائيًا في مواعيد العمل وبالحد اليومي. متأكد إنك راجعت الرسايل وجربتها على نفسك؟')) return;
+                if (!on && !armTwice(t, 'اضغط تاني للتأكيد: هيبدأ يبعت للشركات في مواعيد العمل')) return;
                 await api('/api/admin/growth/settings', { settings: { enabled: on ? '0' : '1' } }); await reload(); toast(on ? 'وقفنا الإرسال.' : 'الإرسال التلقائي اشتغل ✅');
             });
             if (t.dataset.segRefresh !== undefined) return run(t, async () => { const el = root.querySelector('#grSegments p'); await loadSegments(true); });
@@ -407,7 +414,7 @@ ${cs.length ? `<div class="gr-scroll"><table class="gr-table"><thead><tr><th>ا�
             });
             if (t.dataset.senderTest) return run(t, async () => { await api('/api/admin/growth/senders/' + encodeURIComponent(t.dataset.senderTest) + '/test', { email: data.admin_email || '' }); toast('اتبعتت لإيميلك ✅ شوف الـ Inbox (ولو في Spam يبقى الدومين محتاج SPF/DKIM)'); });
             if (t.dataset.senderDel) return run(t, async () => {
-                if (!confirm('تمسح الصندوق ده؟ الشركات اللي اتبعتلها منه هتكمّل متابعتها من صندوق تاني.')) return;
+                if (!armTwice(t, 'اضغط تاني للتأكيد')) return;
                 const r = await api('/api/admin/growth/senders/' + encodeURIComponent(t.dataset.senderDel) + '/delete', {}); data.senders = r.senders; render(); toast('اتمسح');
             });
             if (t.dataset.senderToggle) return run(t, async () => {
@@ -417,7 +424,7 @@ ${cs.length ? `<div class="gr-scroll"><table class="gr-table"><thead><tr><th>ا�
             if (t.dataset.clearPicks !== undefined) { picked.clear(); root.querySelectorAll('[data-pick],[data-pick-all]').forEach(c => { c.checked = false; }); refreshPickBar(); return; }
             if (t.dataset.approvePicked !== undefined) return run(t, async () => {
                 const ids = [...picked].map(Number);
-                if (!ids.length || !confirm(`توافق على أول رسالة لـ ${ids.length} شركة اخترتها بإيدك؟ الإيميلات المش سليمة هتتركن لوحدها.`)) return;
+                if (!ids.length || !armTwice(t, `اضغط تاني للتأكيد: موافقة على ${ids.length} شركة`)) return;
                 const r = await api('/api/admin/growth/approve', { ids });
                 picked.clear(); await reload(); toast(`اتوافق على ${r.approved} من ${ids.length} شركة ✅`);
             });
