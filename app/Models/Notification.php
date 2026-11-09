@@ -104,6 +104,9 @@ class Notification extends Model
             ]);
             $n->save();
             self::push($userId, $title, $body, $link);
+            if (class_exists('OwnerPushService')) {
+                OwnerPushService::fromNotification($userId, $type); // Web Push لتطبيق المالك (مقفول افتراضيًا، نص عام بس)
+            }
         } catch (\Throwable $e) {
             if (class_exists('Logger')) {
                 Logger::error('Notification::notify failed: ' . $e->getMessage());

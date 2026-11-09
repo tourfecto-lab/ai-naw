@@ -2244,3 +2244,11 @@ require __DIR__.'/ai_insights.php';
 
 // AI Voice & Sales Agent
 require __DIR__.'/voice_agent.php';
+
+// تطبيق المالك (PWA): بيانات الرئيسية + Web Push + تفضيلات الإشعارات
+$router->get('/api/app/home', 'OwnerAppController', 'home', ['AuthMiddleware']);
+$router->get('/api/app/push/config', 'OwnerAppController', 'pushConfig', ['AuthMiddleware']);
+$router->post('/api/app/push/subscribe', 'OwnerAppController', 'subscribe', ['AuthMiddleware']);
+$router->post('/api/app/push/unsubscribe', 'OwnerAppController', 'unsubscribe', ['AuthMiddleware']);
+$router->get('/api/app/notification-prefs', 'OwnerAppController', 'prefs', ['AuthMiddleware']);
+$router->post('/api/app/notification-prefs', 'OwnerAppController', 'savePrefs', ['AuthMiddleware']);

@@ -1,0 +1,24 @@
+{
+    "id": "/app",
+    "name": "تطبيق Tourfecto - إدارة نشاطك السياحي",
+    "short_name": "Tourfecto",
+    "description": "حجوزات النهاردة، العملاء الجداد، والإشعارات في تطبيق واحد على موبايلك",
+    "start_url": "/app",
+    "scope": "/",
+    "display": "standalone",
+    "orientation": "portrait-primary",
+    "background_color": "#0A1A2E",
+    "theme_color": "#0A1A2E",
+    "lang": "ar",
+    "dir": "rtl",
+    "categories": ["business", "productivity"],
+    "icons": [
+        { "src": "/assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+        { "src": "/assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+        { "src": "/assets/icons/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    ],
+    "shortcuts": [
+        { "name": "حجوزات النهاردة", "short_name": "الحجوزات", "url": "/bookings", "icons": [{ "src": "/assets/icons/icon-192.png", "sizes": "192x192" }] },
+        { "name": "الشات", "short_name": "الشات", "url": "/chat", "icons": [{ "src": "/assets/icons/icon-192.png", "sizes": "192x192" }] }
+    ]
+}

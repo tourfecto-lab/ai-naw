@@ -521,3 +521,5 @@ $router->get('/sites/{slug}/{language}/{page}', 'WebsiteBuilderController', 'sho
 $router->post('/search-console/allow-sitemap-submit/{website_id}','SearchConsoleController','allowSitemapSubmit',['AuthMiddleware']);
 
 $router->get('/international-seo','InternationalSeoController','index',['AuthMiddleware']);
+
+$router->get('/app', 'OwnerAppController', 'page', ['AuthMiddleware']);

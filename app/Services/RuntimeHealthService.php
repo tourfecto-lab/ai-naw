@@ -77,6 +77,7 @@ class RuntimeHealthService
         } catch(Throwable $e) { $out['reminder_delivery']=['status'=>'unavailable']; }
         // متابعة الترتيب واختبار ظهور AI: سطور معلوماتية بس، مش بتفشّل الفحص
         try { $out['seo_growth']=['rank_tracker'=>RankTrackerRunner::healthLine($db),'ai_answer_checks'=>AiAnswerMonthlyCheck::healthLine($db)]; } catch(Throwable $e) { $out['seo_growth']=['status'=>'unavailable']; }
+        try { $out['owner_push']=(new WebPushService())->healthLine(); } catch(Throwable $e) { $out['owner_push']=['status'=>'unavailable','line'=>'web push: unavailable']; }
         return $out;
     }
 }
