@@ -459,7 +459,7 @@ final class StrategicDecisions
                     $d = self::d('ads_raise_' . $id, 'ads', 2,
                         ['الحملة "' . $r['name'] . '" مرشحة لزيادة الميزانية', 'The campaign "' . $r['name'] . '" is a candidate for a bigger budget'],
                         ['بتصرف ميزانيتها كلها وبترجّع أكتر مما بتصرف. الزيادة فيها صرف فلوس، فالقرار ليك انت وحدك ومن صفحة الإعلانات.', 'It spends its full budget and returns more than it costs. A raise means spending money, so the decision is yours alone, from the Ads page.'],
-                        $evidence, '/ads', ['افتح الإعلانات', 'Open Ads'], null, null, null);
+                        $evidence, '/ads', ['افتح الإعلانات', 'Open Ads'], 'ads.campaign.' . $id . '.roas', $r['roas'], 'up');
                     $d['requires_spend'] = true;
                     $out[] = $d;
                     break;
@@ -468,7 +468,7 @@ final class StrategicDecisions
                     $out[] = self::d('ads_fix_' . $id, 'ads', 1,
                         ['حسّن حملة "' . $r['name'] . '": ' . $label[$r['action']][0], 'Improve the campaign "' . $r['name'] . '": ' . $label[$r['action']][1]],
                         ['الأرقام بتقول إن الحملة مش بتاخد حقها من الصرف أو من الضغطات.', 'The numbers show the campaign is not getting its share of spend or clicks.'],
-                        $evidence, '/ads', ['افتح الإعلانات', 'Open Ads'], null, null, null);
+                        $evidence, '/ads', ['افتح الإعلانات', 'Open Ads'], 'ads.campaign.' . $id . '.' . ($r['action'] === 'rotate_creative' ? 'ctr' : 'utilization'), $r['action'] === 'rotate_creative' ? ($r['ctr'] ?? null) : ($r['utilization'] ?? null), 'up');
                     break;
             }
         }
@@ -518,6 +518,10 @@ final class StrategicDecisions
         if (preg_match('/^trip\.(\d+)\.(recent|upcoming)$/', $key, $m)) {
             foreach (($s['growth']['focus_trips'] ?? []) as $t) if ((int) $t['id'] === (int) $m[1]) return (float) $t[$m[2]];
             return null;
+        }
+        if (preg_match('/^ads\.campaign\.(\d+)\.(roas|ctr|utilization)$/', $key, $m)) {
+            $v = $s['ads']['metrics'][$m[2]][(int) $m[1]] ?? null;
+            return $v === null ? null : (float) $v;
         }
         if ($key === 'ads.cut_count') {
             $recs = $s['ads']['recommendations'] ?? null;

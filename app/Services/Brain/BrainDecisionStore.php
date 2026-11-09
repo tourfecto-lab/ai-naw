@@ -115,13 +115,16 @@ final class BrainDecisionStore
             $gone = !isset($seen[$key]) && in_array($row['status'], ['proposed', 'approved', 'done'], true);
             $due = $row['status'] === 'done' && $row['outcome'] === null && $row['done_at'] !== null && strtotime($row['done_at'] . ' UTC') <= time() - StrategicDecisions::measureAfterDays((string) $row['area']) * 86400;
             if (!$gone && !$due) continue;
+            // إعلان اتعلّم "اتنفّذ": التوصية بتختفي بعد التغيير بيوم، فمانقيسش بدري. بنستنى مدة القياس (أسبوع)
+            if ($row['area'] === 'ads' && $row['status'] === 'done' && !$due) continue;
             $after = $row['metric_key'] ? StrategicDecisions::metricValue($snapshot, $row['metric_key']) : null;
             // مصدر البيانات مش متاح دلوقتي: مانحكمش إن المشكلة اتحلت
             if ($gone && $row['metric_key'] && $after === null) continue;
             $before = $row['baseline_value'] !== null ? (float) $row['baseline_value'] : null;
             // سبب من غير مقياس اختفى: في بيانات الشركة (زي ملف ناقص اتكمّل) يبقى اتحل فعلًا؛
             // في السوق (إجازة عدّت، تحذير بقى قديم) ده مرور وقت مش نتيجة، فمابيتحسبش نجاح ولا فشل
-            $outcome = StrategicDecisions::outcome($before, $after, (string) $row['metric_direction']) ?? ($gone && $row['area'] === 'data' ? 'improved' : null);
+            // توصية إعلانات اختفت لأنها قدمت (3 أيام) أو الحملة اتغيرت: ده مش دليل إن القرار اتنفّذ، فمفيش حكم. الحكم بس بعد "اتنفّذ" وأسبوع
+            $outcome = ($gone && $row['area'] === 'ads' && $row['status'] !== 'done') ? null : (StrategicDecisions::outcome($before, $after, (string) $row['metric_direction']) ?? ($gone && $row['area'] === 'data' ? 'improved' : null));
             $this->db->query('UPDATE brain_decisions SET status = ?, result_value = ?, outcome = ?, measured_at = ? WHERE id = ? AND user_id = ?',
                 [$gone ? 'resolved' : 'done', $after, $outcome, $now, (int) $row['id'], $uid]);
             $this->control()->log($uid, $wid, (string) $key, $gone ? 'resolved' : 'measured', $outcome ?? 'no_verdict');
