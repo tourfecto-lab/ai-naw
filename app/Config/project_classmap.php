@@ -943,6 +943,7 @@ return [
     'WebsiteFixAutomationHandler' => dirname(__DIR__,2).'/app/Services/Automation/Handlers/WebsiteFixAutomationHandler.php',
     'WebsiteLead' => dirname(__DIR__,2).'/app/Models/WebsiteLead.php',
     'WebsiteNiches' => dirname(__DIR__,2).'/app/Config/WebsiteNiches.php',
+    'SiteTemplateCatalog' => dirname(__DIR__,2).'/app/Services/SiteTemplates/SiteTemplateCatalog.php',
     'WebsiteOnboardingDiscoverySource' => dirname(__DIR__,2).'/app/Services/CompetitorIntelligence/WebsiteOnboardingDiscoverySource.php',
     'WebsiteOptimizerController' => dirname(__DIR__,2).'/app/Controllers/WebsiteOptimizerController.php',
     'WebsiteRepository' => dirname(__DIR__,2).'/app/Repositories/WebsiteRepository.php',

@@ -420,6 +420,61 @@ class WebsiteBuilderService
         return ['success' => true, 'website' => $website->toArray()];
     }
 
+    /** أقصى عدد مواقع مبنية من قوالب لكل عميل (مفيش تكلفة ذكاء اصطناعي هنا، فبنمنع تكديس مسودات) */
+    public const MAX_TEMPLATE_SITES = 10;
+
+    /**
+     * إنشاء موقع مسودة من قالب جاهز (SiteTemplateCatalog) من غير ذكاء اصطناعي ولا خصم:
+     * نفس سقف مواقع الباقة، والموقع بيتحفظ باسم المستخدم الحالي كمسودة، والنشر ممنوع لحد ما النصوص النموذجية تتبدّل.
+     */
+    public function createFromTemplate(int $userId, string $templateKey, string $language): array
+    {
+        $ar = $language === 'ar';
+        if ($userId <= 0) {
+            return ['success' => false, 'error' => $ar ? 'سجّل دخول الأول' : 'Please sign in first'];
+        }
+        $rendered = SiteTemplateCatalog::render($templateKey, $language);
+        if (!$rendered) {
+            return ['success' => false, 'error' => $ar ? 'القالب ده مش موجود' : 'Template not found'];
+        }
+        $cap = self::siteCapReached($userId);
+        if ($cap !== null) {
+            return ['success' => false, 'error' => $cap, 'site_limit_reached' => true];
+        }
+        try {
+            $st = Database::getInstance()->getConnection()->prepare('SELECT COUNT(*) FROM generated_websites WHERE user_id = ? AND content_json LIKE ?');
+            $st->execute([$userId, '%"_template"%']);
+            if ((int) $st->fetchColumn() >= self::MAX_TEMPLATE_SITES) {
+                return ['success' => false, 'error' => $ar ? 'عندك مواقع كتير مبنية من قوالب. أكمل أو احذف واحد قبل ما تبدأ موقع جديد.' : 'You already have many template-based sites. Finish or delete one before starting another.', 'template_limit_reached' => true];
+            }
+        } catch (Throwable $e) {
+            error_log('[WebsiteBuilderService] template count skipped: ' . $e->getMessage());
+        }
+
+        $content = $rendered['content'];
+        $slug = $this->generateUniqueSlug(str_replace('_', '-', $templateKey) . '-' . bin2hex(random_bytes(2)));
+        $attrs = [
+            'user_id' => $userId,
+            'slug' => $slug,
+            'status' => 'draft',
+            'theme_color' => 'gold',
+            'content_json' => json_encode($content, JSON_UNESCAPED_UNICODE),
+        ];
+        $nicheKey = (string) $rendered['niche_key'];
+        $website = new GeneratedWebsite();
+        try {
+            $website->fill($nicheKey !== '' ? $attrs + ['niche_key' => $nicheKey] : $attrs);
+            $website->save();
+        } catch (Throwable $e) {
+            // عمود niche_key لسه مااتضافش على السيرفر: نحفظ من غيره
+            $website = new GeneratedWebsite();
+            $website->fill($attrs);
+            $website->save();
+        }
+
+        return ['success' => true, 'website' => $website->toArray(), 'template' => $templateKey];
+    }
+
     /**
      * لو الباقة النشطة بتحدد عدد مواقع (multiple_websites) والعميل وصله: رسالة المنع، وإلا null.
      * من غير اشتراك نشط (دفع من المحفظة) مفيش سقف هنا - الحصة والمحفظة بيتحكموا.

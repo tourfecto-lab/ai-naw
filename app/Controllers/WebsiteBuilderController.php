@@ -739,6 +739,10 @@ JS;
             return $this->error('غير موجود', 404);
         }
 
+        if (class_exists("SiteTemplateCatalog") && ($blocked = SiteTemplateCatalog::publishBlocker($website->getContent())) !== null) {
+            return $this->error($blocked, 422, ["template_placeholders" => true]);
+        }
+
         // الموقع منتج باشتراك لوحده: النشر محتاج اشتراك موقع شغال
         $subs = new SiteSubscriptionService();
         if (SiteSubscriptionService::config()['enabled'] && !$subs->isLive((int) $website->getAttribute('id'))) {
