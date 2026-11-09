@@ -22,6 +22,21 @@ class TicketService
         $row=$this->db->query('SELECT b.id,b.booking_reference,b.start_date,b.start_time,b.adults_count,b.children_count,b.status,b.checked_in_at,p.name AS product_name,p.website_id FROM bookings b JOIN crm_products p ON p.id=b.product_id AND p.user_id=b.user_id WHERE b.ticket_token=? LIMIT 1',[$token])[0]??null;
         if($row){$row['language']=ContentLanguageService::forWebsite((int)$row['website_id']);unset($row['website_id']);}return $row;
     }
+    /** توقيع قصير للتوكن (HMAC) بيتحط في QR: بيأكد إن الرابط طالع من المنصة. التوكن نفسه عشوائي 128 bit. */
+    public static function signature(string $token): string
+    {
+        $k = (defined('ENCRYPTION_KEY') && ENCRYPTION_KEY) ? (string) ENCRYPTION_KEY : 'tourfecto-fallback-ticket-secret';
+        return substr(hash_hmac('sha256', 'ticket|' . $token, hash('sha256', 'tourfecto-ticket-v1|' . $k, true)), 0, 12);
+    }
+    public static function verifySignature(string $token, string $sig): bool
+    {
+        return $sig !== '' && hash_equals(self::signature($token), $sig);
+    }
+    public static function signedUrl(string $token): string
+    {
+        $base = rtrim((string) (defined('APP_URL') ? APP_URL : (getenv('APP_URL') ?: 'https://tourfecto.pro')), '/');
+        return $base . '/ticket/' . $token . '?s=' . self::signature($token);
+    }
     public function checkIn(int $ownerId,int $bookingId): array
     {
         return $this->db->transaction(function()use($ownerId,$bookingId){

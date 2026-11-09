@@ -32,7 +32,7 @@ class SendBookingConfirmationJob implements QueueJobInterface
 
         $rows = $db->query(
             "SELECT b.id, b.booking_reference, b.customer_name, b.customer_email,
-                    b.start_date, b.total_amount, b.currency,
+                    b.start_date, b.total_amount, b.currency, b.user_id,
                     p.name AS tour_name,
                     u.company_name
              FROM bookings b
@@ -58,6 +58,15 @@ class SendBookingConfirmationJob implements QueueJobInterface
                 Logger::warning('SendBookingConfirmationJob: mailer غير مضبوط، تم التخطي', ['booking_id' => $bookingId]);
             }
             return;
+        }
+
+        // رابط تأكيد الحجز المطبوع + تذكرة QR (اختياري: أي فشل ما يمنعش الإيميل)
+        try {
+            if (class_exists('TicketService') && class_exists('QrCodeService')) {
+                $t = (new TicketService($db))->issue((int) $booking['user_id'], $bookingId);
+                $booking['ticket_url'] = TicketService::signedUrl((string) basename((string) $t['url']));
+            }
+        } catch (Throwable $e) {
         }
 
         $subject = 'تأكيد الحجز ' . $booking['booking_reference'];
@@ -123,6 +132,7 @@ class SendBookingConfirmationJob implements QueueJobInterface
             . ($startDate !== '' ? '<p style="margin:0 0 4px;">تاريخ البداية: <b>' . $startDate . '</b></p>' : '')
             . '<p style="margin:0;">المبلغ المدفوع: <b>' . $amount . ' ' . $currency . '</b></p>'
             . '</div>'
+            . (!empty($booking['ticket_url']) ? '<p style="margin:14px 0 0;">تذكرتك وتأكيد الحجز للطباعة: <a href="' . $esc($booking['ticket_url']) . '">' . $esc($booking['ticket_url']) . '</a></p><p style="margin:4px 0 0;direction:ltr;text-align:left;font-size:12px;color:#6B7280;">Your printable confirmation &amp; QR ticket</p>' : '')
             . '<p style="color:#888;font-size:12px;margin-top:18px;">في حال وجود أي استفسار، تواصل معنا. — ' . $companyName . '</p>'
             . '</div>';
     }

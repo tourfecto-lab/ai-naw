@@ -458,7 +458,8 @@ $router->get('/ping', 'HealthController', 'ping');
 
 // Workspace operations and capability-scoped public ticket.
 $router->get('/operations', 'OperationsController', 'page', ['AuthMiddleware']);
-$router->get('/ticket/{token}', 'OperationsController', 'publicTicket');
+$router->get('/ticket/{token}', 'BookingTicketController', 'show');
+$router->post('/ticket/{token}/check-in', 'BookingTicketController', 'checkIn');
 $router->get('/sites/{slug}/tours/{tourSlug}/quote', 'WebsiteBuilderController', 'quoteSiteTour');
 $router->get('/sites/{slug}/rooms/{roomSlug}/quote', 'WebsiteBuilderController', 'quoteSiteRoom');
 
