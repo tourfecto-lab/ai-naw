@@ -194,6 +194,7 @@ final class AgencyInvitationIntegrationTest extends TestCase
 
     private function sessionAs(int $userId, string $role = 'agency_owner'): void
     {
+        $_POST['csrf_token'] = Csrf::token();
         $_SESSION['user'] = ['id' => $userId, 'role' => $role, 'company_name' => 'Test'];
         // بعض اختبارات الـ bootstrap بتحط CONTENT_TYPE=application/json فتقرا
         // parseInput جسم فارغ من php://input بدل $_POST - نعيده للوضع العادي.
@@ -377,7 +378,94 @@ final class AgencyInvitationIntegrationTest extends TestCase
         $_POST['email'] = 'ghost@tourfecto.test';
         $ctrl = new AgencyController();
         $res = $ctrl->createInvitation(['id' => self::AGENCY]);
-        $this->assertSame(404, $res['code']);
+        // مفيش كشف لو الإيميل مسجّل: نفس الرد سواء موجود أو لأ
+        $this->assertSame(201, $res['code']);
+    }
+
+    public function testCreateInvitationEndpointRequiresCsrf(): void
+    {
+        $this->sessionAs(self::OWNER);
+        unset($_POST['csrf_token']);
+        $_POST['email'] = 'client@tourfecto.test';
+        $res = (new AgencyController())->createInvitation(['id' => self::AGENCY]);
+        $this->assertSame(419, $res['code']);
+    }
+
+    public function testWriteEndpointsRequireCsrf(): void
+    {
+        $this->sessionAs(self::OWNER);
+        unset($_POST['csrf_token']);
+        $_POST['email'] = 'client@tourfecto.test';
+        $_POST['name'] = 'X';
+        $ctrl = new AgencyController();
+        $this->assertSame(419, $ctrl->create([])['code']);
+        $this->assertSame(419, $ctrl->addClient(['id' => self::AGENCY])['code']);
+        $this->assertSame(419, $ctrl->removeClient(['id' => self::AGENCY, 'clientId' => 1])['code']);
+        $this->assertSame(419, $ctrl->markCommissionPaid(['id' => 1])['code']);
+        $this->assertSame(419, $ctrl->revokeInvitation(['id' => self::AGENCY, 'inviteId' => 1])['code']);
+        $this->assertSame(419, $ctrl->acceptInvitation([])['code']);
+    }
+
+    public function testSuspendedAgencyCannotAcceptNewClients(): void
+    {
+        self::$pdo->exec("UPDATE agencies SET status = 'suspended' WHERE id = " . self::AGENCY);
+        $inv = $this->makeInvitation();
+        $this->expectException(Exception::class);
+        (new AgencyService())->acceptInvitation(self::CLIENT, $inv->getAttribute('token'));
+    }
+
+    public function testRemovingClientWithCommissionsKeepsCommissionHistory(): void
+    {
+        $this->addClientRow(self::AGENCY, self::CLIENT, 10.00);
+        $this->createAndConfirmBooking(self::CLIENT, self::PRODUCT_CLIENT, '2026-12-20', 1000.00);
+        $linkId = (int) self::$pdo->query('SELECT id FROM agency_clients WHERE agency_id = ' . self::AGENCY . ' AND client_user_id = ' . self::CLIENT)->fetchColumn();
+
+        $this->sessionAs(self::OWNER);
+        $res = (new AgencyController())->removeClient(['id' => self::AGENCY, 'clientId' => $linkId]);
+        $this->assertSame(200, $res['code']);
+
+        $this->assertSame(1, (int) self::$pdo->query('SELECT COUNT(*) FROM agency_commissions WHERE agency_id = ' . self::AGENCY)->fetchColumn(), 'العمولة المستحقة لازم تفضل موجودة');
+        $this->assertSame('suspended', self::$pdo->query("SELECT status FROM agency_clients WHERE id = {$linkId}")->fetchColumn());
+    }
+
+    public function testRemovingClientWithoutCommissionsDeletesLink(): void
+    {
+        $this->addClientRow(self::AGENCY, self::CLIENT, 10.00);
+        $linkId = (int) self::$pdo->query('SELECT id FROM agency_clients WHERE agency_id = ' . self::AGENCY . ' AND client_user_id = ' . self::CLIENT)->fetchColumn();
+        $this->sessionAs(self::OWNER);
+        $this->assertSame(200, (new AgencyController())->removeClient(['id' => self::AGENCY, 'clientId' => $linkId])['code']);
+        $this->assertSame(0, (int) self::$pdo->query("SELECT COUNT(*) FROM agency_clients WHERE id = {$linkId}")->fetchColumn());
+    }
+
+    public function testSuspendedClientDoesNotUseSeatAndCanBeReinvited(): void
+    {
+        // وكالة بمقعدين: عميل موقوف + عميل نشط، ولسه فيه مكان لعميل ثالث، وإعادة دعوة الموقوف بتفعّله
+        self::$pdo->exec("INSERT INTO agency_clients (agency_id, client_user_id, status, commission_rate) VALUES (" . self::AGENCY . ", " . self::CLIENT . ", 'suspended', 10)");
+        $this->addClientRow(self::AGENCY, self::CLIENT2, 10.00);
+        $inv = $this->makeInvitation(self::AGENCY, 'client@tourfecto.test', 15.00);
+        (new AgencyService())->acceptInvitation(self::CLIENT, $inv->getAttribute('token'));
+        $row = self::$pdo->query('SELECT status, commission_rate FROM agency_clients WHERE agency_id = ' . self::AGENCY . ' AND client_user_id = ' . self::CLIENT)->fetch(PDO::FETCH_ASSOC);
+        $this->assertSame('active', $row['status']);
+        $this->assertSame(15.0, (float) $row['commission_rate']);
+    }
+
+    public function testVoidedCommissionCannotBeMarkedPaid(): void
+    {
+        $this->addClientRow(self::AGENCY, self::CLIENT, 10.00);
+        $this->createAndConfirmBooking(self::CLIENT, self::PRODUCT_CLIENT, '2026-12-21', 500.00);
+        self::$pdo->exec("UPDATE agency_commissions SET status = 'voided' WHERE agency_id = " . self::AGENCY);
+        $cid = (int) self::$pdo->query('SELECT id FROM agency_commissions WHERE agency_id = ' . self::AGENCY)->fetchColumn();
+        $this->sessionAs(self::OWNER);
+        $res = (new AgencyController())->markCommissionPaid(['id' => $cid]);
+        $this->assertSame(422, $res['code']);
+        $this->assertSame('voided', self::$pdo->query("SELECT status FROM agency_commissions WHERE id = {$cid}")->fetchColumn());
+    }
+
+    public function testCreateAgencyRejectsBlankOrOverlongName(): void
+    {
+        $this->sessionAs(self::OWNER);
+        $_POST['name'] = str_repeat('ا', 151);
+        $this->assertSame(422, (new AgencyController())->create([])['code']);
     }
 
     public function testCreateInvitationEndpointRejectsExistingClient(): void

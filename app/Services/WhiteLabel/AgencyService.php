@@ -46,13 +46,29 @@ class AgencyService
         }
 
         $existing = (new AgencyClient())->where(['agency_id' => $agencyId, 'client_user_id' => $clientUserId]);
+        $reactivate = null;
         if (!empty($existing)) {
-            throw new Exception('هذا العميل مضاف بالفعل لهذه الوكالة');
+            if ($existing[0]->getAttribute('status') === 'active') {
+                throw new Exception('هذا العميل مضاف بالفعل لهذه الوكالة');
+            }
+            $reactivate = $existing[0];
         }
 
-        $currentCount = count((new AgencyClient())->where(['agency_id' => $agencyId]));
+        if ($agency->getAttribute('status') !== 'active') {
+            throw new Exception('الوكالة موقوفة حاليًا');
+        }
+
+        // العملاء الموقوفين (اتشالوا من الوكالة وعمولاتهم محفوظة) مبياخدوش مقعد
+        $currentCount = count((new AgencyClient())->where(['agency_id' => $agencyId, 'status' => 'active']));
         if ($currentCount >= (int) $agency->getAttribute('plan_seats')) {
             throw new Exception('تم الوصول للحد الأقصى لعدد العملاء المسموح به في باقة الوكالة الحالية');
+        }
+
+        if ($reactivate) {
+            $reactivate->setAttribute('status', 'active');
+            $reactivate->setAttribute('commission_rate', $commissionRate);
+            $reactivate->save();
+            return $reactivate;
         }
 
         $client = new AgencyClient([
@@ -175,7 +191,7 @@ class AgencyService
         $agencyId = (int) $invitation->getAttribute('agency_id');
 
         // Idempotent: العميل مضاف بالفعل → القبول مجرد تعليم للدعوة
-        if (empty((new AgencyClient())->where(['agency_id' => $agencyId, 'client_user_id' => $userId]))) {
+        if (empty((new AgencyClient())->where(['agency_id' => $agencyId, 'client_user_id' => $userId, 'status' => 'active']))) {
             $this->addClient($agencyId, $userId, (float) $invitation->getAttribute('commission_rate'));
         }
 
