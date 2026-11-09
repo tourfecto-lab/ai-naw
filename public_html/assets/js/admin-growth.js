@@ -8,7 +8,10 @@
         unsubscribed: ['ألغت الاشتراك', 'orange'], bounced: ['الإيميل راجع', 'red'], invalid: ['مستبعدة (إيميل غلط أو مش شركة سياحة)', 'red'], paused: ['متوقفة', 'gray'], queued: ['في الدور', 'blue'],
     };
     const DAYS = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
-    let P, root, data, tplLang = 'ar', tplStep = 1, filters = { status: '', country: '', city: '', track: '', approval: '', q: '', page: 1 };
+    const picked = new Set(); // شركات اتعلّمت للموافقة الجماعية (بتفضل متعلّمة وانت بتقلّب الصفحات)
+    const pickBarHtml = () => `<div class="gr-pickbar" id="grPickBar"><b>${picked.size}</b> شركة متعلّمة <button class="p-btn xs" data-approve-picked ${picked.size ? '' : 'disabled'}>وافق على المتعلّم</button> <button class="p-btn outline xs" data-clear-picks ${picked.size ? '' : 'disabled'}>إلغاء التعليم</button></div>`;
+    const refreshPickBar = () => { const b = document.getElementById('grPickBar'); if (b) b.outerHTML = pickBarHtml(); };
+    let P, root, data, tplLang = 'ar', tplStep = 1, filters ={ status: '', country: '', city: '', track: '', approval: '', q: '', page: 1 };
     const LANG = { ar: 'عربي', en: 'English', tr: 'Türkçe' };
     const COUNTRY = {
         TR: 'تركيا', EG: 'مصر', AE: 'الإمارات', SA: 'السعودية', JO: 'الأردن', MA: 'المغرب', TN: 'تونس', OM: 'عُمان', QA: 'قطر', KW: 'الكويت', BH: 'البحرين', LB: 'لبنان', IQ: 'العراق', SY: 'سوريا', PS: 'فلسطين', DZ: 'الجزائر', LY: 'ليبيا', SD: 'السودان', YE: 'اليمن',
@@ -165,6 +168,20 @@ ${f('sender_photo_url', 'صورة المرسل في التوقيع (رابط htt
 <label class="gr-f gr-chk"><input type="checkbox" id="s_track_opens" ${st.track_opens === '1' ? 'checked' : ''}> تتبع فتح الرسالة (بيقلل الوصول للـ Inbox شوية - الأفضل مقفول)</label>
 </div><button class="p-btn" data-save-settings>حفظ الإعدادات</button></section>
 
+<section class="gr-box"><h2>📮 صناديق إرسال إضافية</h2>
+<p class="gr-muted">كل صندوق إضافي بيزوّد عدد اللي بيتبعتلهم يوميًا: الإجمالي = مجموع حدود الصناديق، وكل صندوق بيسخّن لوحده (يبدأ بـ 15 في اليوم ويزيد 10 كل يوم لحد الحد اللي تحطه). الشركة اللي بعتنا لها من صندوق بتكمّل متابعتها من نفس الصندوق. ممنوع تستخدم الصندوق الشخصي بتاعك.</p>
+${(data.senders || []).length ? `<table class="gr-table"><thead><tr><th>الصندوق</th><th>النهارده</th><th>الحد</th><th></th></tr></thead><tbody>${data.senders.map(x => `<tr><td dir="ltr"><b>${esc(x.name || '')}</b> ${esc(x.from_email)}<div class="gr-muted">${esc(x.smtp_host)}:${esc(x.smtp_port)}${x.enabled === '1' ? '' : ' · متوقف'}</div></td><td>${x.sent_today}/${x.cap_today}</td><td>${esc(x.daily_limit)}</td><td class="gr-nowrap"><button class="p-btn outline xs" data-sender-test="${esc(x.id)}">ابعت تجربة لإيميلي</button> <button class="p-btn outline xs" data-sender-toggle="${esc(x.id)}">${x.enabled === '1' ? 'وقّف' : 'شغّل'}</button> <button class="p-btn outline xs" data-sender-del="${esc(x.id)}">امسح</button></td></tr>`).join('')}</tbody></table>` : '<p class="gr-muted">لسه مفيش صناديق إضافية. الإرسال دلوقتي من الصندوق الأساسي بس.</p>'}
+<h3>إضافة صندوق</h3><div class="gr-grid">
+<label class="gr-f">الاسم اللي يظهر للشركة<input id="sn_name" class="p-select" placeholder="Sara"></label>
+<label class="gr-f">الإيميل<input id="sn_email" class="p-select" dir="ltr" placeholder="sara@yourdomain.com"></label>
+<label class="gr-f">خادم SMTP<input id="sn_host" class="p-select" dir="ltr" placeholder="smtp.hostinger.com أو smtp.gmail.com"></label>
+<label class="gr-f">البورت<input id="sn_port" class="p-select" dir="ltr" value="465"></label>
+<label class="gr-f">التشفير<select id="sn_enc" class="p-select"><option value="ssl">SSL (465)</option><option value="tls">TLS (587)</option></select></label>
+<label class="gr-f">اسم المستخدم (فاضي = الإيميل)<input id="sn_user" class="p-select" dir="ltr"></label>
+<label class="gr-f">الباسورد (للجيميل: App Password)<input id="sn_pass" type="password" class="p-select" dir="ltr" autocomplete="new-password"></label>
+<label class="gr-f">الحد اليومي الأقصى<input id="sn_limit" class="p-select" dir="ltr" value="40"></label></div>
+<button class="p-btn" data-sender-add>أضف الصندوق</button></section>
+
 <section class="gr-box"><h2>4) الشركات</h2><div class="gr-row">
 <select id="grFStatus" class="p-select"><option value="">كل الحالات</option>${Object.entries(STATUS).filter(([k]) => k !== 'queued').map(([k, [l]]) => `<option value="${k}" ${filters.status === k ? 'selected' : ''}>${l} (${by[k] || 0})</option>`).join('')}</select>
 <select id="grFCountry" class="p-select"><option value="">كل الدول</option>${Object.entries(s.countries || {}).map(([c, n]) => `<option value="${esc(c)}" ${filters.country === c ? 'selected' : ''}>${flag(c)} ${esc(countryName(c))} (${n})</option>`).join('')}</select>
@@ -190,7 +207,9 @@ ${filters.country && Object.keys(cities).length > 1 ? `<select id="grFCity" clas
         try {
             const q = new URLSearchParams(filters).toString();
             const r = await api('/api/admin/growth/leads?' + q);
-            box.innerHTML = r.rows.length ? `<table class="gr-table"><thead><tr><th>الشركة</th><th>الإيميل</th><th>المكان</th><th>التقييم</th><th>الاحتياج</th><th>الحالة</th><th>آخر رسالة</th><th></th></tr></thead><tbody>${r.rows.map(l => `<tr>
+            const canPick = l => l.track && l.status === 'new' && !+l.approved && l.email;
+            box.innerHTML = r.rows.length ? `${pickBarHtml()}<table class="gr-table"><thead><tr><th><input type="checkbox" data-pick-all title="علّم كل اللي في الصفحة"></th><th>الشركة</th><th>الإيميل</th><th>المكان</th><th>التقييم</th><th>الاحتياج</th><th>الحالة</th><th>آخر رسالة</th><th></th></tr></thead><tbody>${r.rows.map(l => `<tr>
+<td>${canPick(l) ? `<input type="checkbox" data-pick="${l.id}" ${picked.has(String(l.id)) ? 'checked' : ''}>` : ''}</td>
 <td><b>${esc(l.company || '—')}</b>${l.category ? `<div class="gr-muted">${esc(l.category)}</div>` : ''}${l.website ? `<a href="${esc(l.website)}" target="_blank" rel="noopener noreferrer" dir="ltr">${esc(l.website.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40))}</a>` : ''}</td>
 <td dir="ltr">${esc(l.email || '—')}${l.phone ? `<div class="gr-muted">${esc(l.phone)}</div>` : ''}</td>
 <td>${l.country ? flag(l.country) + ' ' : ''}${esc([l.city, l.country ? countryName(l.country) : ''].filter(Boolean).join(' · '))}<div class="gr-muted">${esc(LANG[l.language] || l.language)}</div></td>
@@ -381,6 +400,27 @@ ${cs.length ? `<div class="gr-scroll"><table class="gr-table"><thead><tr><th>ا�
                 if (!confirm(`توافق على أول رسالة لـ ${data.stats.awaiting_approval} شركة؟ هتتبعت بالحد اليومي وفي مواعيد العمل. الأحسن تعمل معاينة لكام واحدة الأول.`)) return;
                 const r = await api('/api/admin/growth/approve', { all: true }); await reload(); toast(`اتوافق على ${r.approved} شركة ✅`);
             });
+            if (t.dataset.senderAdd !== undefined) return run(t, async () => {
+                const g = id => (document.getElementById(id)?.value || '').trim();
+                const r = await api('/api/admin/growth/senders', { sender: { name: g('sn_name'), from_email: g('sn_email'), smtp_host: g('sn_host'), smtp_port: g('sn_port'), smtp_encryption: g('sn_enc'), smtp_username: g('sn_user'), smtp_password: document.getElementById('sn_pass')?.value || '', daily_limit: g('sn_limit'), enabled: '1' } });
+                data.senders = r.senders; render(); toast('الصندوق اتضاف ✅ ابعت تجربة لإيميلك الأول عشان تتأكد إنه شغال');
+            });
+            if (t.dataset.senderTest) return run(t, async () => { await api('/api/admin/growth/senders/' + encodeURIComponent(t.dataset.senderTest) + '/test', { email: data.admin_email || '' }); toast('اتبعتت لإيميلك ✅ شوف الـ Inbox (ولو في Spam يبقى الدومين محتاج SPF/DKIM)'); });
+            if (t.dataset.senderDel) return run(t, async () => {
+                if (!confirm('تمسح الصندوق ده؟ الشركات اللي اتبعتلها منه هتكمّل متابعتها من صندوق تاني.')) return;
+                const r = await api('/api/admin/growth/senders/' + encodeURIComponent(t.dataset.senderDel) + '/delete', {}); data.senders = r.senders; render(); toast('اتمسح');
+            });
+            if (t.dataset.senderToggle) return run(t, async () => {
+                const x = (data.senders || []).find(z => z.id === t.dataset.senderToggle); if (!x) return;
+                const r = await api('/api/admin/growth/senders', { sender: { ...x, smtp_password: '', enabled: x.enabled === '1' ? '0' : '1' } }); data.senders = r.senders; render();
+            });
+            if (t.dataset.clearPicks !== undefined) { picked.clear(); root.querySelectorAll('[data-pick],[data-pick-all]').forEach(c => { c.checked = false; }); refreshPickBar(); return; }
+            if (t.dataset.approvePicked !== undefined) return run(t, async () => {
+                const ids = [...picked].map(Number);
+                if (!ids.length || !confirm(`توافق على أول رسالة لـ ${ids.length} شركة اخترتها بإيدك؟ الإيميلات المش سليمة هتتركن لوحدها.`)) return;
+                const r = await api('/api/admin/growth/approve', { ids });
+                picked.clear(); await reload(); toast(`اتوافق على ${r.approved} من ${ids.length} شركة ✅`);
+            });
             if (t.dataset.approve) return run(t, async () => {
                 await api('/api/admin/growth/approve', { ids: [Number(t.dataset.approve)] });
                 const dlg = v('grDlg'); if (dlg?.open) dlg.close();
@@ -406,6 +446,8 @@ ${cs.length ? `<div class="gr-scroll"><table class="gr-table"><thead><tr><th>ا�
         });
         root.addEventListener('change', e => {
             const s = e.target;
+            if (s.matches('[data-pick]')) { s.checked ? picked.add(s.dataset.pick) : picked.delete(s.dataset.pick); refreshPickBar(); return; }
+            if (s.matches('[data-pick-all]')) { root.querySelectorAll('[data-pick]').forEach(c => { c.checked = s.checked; s.checked ? picked.add(c.dataset.pick) : picked.delete(c.dataset.pick); }); refreshPickBar(); return; }
             if (s.matches('.gr-act') && s.value) {
                 const st = s.value;
                 if (st === 'delete' && !confirm('تمسح الشركة دي نهائيًا؟')) { s.value = ''; return; }

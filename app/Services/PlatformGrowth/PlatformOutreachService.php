@@ -143,7 +143,7 @@ class PlatformOutreachService
             'score' => 'TINYINT NULL',
         ]);
         // to_email وbody_html: نسخة من الرسالة زي ما اتبعتت (للقسم «الحملات»)، والرسايل القديمة بتفضل من غيرهم
-        $this->addColumns('platform_lead_messages', ['track' => 'VARCHAR(30) NULL', 'to_email' => 'VARCHAR(255) NULL', 'body_html' => 'MEDIUMTEXT NULL']);
+        $this->addColumns('platform_lead_messages', ['track' => 'VARCHAR(30) NULL', 'to_email' => 'VARCHAR(255) NULL', 'body_html' => 'MEDIUMTEXT NULL', 'sender' => 'VARCHAR(190) NULL']);
         // مكتب التواصل (موظفة المبيعات): آخر نتيجة تواصل يدوي لكل شركة + سجل بكل المحاولات
         // priority: أولوية الإرسال 0-100 (مين محتاج فعلًا ومين شغّال فعلًا)، بتتحسب وقت الفحص وبتترتّب بيها قايمة المكتب
         $this->addColumns('platform_leads', ['desk_action' => 'VARCHAR(20) NULL', 'desk_note' => 'VARCHAR(500) NULL', 'desk_at' => 'DATETIME NULL', 'desk_by' => 'VARCHAR(120) NULL', 'priority' => 'TINYINT UNSIGNED NULL', 'desk_social' => 'VARCHAR(255) NULL', 'desk_weak' => 'TINYINT UNSIGNED NULL', 'desk_user_id' => 'BIGINT NULL', 'desk_reason' => 'VARCHAR(20) NULL', 'desk_followup_at' => 'DATETIME NULL', 'desk_tag' => 'VARCHAR(20) NULL', 'signup_user_id' => 'BIGINT NULL', 'desk_msg_ai' => 'TEXT NULL', 'desk_msg_ai_at' => 'DATETIME NULL']);
@@ -1724,6 +1724,215 @@ class PlatformOutreachService
         return $lang === 'ar' ? 'شفت شركتكم وأنا بدوّر على شركات سياحة' . ($lead['city'] ? ' في ' . $lead['city'] : '') . ' شغلها مميز.' : 'I came across your company while looking for standout travel businesses' . ($lead['city'] ? ' in ' . $lead['city'] : '') . '.';
     }
 
+    // ------------------------------------------------------------------ صناديق إرسال إضافية
+
+    /** @return list<array<string,mixed>> الصناديق الإضافية زي ما هي متخزنة (الباسورد مشفّر) */
+    private function rawSenders(): array
+    {
+        $j = json_decode((string) $this->settings->get('outreach_senders', ''), true);
+        return is_array($j) ? array_values(array_filter($j, 'is_array')) : [];
+    }
+
+    private function storeSenders(array $list): void
+    {
+        $this->settings->set('outreach_senders', json_encode(array_values($list), JSON_UNESCAPED_UNICODE));
+    }
+
+    /** للوحة الأدمن: من غير أي باسورد */
+    public function listSenders(): array
+    {
+        $set = $this->getSettings();
+        $out = [];
+        foreach ($this->rawSenders() as $s) {
+            $pw = (string) ($s['smtp_password'] ?? '');
+            unset($s['smtp_password']);
+            $s['password_set'] = $pw !== '';
+            $s['sent_today'] = $this->sentTodayBy((string) $s['from_email'], false, $set);
+            $s['cap_today'] = $this->senderCap($s);
+            $out[] = $s;
+        }
+        return $out;
+    }
+
+    /** إضافة صندوق جديد أو تعديل واحد موجود (id موجود). الباسورد الفاضي في التعديل = سيب القديم */
+    public function saveSender(array $in): array
+    {
+        $email = strtolower(trim((string) ($in['from_email'] ?? '')));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new InvalidArgumentException('إيميل الصندوق مش مظبوط');
+        }
+        $host = trim((string) ($in['smtp_host'] ?? ''));
+        if ($host === '' || !preg_match('/^[a-z0-9.\-]+$/i', $host)) {
+            throw new InvalidArgumentException('اكتب عنوان خادم SMTP (مثلًا smtp.gmail.com)');
+        }
+        $enc = strtolower((string) ($in['smtp_encryption'] ?? 'ssl'));
+        if (!in_array($enc, ['ssl', 'tls', 'none'], true)) {
+            $enc = 'ssl';
+        }
+        $id = (string) ($in['id'] ?? '');
+        $list = $this->rawSenders();
+        $primary = strtolower((string) $this->getSettings()['from_email']);
+        if ($email === $primary) {
+            throw new InvalidArgumentException('الإيميل ده هو الصندوق الأساسي بالفعل');
+        }
+        $idx = null;
+        foreach ($list as $i => $s) {
+            if ($id !== '' && $s['id'] === $id) {
+                $idx = $i;
+            } elseif (strtolower((string) $s['from_email']) === $email) {
+                throw new InvalidArgumentException('الصندوق ده مضاف قبل كده');
+            }
+        }
+        if ($id !== '' && $idx === null) {
+            throw new InvalidArgumentException('الصندوق مش موجود');
+        }
+        $pw = (string) ($in['smtp_password'] ?? '');
+        if ($idx === null && $pw === '') {
+            throw new InvalidArgumentException('اكتب باسورد الصندوق (للجيميل: App Password مش باسورد الحساب)');
+        }
+        $row = [
+            'id' => $idx === null ? 's' . bin2hex(random_bytes(4)) : $id,
+            'name' => mb_substr(trim((string) ($in['name'] ?? '')), 0, 60),
+            'from_email' => $email,
+            'reply_to' => $email,
+            'smtp_host' => strtolower($host),
+            'smtp_port' => (string) max(1, min(65535, (int) ($in['smtp_port'] ?? 465))),
+            'smtp_username' => trim((string) ($in['smtp_username'] ?? '')) ?: $email,
+            'smtp_encryption' => $enc,
+            'daily_limit' => (string) max(1, min(300, (int) ($in['daily_limit'] ?? 40))),
+            'enabled' => !empty($in['enabled']) && $in['enabled'] !== '0' ? '1' : '0',
+            'smtp_password' => $idx === null ? '' : (string) ($list[$idx]['smtp_password'] ?? ''),
+        ];
+        if ($pw !== '') {
+            $row['smtp_password'] = (new Encryption())->encrypt($pw, 'platform-outreach');
+        }
+        if ($idx === null) {
+            $list[] = $row;
+        } else {
+            $list[$idx] = $row;
+        }
+        if (count($list) > 10) {
+            throw new InvalidArgumentException('الحد الأقصى 10 صناديق إضافية');
+        }
+        $this->storeSenders($list);
+        return $this->listSenders();
+    }
+
+    public function deleteSender(string $id): bool
+    {
+        $list = $this->rawSenders();
+        $keep = array_values(array_filter($list, static fn ($s) => $s['id'] !== $id));
+        if (count($keep) === count($list)) {
+            return false;
+        }
+        $this->storeSenders($keep);
+        return true;
+    }
+
+    /**
+     * رسالة تجربة من صندوق إضافي لإيميل الأدمن (بتتأكد إن الباسورد والخادم شغالين قبل ما نعتمد عليه).
+     * @param callable|null $send للاختبار: fn(array $snd,$to,$subject,$html,$headers):array
+     */
+    public function testSender(string $id, string $to, ?callable $send = null): array
+    {
+        $set = $this->getSettings();
+        $snd = null;
+        foreach ($this->senderPool($set) as $p) {
+            if ($p['id'] === $id) {
+                $snd = $p;
+            }
+        }
+        if (!$snd) {
+            throw new InvalidArgumentException('الصندوق مش موجود أو متوقف');
+        }
+        $lead = $this->sampleLead();
+        $lead['token'] = 'pv-' . $lead['token'];
+        $sset = array_merge($set, ['sender_name' => $snd['name'] !== '' ? $snd['name'] : $set['sender_name'], 'from_email' => $snd['from_email'], 'reply_to' => $snd['reply_to']]);
+        $m = $this->compose($lead, 1, $sset);
+        $headers = $snd['reply_to'] !== '' ? ['Reply-To' => $snd['reply_to']] : [];
+        if ($send) {
+            return $send($snd, $to, '[تجربة] ' . $m['subject'], $m['html'], $headers);
+        }
+        $mailer = new Mailer();
+        $smtp = $snd['smtp'] ?? ($set['smtp_host'] !== '' ? ['host' => $set['smtp_host'], 'port' => (int) $set['smtp_port'], 'username' => $set['smtp_username'], 'password' => $set['smtp_password'], 'encryption' => $set['smtp_encryption']] : null);
+        if ($smtp) {
+            $mailer->configure($smtp);
+        }
+        $mailer->configure(['from_email' => $snd['from_email'], 'from_name' => $snd['name']]);
+        return $mailer->send($to, 'Test', '[تجربة] ' . $m['subject'], $m['html'], $headers);
+    }
+
+    /** بيانات SMTP لصندوق إضافي (الباسورد مفكوك) */
+    private function senderSmtp(array $s): array
+    {
+        $pw = '';
+        if (($s['smtp_password'] ?? '') !== '') {
+            try {
+                $pw = (new Encryption())->decrypt((string) $s['smtp_password'], 'platform-outreach');
+            } catch (Throwable $e) {
+                $pw = '';
+            }
+        }
+        return ['host' => (string) $s['smtp_host'], 'port' => (int) $s['smtp_port'], 'username' => (string) $s['smtp_username'], 'password' => $pw, 'encryption' => $s['smtp_encryption'] === 'none' ? '' : (string) $s['smtp_encryption']];
+    }
+
+    /** حد النهارده لصندوق إضافي: نفس تسخين الأساسي (15 وبيزيد 10 كل يوم) بس من أول يوم بعت فيه هو */
+    private function senderCap(array $s): int
+    {
+        $first = $this->q("SELECT MIN(sent_at) FROM platform_lead_messages WHERE status='sent' AND sender=?", [(string) $s['from_email']])->fetchColumn();
+        $days = $first ? max(0, (int) floor((time() - strtotime((string) $first)) / 86400)) : 0;
+        return min(max(1, (int) $s['daily_limit']), 15 + 10 * $days);
+    }
+
+    private function sentTodayBy(string $email, bool $primary, array $set): int
+    {
+        $tz = new DateTimeZone($set['timezone'] ?: 'Africa/Cairo');
+        $start = (new DateTimeImmutable('today', $tz))->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s');
+        $where = $primary ? '(sender IS NULL OR sender=?)' : 'sender=?';
+        return (int) $this->q("SELECT COUNT(*) FROM platform_lead_messages WHERE status='sent' AND sent_at>=? AND {$where}", [$start, $email])->fetchColumn();
+    }
+
+    /**
+     * كل الصناديق اللي ممكن نبعت منها النهارده (الأساسي + الإضافية المفعّلة) ومتبقّي كل واحد.
+     * @return list<array{id:string,name:string,from_email:string,reply_to:string,smtp:?array,cap:int,left:int}>
+     */
+    public function senderPool(array $set): array
+    {
+        $pool = [];
+        $cap = $this->todayLimit($set);
+        $pool[] = ['id' => 'main', 'name' => (string) $set['sender_name'], 'from_email' => (string) $set['from_email'], 'reply_to' => (string) $set['reply_to'], 'smtp' => null,
+            'cap' => $cap, 'left' => max(0, $cap - $this->sentTodayBy((string) $set['from_email'], true, $set))];
+        foreach ($this->rawSenders() as $s) {
+            if (($s['enabled'] ?? '1') !== '1') {
+                continue;
+            }
+            $c = $this->senderCap($s);
+            $pool[] = ['id' => (string) $s['id'], 'name' => (string) ($s['name'] ?: $set['sender_name']), 'from_email' => (string) $s['from_email'], 'reply_to' => (string) $s['from_email'], 'smtp' => $this->senderSmtp($s),
+                'cap' => $c, 'left' => max(0, $c - $this->sentTodayBy((string) $s['from_email'], false, $set))];
+        }
+        return $pool;
+    }
+
+    /** نفس صندوق الرسالة اللي فاتت للشركة (الرد يوصل لنفس الشخص) لو لسه عنده مكان، وإلا الأفضى */
+    private function pickSender(array $pool, array $lead): ?int
+    {
+        $prev = $this->q("SELECT sender FROM platform_lead_messages WHERE lead_id=? AND status='sent' ORDER BY id DESC LIMIT 1", [$lead['id']])->fetchColumn();
+        if ($prev !== false) {
+            foreach ($pool as $i => $p) {
+                if ($p['left'] > 0 && (strcasecmp((string) $p['from_email'], (string) $prev) === 0 || ($prev === null && $p['id'] === 'main'))) {
+                    return $i;
+                }
+            }
+        }
+        $best = null;
+        foreach ($pool as $i => $p) {
+            if ($p['left'] > 0 && ($best === null || $p['left'] > $pool[$best]['left'])) {
+                $best = $i;
+            }
+        }
+        return $best;
+    }
+
     // ------------------------------------------------------------------ الإرسال
 
     /** الحد المسموح النهارده (بيزيد تدريجيًا عشان الإيميل مايتعلّمش سبام) */
@@ -1786,23 +1995,33 @@ class PlatformOutreachService
                 Logger::warning('Outreach auto-approve failed', ['error' => $e->getMessage()]); // فشلها مايوقفش الإرسال
             }
         }
-        $left = $this->todayLimit($set) - $this->sentToday($set);
+        // الأساسي + الصناديق الإضافية: كل واحد له حد يومي وتسخين لوحده، والإجمالي هو مجموعهم
+        $pool = $this->senderPool($set);
+        $left = array_sum(array_column($pool, 'left'));
         if ($left <= 0) {
             $res['reason'] = 'daily_limit';
             return $res;
         }
-        $mailer = null;
-        if (!$send) {
-            $mailer = new Mailer();
-            if ($set['smtp_host'] !== '') {
-                $mailer->configure(['host' => $set['smtp_host'], 'port' => (int) $set['smtp_port'], 'username' => $set['smtp_username'], 'password' => $set['smtp_password'], 'encryption' => $set['smtp_encryption']]);
+        $mailers = [];
+        $injected = $send;
+        $send = function (array $snd, $to, $name, $subject, $html, $headers) use (&$mailers, $injected, $set) {
+            if ($injected) {
+                return $injected($to, $name, $subject, $html, $headers, $snd);
             }
-            $mailer->configure(['from_email' => $set['from_email'], 'from_name' => $set['sender_name']]);
-            if (method_exists($mailer, 'context')) {
-                $mailer->context('platform_outreach');
+            if (!isset($mailers[$snd['id']])) {
+                $m = new Mailer();
+                $smtp = $snd['smtp'] ?? ($set['smtp_host'] !== '' ? ['host' => $set['smtp_host'], 'port' => (int) $set['smtp_port'], 'username' => $set['smtp_username'], 'password' => $set['smtp_password'], 'encryption' => $set['smtp_encryption']] : null);
+                if ($smtp) {
+                    $m->configure($smtp);
+                }
+                $m->configure(['from_email' => $snd['from_email'], 'from_name' => $snd['name']]);
+                if (method_exists($m, 'context')) {
+                    $m->context('platform_outreach');
+                }
+                $mailers[$snd['id']] = $m;
             }
-            $send = static fn ($to, $name, $subject, $html, $headers) => $mailer->send($to, $name, $subject, $html, $headers);
-        }
+            return $mailers[$snd['id']]->send($to, $name, $subject, $html, $headers);
+        };
         $gaps = array_map('intval', explode(',', (string) $set['step_gaps'])) + [0 => 3, 1 => 4];
         $batch = min($left, max(1, (int) $set['per_run']));
         // أول رسالة: لازم الشركة تكون اتشخّصت (عشان الرسالة تبقى عن مشكلتها) واتوافق عليها لو الموافقة مفعّلة
@@ -1820,19 +2039,27 @@ class PlatformOutreachService
                 $res['rejected'] = ($res['rejected'] ?? 0) + 1;
                 continue;
             }
-            $msg = $this->compose($lead, $step, $set, $ai);
+            $si = $this->pickSender($pool, $lead);
+            if ($si === null) {
+                break; // كل الصناديق وصلت حدها النهارده
+            }
+            $snd = $pool[$si];
+            // الرسالة بتتكتب باسم وإيميل الصندوق اللي هيبعتها (التوقيع والرد)
+            $sset = array_merge($set, ['sender_name' => $snd['name'] !== '' ? $snd['name'] : $set['sender_name'], 'from_email' => $snd['from_email'], 'reply_to' => $snd['reply_to']]);
+            $msg = $this->compose($lead, $step, $sset, $ai);
             $headers = [
-                'List-Unsubscribe' => '<' . $msg['unsubscribe'] . '>' . ($set['reply_to'] || $set['from_email'] ? ', <mailto:' . ($set['reply_to'] ?: $set['from_email']) . '?subject=unsubscribe>' : ''),
+                'List-Unsubscribe' => '<' . $msg['unsubscribe'] . '>' . ($sset['reply_to'] || $sset['from_email'] ? ', <mailto:' . ($sset['reply_to'] ?: $sset['from_email']) . '?subject=unsubscribe>' : ''),
                 'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
             ];
-            if ($set['reply_to'] !== '') {
-                $headers['Reply-To'] = $set['reply_to'];
+            if ($sset['reply_to'] !== '') {
+                $headers['Reply-To'] = $sset['reply_to'];
             }
-            $r = $send((string) $lead['email'], (string) $lead['company'], $msg['subject'], $msg['html'], $headers);
+            $r = $send($snd, (string) $lead['email'], (string) $lead['company'], $msg['subject'], $msg['html'], $headers);
             $ok = !empty($r['success']);
-            $this->q('INSERT INTO platform_lead_messages(lead_id,step,subject,status,error,track,to_email,body_html) VALUES(?,?,?,?,?,?,?,?)', [$lead['id'], $step, mb_substr($msg['subject'], 0, 255), $ok ? 'sent' : 'failed', $ok ? null : mb_substr((string) ($r['error'] ?? ''), 0, 500), $msg['track'] ?? null, (string) $lead['email'], (string) $msg['html']]);
+            $this->q('INSERT INTO platform_lead_messages(lead_id,step,subject,status,error,track,to_email,body_html,sender) VALUES(?,?,?,?,?,?,?,?,?)', [$lead['id'], $step, mb_substr($msg['subject'], 0, 255), $ok ? 'sent' : 'failed', $ok ? null : mb_substr((string) ($r['error'] ?? ''), 0, 500), $msg['track'] ?? null, (string) $lead['email'], (string) $msg['html'], $snd['from_email'] !== '' ? $snd['from_email'] : null]);
             if ($ok) {
                 $res['sent']++;
+                $pool[$si]['left']--;
                 $last = self::lastStep($lead);
                 if ($step >= $last) {
                     $next = null;
@@ -1850,7 +2077,10 @@ class PlatformOutreachService
             } else {
                 $res['failed']++;
                 // السيرفر رفض الإيميل نفسه (مش موجود): مانبعتلوش تاني
-                if (preg_match('/\b(550|551|553|554)\b|user unknown|does not exist|no such user|mailbox unavailable|invalid recipient/i', (string) ($r['error'] ?? ''))) {
+                $err = (string) ($r['error'] ?? '');
+                // رفض بسبب المرسل نفسه (باسورد غلط، العنوان مش بتاعه، relay): مش ذنب الشركة، مانركنهاش
+                $senderProblem = (bool) preg_match('/authenticat|sender|from address|relay|credentials|login|535\b/i', $err);
+                if (!$senderProblem && preg_match('/\b(550|551|553|554)\b|user unknown|does not exist|no such user|mailbox unavailable|invalid recipient/i', $err)) {
                     $this->validator()->suppress((string) $lead['email'], 'smtp_rejected');
                     $this->q("UPDATE platform_leads SET status='bounced' WHERE id=?", [$lead['id']]);
                 }
@@ -1990,13 +2220,35 @@ class PlatformOutreachService
         $set = $this->getSettings();
         $res = ['scanned' => 0, 'bounced' => 0, 'blocked' => 0, 'error' => null];
         $this->settings->set('outreach_bounce_checked_at', date('Y-m-d H:i:s'));
-        try {
-            $raws = $fetch ? $fetch() : $this->imapFetchBounces($set);
-        } catch (Throwable $e) {
-            $res['error'] = mb_substr($e->getMessage(), 0, 200);
+        // بنقرا صندوق كل مرسل (الأساسي + الإضافية): الارتداد بيرجع للصندوق اللي بعت منه
+        $sets = [$set];
+        foreach ($this->rawSenders() as $s) {
+            if (($s['enabled'] ?? '1') === '1') {
+                $smtp = $this->senderSmtp($s);
+                $sets[] = array_merge($set, ['smtp_host' => $smtp['host'], 'smtp_username' => $smtp['username'], 'smtp_password' => $smtp['password'], 'from_email' => (string) $s['from_email']]);
+            }
+        }
+        $raws = [];
+        $errors = [];
+        foreach ($fetch ? [$set] : $sets as $one) {
+            try {
+                $raws = array_merge($raws, $fetch ? $fetch() : $this->imapFetchBounces($one));
+            } catch (Throwable $e) {
+                $errors[] = mb_substr($e->getMessage(), 0, 200);
+            }
+        }
+        if ($errors && count($errors) === count($fetch ? [$set] : $sets)) {
+            $res['error'] = $errors[0]; // ولا صندوق اتقرا
             return $res;
         }
-        $own = array_filter([strtolower((string) $set['from_email']), strtolower((string) $set['smtp_username'])]);
+        if ($errors) {
+            $res['error'] = $errors[0]; // بعضهم فشل: نكمّل بالباقي ونبلّغ
+        }
+        $own = [];
+        foreach ($sets as $one) {
+            $own = array_merge($own, [strtolower((string) $one['from_email']), strtolower((string) $one['smtp_username'])]);
+        }
+        $own = array_filter($own);
         foreach ($raws as $raw) {
             $res['scanned']++;
             $b = self::parseBounce((string) $raw);
@@ -4886,7 +5138,7 @@ class PlatformOutreachService
             'by_status' => array_map('intval', $by),
             'funnel' => $this->unifiedFunnel(),
             'messages' => ['sent' => (int) $msgs['sent'], 'opened' => (int) $msgs['opened'], 'clicked' => (int) $msgs['clicked']],
-            'today' => ['sent' => $this->sentToday($set), 'limit' => $this->todayLimit($set)],
+            'today' => ['sent' => $this->sentToday($set), 'limit' => array_sum(array_column($this->senderPool($set), 'cap'))],
             'pending' => $pending,
             'countries' => $countries,
             'country_stats' => $this->countryStats(),

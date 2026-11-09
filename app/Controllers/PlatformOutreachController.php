@@ -835,7 +835,7 @@ class PlatformOutreachController extends Controller
         header('Cache-Control: private, no-store');
         try {
             $s = $this->service();
-            return $this->success(['stats' => $s->stats(), 'settings' => $s->getSettings(true), 'csrf_token' => Csrf::token(), 'admin_email' => (string) ($this->user['email'] ?? '')]);
+            return $this->success(['stats' => $s->stats(), 'settings' => $s->getSettings(true), 'senders' => $s->listSenders(), 'csrf_token' => Csrf::token(), 'admin_email' => (string) ($this->user['email'] ?? '')]);
         } catch (Throwable $e) {
             Logger::error('Growth overview failed', ['error' => $e->getMessage()]);
             return $this->error('تعذر تحميل البيانات: ' . $e->getMessage(), 503);
@@ -935,6 +935,51 @@ class PlatformOutreachController extends Controller
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
         }
+    }
+
+    /** POST /api/admin/growth/senders - إضافة صندوق إرسال إضافي أو تعديله (id موجود) */
+    public function saveSender(array $params = []): array
+    {
+        if ($e = $this->guard()) {
+            return $e;
+        }
+        try {
+            $in = $this->get('sender', []);
+            if (!is_array($in)) {
+                throw new InvalidArgumentException('بيانات غير صالحة');
+            }
+            return $this->success(['senders' => $this->service()->saveSender($in)], 'اتحفظ');
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        }
+    }
+
+    /** POST /api/admin/growth/senders/{id}/delete */
+    public function deleteSender(array $params = []): array
+    {
+        if ($e = $this->guard()) {
+            return $e;
+        }
+        $s = $this->service();
+        return $s->deleteSender((string) ($params['id'] ?? '')) ? $this->success(['senders' => $s->listSenders()], 'اتمسح') : $this->error('الصندوق مش موجود', 404);
+    }
+
+    /** POST /api/admin/growth/senders/{id}/test - رسالة تجربة لإيميلك من الصندوق ده */
+    public function testSender(array $params = []): array
+    {
+        if ($e = $this->guard()) {
+            return $e;
+        }
+        $to = trim((string) $this->get('email', $this->user['email'] ?? ''));
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+            return $this->error('اكتب إيميل صحيح', 422);
+        }
+        try {
+            $r = $this->service()->testSender((string) ($params['id'] ?? ''), $to);
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 404);
+        }
+        return !empty($r['success']) ? $this->success([], 'اتبعتت لـ ' . $to . '، شوف الـ Inbox') : $this->error('الإرسال فشل: ' . ($r['error'] ?? 'اتأكد من الخادم والباسورد'), 502);
     }
 
     /** POST /api/admin/growth/import */

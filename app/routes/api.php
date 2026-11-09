@@ -1982,7 +1982,10 @@ $router->post('/api/plans/custom/buy', 'PlansStudioController', 'customBuy', ['A
 $router->get('/api/admin/growth/segments', 'PlatformOutreachController', 'segments', ['AuthMiddleware','AdminMiddleware']);
 $router->get('/api/admin/growth/leads', 'PlatformOutreachController', 'leads', ['AuthMiddleware','AdminMiddleware']);
 $router->post('/api/admin/growth/settings', 'PlatformOutreachController', 'saveSettings', ['AuthMiddleware','AdminMiddleware']);
-$router->post('/api/admin/growth/import', 'PlatformOutreachController', 'import', ['AuthMiddleware','AdminMiddleware']);
+$router->post('/api/admin/growth/senders', 'PlatformOutreachController', 'saveSender', ['AuthMiddleware','AdminMiddleware']);
+$router->post('/api/admin/growth/senders/{id}/delete', 'PlatformOutreachController', 'deleteSender', ['AuthMiddleware','AdminMiddleware']);
+$router->post('/api/admin/growth/senders/{id}/test', 'PlatformOutreachController', 'testSender', ['AuthMiddleware','AdminMiddleware']);
+$router->post('/api/admin/growth/import','PlatformOutreachController', 'import', ['AuthMiddleware','AdminMiddleware']);
 $router->post('/api/admin/growth/leads/{id}/status', 'PlatformOutreachController', 'leadStatus', ['AuthMiddleware','AdminMiddleware']);
 $router->post('/api/admin/growth/preview', 'PlatformOutreachController', 'preview', ['AuthMiddleware','AdminMiddleware']);
 $router->post('/api/admin/growth/test', 'PlatformOutreachController', 'test', ['AuthMiddleware','AdminMiddleware']);
