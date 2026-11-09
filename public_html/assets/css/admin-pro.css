@@ -314,7 +314,7 @@ body.ap-theme #usersTable td .p-select { vertical-align: middle; }
 
 .ap-modal-bg, .ap-drawer-bg { position: fixed; inset: 0; z-index: 1300; background: var(--ap-scrim); backdrop-filter: blur(3px); display: flex; }
 .ap-modal-bg { align-items: center; justify-content: center; padding: 16px; }
-.ap-modal { width: min(460px, 100%); background: var(--ap-surface); border: 1px solid var(--ap-line); border-radius: 16px; padding: 24px; box-shadow: 0 24px 60px -20px rgba(11, 27, 51, .4); color: var(--panel-text); }
+.ap-modal { max-height: calc(100vh - 32px); overflow-y: auto; box-sizing: border-box; width: min(460px, 100%); background: var(--ap-surface); border: 1px solid var(--ap-line); border-radius: 16px; padding: 24px; box-shadow: 0 24px 60px -20px rgba(11, 27, 51, .4); color: var(--panel-text); }
 .ap-modal h3 { margin: 0 0 6px; font-size: 17px; }
 .ap-lbl { display: block; margin: 14px 0 6px; font-size: 13px; font-weight: 500; }
 .ap-modal .p-input, .ap-modal .p-select { width: 100%; padding: 9px 12px; }

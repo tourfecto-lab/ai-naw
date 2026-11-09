@@ -19,6 +19,12 @@
     async function api(url, method, body) {
         const opt = { method: method || 'GET', credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
         if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+        // Panel.fetchJSON بيبعت توكن CSRF في الهيدر ويعرض رسايل 401/419 مفهومة (المسارات اللي عليها verifyCsrf كانت بترفض الطلب من غيره)
+        if (P.fetchJSON) {
+            const r = await P.fetchJSON(url, { method: opt.method, headers: opt.headers, body: opt.body });
+            if (r && r.success === false && !r.error) r.error = 'ليس لديك صلاحية لهذا الإجراء';
+            return r;
+        }
         try {
             const res = await fetch(url, opt);
             let j; try { j = await res.json(); } catch (e) { j = { success: false, error: 'استجابة غير صالحة من الخادم (' + res.status + ')' }; }
@@ -27,7 +33,11 @@
         } catch (e) { return { success: false, error: 'تعذّر الاتصال بالخادم' }; }
     }
     async function act(url, body, okMsg, after) {
-        const r = await api(url, 'POST', body || {});
+        // الزرار اللي اتضغط يتقفل أثناء الإرسال (منع الضغط المزدوج) ويرجع بعدها
+        const btn = document.activeElement && document.activeElement.tagName === 'BUTTON' && !document.activeElement.disabled ? document.activeElement : null;
+        if (btn) btn.disabled = true;
+        let r;
+        try { r = await api(url, 'POST', body || {}); } finally { if (btn) btn.disabled = false; }
         if (r.success) { toast(r.message || okMsg || 'تم', 'success'); if (after) await after(r); } else toast(r.error || 'حدث خطأ', 'error');
         return r;
     }
