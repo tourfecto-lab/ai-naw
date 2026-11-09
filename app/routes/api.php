@@ -547,6 +547,8 @@ $router->post('/api/morning-brief/send-now', 'MorningBriefController', 'sendNow'
 $router->get('/api/today-tasks', 'TodayTasksController', 'index', ['AuthMiddleware']);
 $router->post('/api/today-tasks/snooze', 'TodayTasksController', 'snooze', ['AuthMiddleware']);
 $router->post('/api/today-tasks/done', 'TodayTasksController', 'done', ['AuthMiddleware']);
+$router->post('/api/monthly-report', 'MonthlyReportController', 'save', ['AuthMiddleware']);
+$router->post('/api/monthly-report/send-now', 'MonthlyReportController', 'sendNow', ['AuthMiddleware']);
 $router->get('/api/wallet/balance', 'WalletController', 'getBalance', ['AuthMiddleware']);
 $router->post('/api/wallet/redeem-card', 'WalletController', 'redeemCard', ['AuthMiddleware']);
 $router->get('/api/wallet/history', 'WalletController', 'getHistory', ['AuthMiddleware']);

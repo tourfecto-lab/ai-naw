@@ -646,6 +646,8 @@ return [
     'MorningBriefService' => dirname(__DIR__,2).'/app/Services/MorningBriefService.php',
     'TodayTasksService' => dirname(__DIR__,2).'/app/Services/TodayTasksService.php',
     'TodayTasksController' => dirname(__DIR__,2).'/app/Controllers/TodayTasksController.php',
+    'MonthlyReportController' => dirname(__DIR__,2).'/app/Controllers/MonthlyReportController.php',
+    'MonthlyReportService' => dirname(__DIR__,2).'/app/Services/MonthlyReportService.php',
     'Notification' => dirname(__DIR__,2).'/app/Models/Notification.php',
     'NotificationService' => dirname(__DIR__,2).'/app/Services/Chat/ApprovalSystem.php',
     'NullDiscoverySource' => dirname(__DIR__,2).'/app/Services/CompetitorIntelligence/NullDiscoverySource.php',
