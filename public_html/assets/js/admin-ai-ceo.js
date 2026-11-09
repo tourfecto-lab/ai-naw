@@ -34,7 +34,10 @@
       if (!r?.success) throw new Error(r?.error || 'Something went wrong.');
       return r.data;
     };
-    const L = o => o ? (o.en || o.ar || '') : '';
+    const AR = root.dataset.lang === 'ar' && window.TF_AICEO_AR ? window.TF_AICEO_AR : null;
+    if (AR) { root.dir = 'rtl'; root.lang = 'ar'; }
+    const T = t => AR ? AR.tr(t) : t;
+    const L = o => o ? (AR ? (o.ar || o.en || '') : (o.en || o.ar || '')) : '';
     const RISK = { low: 'Low risk', medium: 'Needs approval', high: 'High risk — explicit approval' };
     const STATUS = { proposed: 'Proposed', approved: 'In progress', done: 'Done', resolved: 'Resolved', dismissed: 'Not now' };
     const QUICK = ['إيه اللي حصل النهارده؟', 'إيه أهم مشكلة عندنا؟', 'ليه الاشتراكات قلّت؟', 'إيه الخدمات اللي محتاجة تطوير؟', 'إيه أفضل دولة نستهدفها؟', 'إيه المطلوب مني دلوقتي؟'];
@@ -88,8 +91,8 @@
       const m = ((data.measurements || {}).items || []).find(x => x.decision_id === d.id);
       if (!m) return '';
       const f = v => num(Math.round(v * 100) / 100);
-      if (!m.outcome) return `<p class="br-muted">Measuring: ${esc(m.label)} was ${f(m.before)} when marked done. Verdict after ${esc((m.due_at || '').slice(0, 10))}.</p>`;
-      return `<p class="br-muted"><b>${esc(OUTCOME[m.outcome] || m.outcome)}</b> — ${esc(m.label)}: ${f(m.before)} → ${f(m.after)} (${esc(String(data.measurements.window_days))} days after done)</p>`;
+      if (!m.outcome) return `<p class="br-muted">${T('Measuring:')} ${esc(T(m.label))} ${T('was')} ${f(m.before)} ${T('when marked done. Verdict after')} ${esc((m.due_at || '').slice(0, 10))}.</p>`;
+      return `<p class="br-muted"><b>${esc(T(OUTCOME[m.outcome] || m.outcome))}</b> — ${esc(T(m.label))}: ${f(m.before)} → ${f(m.after)} (${esc(String(data.measurements.window_days))} ${T('days after done)')}</p>`;
     }
     function measureSummary() {
       const ms = data.measurements || {};
@@ -627,7 +630,8 @@
       }
     }
 
-    function render() {
+    function render() { renderRaw(); if (AR) AR.apply(root); }
+    function renderRaw() {
       if (!data) return;
       root.innerHTML = `${note ? `<p class="br-note ${note.error ? 'error' : ''}" role="status">${esc(note.text)}</p>` : ''}${controls()}${tabsBar()}${body()}`;
       root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; note = null; history.replaceState(null, '', '#' + tab); render(); window.scrollTo({ top: 0 }); });
@@ -635,7 +639,7 @@
       const act = async (fn, okText) => { if (busy) return; busy = true; try { await fn(); note = okText ? { text: okText } : null; } catch (e) { note = { text: e.message, error: true }; } finally { busy = false; render(); } };
       root.querySelector('#acRefresh')?.addEventListener('click', () => load(true));
       root.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => act(async () => { const r = await req('/api/admin/ai-ceo/mode', { mode: b.dataset.mode }); Object.assign(data, r); }, 'Mode saved ✓'));
-      root.querySelector('#acStop')?.addEventListener('click', () => { const reason = prompt('Emergency stop: why? (optional)') ?? null; if (reason === null) return; act(async () => { const r = await req('/api/admin/ai-ceo/pause', { on: true, reason }); Object.assign(data, r); }, 'Emergency stop is on'); });
+      root.querySelector('#acStop')?.addEventListener('click', () => { const reason = prompt(T('Emergency stop: why? (optional)')) ?? null; if (reason === null) return; act(async () => { const r = await req('/api/admin/ai-ceo/pause', { on: true, reason }); Object.assign(data, r); }, 'Emergency stop is on'); });
       root.querySelector('#acResume')?.addEventListener('click', () => act(async () => { const r = await req('/api/admin/ai-ceo/pause', { on: false }); Object.assign(data, r); }, 'AI CEO resumed ✓'));
       root.querySelectorAll('[data-set]').forEach(b => b.onclick = () => act(async () => { const r = await req('/api/admin/ai-ceo/decisions/' + b.dataset.id, { status: b.dataset.set }); Object.assign(data, r); }, 'Saved ✓'));
       const ask = async q => {
@@ -645,25 +649,25 @@
         finally { chatBusy = false; render(); root.querySelector('#acMsg')?.focus(); }
       };
       root.querySelectorAll('[data-q]').forEach(b => b.onclick = () => ask(b.dataset.q));
-      root.querySelectorAll('[data-cmd-run]').forEach(b => b.onclick = () => { if (!confirm('Execute this action now? ' + b.closest('li').innerText.slice(0, 300))) return; act(async () => { const r = await req('/api/admin/ai-ceo/commands/' + b.dataset.cmdRun + '/execute', {}); data.commands = r.commands; if (r.status === 'failed') throw new Error(r.result.error || 'Failed'); }, 'Done ✓'); });
+      root.querySelectorAll('[data-cmd-run]').forEach(b => b.onclick = () => { if (!confirm(T('Execute this action now?') + ' ' + b.closest('li').innerText.slice(0, 300))) return; act(async () => { const r = await req('/api/admin/ai-ceo/commands/' + b.dataset.cmdRun + '/execute', {}); data.commands = r.commands; if (r.status === 'failed') throw new Error(r.result.error || 'Failed'); }, 'Done ✓'); });
       root.querySelectorAll('[data-cmd-cancel]').forEach(b => b.onclick = () => act(async () => { const r = await req('/api/admin/ai-ceo/commands/' + b.dataset.cmdCancel + '/cancel', {}); data.commands = r.commands; }, 'Cancelled'));
       const sAct = (action, body, okText) => act(async () => { const r = await req('/api/admin/ai-ceo/sales/' + action, body); await loadSales(); return r; }, okText);
       root.querySelector('#slSave')?.addEventListener('click', () => { const settings = { targets: [...root.querySelectorAll('[data-target]:checked')].map(x => x.dataset.target), spend_usd_month: root.querySelector('#slSpend').value.trim() };
         root.querySelectorAll('[data-basis]').forEach(x => { settings['basis_' + x.dataset.basis] = x.checked; }); sAct('settings', { settings }, 'Saved ✓'); });
-      root.querySelector('#slApproveAll')?.addEventListener('click', () => { if (confirm('Approve every company that passes the gate? Their email sequence starts within the daily limit.')) sAct('approve', { all: true }, 'Approved ✓'); });
+      root.querySelector('#slApproveAll')?.addEventListener('click', () => { if (confirm(T('Approve every company that passes the gate? Their email sequence starts within the daily limit.'))) sAct('approve', { all: true }, 'Approved ✓'); });
       root.querySelectorAll('[data-sapprove]').forEach(b => b.onclick = () => sAct('approve', { ids: [Number(b.dataset.sapprove)] }, 'Approved ✓'));
       root.querySelector('#slReeval')?.addEventListener('click', () => sAct('reevaluate', {}, 'Re-checked ✓'));
-      root.querySelector('#slPause')?.addEventListener('click', () => { if (confirm('Pause these sequences? No more emails go to them.')) sAct('pause', { ids: sales.active_noncompliant.map(x => x.id) }, 'Paused ✓'); });
+      root.querySelector('#slPause')?.addEventListener('click', () => { if (confirm(T('Pause these sequences? No more emails go to them.'))) sAct('pause', { ids: sales.active_noncompliant.map(x => x.id) }, 'Paused ✓'); });
       const xAct = (action, body, okText) => act(async () => { const r = await req('/api/admin/ai-ceo/executive/' + action, body); await loadExecutive(); return r; }, okText);
       root.querySelector('#exComp')?.addEventListener('submit', ev => { ev.preventDefault(); xAct('competitor', { item: Object.fromEntries(new FormData(ev.target).entries()) }, 'Saved ✓'); });
-      root.querySelectorAll('[data-compdel]').forEach(b => b.onclick = () => { if (confirm('Remove this competitor?')) xAct('competitor-delete', { id: Number(b.dataset.compdel) }, 'Removed ✓'); });
+      root.querySelectorAll('[data-compdel]').forEach(b => b.onclick = () => { if (confirm(T('Remove this competitor?'))) xAct('competitor-delete', { id: Number(b.dataset.compdel) }, 'Removed ✓'); });
       root.querySelector('#exCheck')?.addEventListener('click', () => xAct('competitors-check', {}, 'Checked ✓'));
       root.querySelector('#exMedian')?.addEventListener('click', () => xAct('market-median', {}, 'Saved ✓'));
       root.querySelectorAll('[data-note]').forEach(f => f.onsubmit = ev => { ev.preventDefault(); const fd = new FormData(f); xAct(f.dataset.note, { title: fd.get('title'), body: fd.get('body') }, 'Saved ✓'); });
       const fAct = (action, body, okText) => act(async () => { const r = await req('/api/admin/ai-ceo/finance/' + action, body); await loadFinance(); return r; }, okText);
       const formNums = f => Object.fromEntries([...new FormData(f).entries()].map(([k, v]) => [k, v === '' ? null : Number(v)]));
       root.querySelector('#fiCost')?.addEventListener('submit', ev => { ev.preventDefault(); fAct('cost', { item: Object.fromEntries(new FormData(ev.target).entries()) }, 'Saved ✓'); });
-      root.querySelectorAll('[data-cdel]').forEach(b => b.onclick = () => { if (confirm('Remove this cost?')) fAct('cost-delete', { id: Number(b.dataset.cdel) }, 'Removed ✓'); });
+      root.querySelectorAll('[data-cdel]').forEach(b => b.onclick = () => { if (confirm(T('Remove this cost?'))) fAct('cost-delete', { id: Number(b.dataset.cdel) }, 'Removed ✓'); });
       root.querySelector('#fiGoal')?.addEventListener('submit', ev => { ev.preventDefault(); fAct('goal', { goal: Object.fromEntries(new FormData(ev.target).entries()) }, 'Goal added ✓'); });
       root.querySelectorAll('[data-gstatus]').forEach(b => b.onclick = () => fAct('goal-status', { id: Number(b.dataset.gid), status: b.dataset.gstatus }, 'Saved ✓'));
       root.querySelectorAll('[data-gtask]').forEach(f => f.onsubmit = ev => { ev.preventDefault(); fAct('task', { goal_id: Number(f.dataset.gtask), title: new FormData(f).get('title') }, 'Task added ✓'); });
@@ -679,7 +683,7 @@
         oAct('backlog-status', { id: Number(b.dataset.bid), status: s, metric_after: after || null }, 'Saved ✓'); });
       root.querySelectorAll('[data-bissue]').forEach(b => b.onclick = () => { const it = ops.backlog.find(x => x.id === Number(b.dataset.bissue));
         if (!ops.settings.github_ready) { opsIssue = `${'[' + it.service + '] ' + it.problem}\n\nService: ${it.service}\nProblem: ${it.problem}\nEvidence: ${it.evidence || ''}\nSeverity: ${it.severity}\nImprovement: ${it.improvement || ''}\nPriority: ${it.priority}/50\nCost: ${it.cost_estimate}\nBenefit: ${it.benefit || ''}\nHow to test: ${it.test_method || ''}\nNeeds approval: ${it.needs_approval ? 'yes' : 'no'}`; render(); return; }
-        if (confirm('Create a GitHub issue for this item?')) oAct('issue', { id: it.id }, 'Issue created ✓'); });
+        if (confirm(T('Create a GitHub issue for this item?'))) oAct('issue', { id: it.id }, 'Issue created ✓'); });
       root.querySelectorAll('[data-ignore]').forEach(b => b.onclick = () => { const why = prompt('Why is this expected here? (e.g. "dev site: the scheduler runs only on the main site")'); if (why === null) return; oAct('ignore', { id: Number(b.dataset.ignore), reason: why }, 'Marked as expected ✓'); });
       root.querySelectorAll('[data-unignore]').forEach(b => b.onclick = () => oAct('unignore', { key: b.dataset.unignore }, 'Restored ✓'));
       root.querySelectorAll('[data-rc]').forEach(f => f.onsubmit = ev => { ev.preventDefault(); oAct('root-cause', { id: Number(f.dataset.rc), text: new FormData(f).get('text') }, 'Saved ✓'); });

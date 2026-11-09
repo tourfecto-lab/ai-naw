@@ -43,10 +43,16 @@ class AiCeoController extends Controller
     public function index(array $params = []): array
     {
         if (!$this->allowed()) return $this->error('غير مصرح', 403);
+        $ar = (function_exists('current_lang') ? current_lang() : 'ar') === 'ar';
         $js = htmlspecialchars(asset_v('/assets/js/admin-ai-ceo.js'), ENT_QUOTES, 'UTF-8');
+        $jsAr = htmlspecialchars(asset_v('/assets/js/admin-ai-ceo-ar.js'), ENT_QUOTES, 'UTF-8');
         $css = htmlspecialchars(asset_v('/assets/css/brain.css'), ENT_QUOTES, 'UTF-8');
-        $body = '<link rel="stylesheet" href="' . $css . '"><style>#aiCeo,#aiCeo .br-head,#aiCeo h3,#aiCeo h4,#aiCeo .br-tile,#aiCeo .p-table th,#aiCeo .p-table td{text-align:left}#aiCeo [dir=rtl]{text-align:right}</style><section id="aiCeo" dir="ltr" lang="en" data-no-translate data-csrf="' . htmlspecialchars(Csrf::token(), ENT_QUOTES, 'UTF-8') . '"></section><script defer src="' . $js . '"></script>';
-        echo $this->renderPanelPage('ai-ceo', 'AI Mission Control', 'TOURFECTO AI CEO — runs Tourfecto itself, separate from customer brains', $body);
+        // الواجهة بتترسم بالـ JavaScript بنصوص إنجليزي؛ لما لغة الصفحة عربي، admin-ai-ceo-ar.js بيترجمها ويقلب الاتجاه
+        $body = '<link rel="stylesheet" href="' . $css . '"><style>#aiCeo,#aiCeo .br-head,#aiCeo h3,#aiCeo h4,#aiCeo .br-tile,#aiCeo .p-table th,#aiCeo .p-table td{text-align:left}'
+            . '#aiCeo[dir=rtl],#aiCeo[dir=rtl] .br-head,#aiCeo[dir=rtl] h3,#aiCeo[dir=rtl] h4,#aiCeo[dir=rtl] .br-tile,#aiCeo[dir=rtl] .p-table th,#aiCeo[dir=rtl] .p-table td{text-align:right}#aiCeo [dir=rtl]{text-align:right}</style>'
+            . '<section id="aiCeo" dir="' . ($ar ? 'rtl' : 'ltr') . '" lang="' . ($ar ? 'ar' : 'en') . '" data-lang="' . ($ar ? 'ar' : 'en') . '" data-no-translate data-csrf="' . htmlspecialchars(Csrf::token(), ENT_QUOTES, 'UTF-8') . '"></section>'
+            . ($ar ? '<script defer src="' . $jsAr . '"></script>' : '') . '<script defer src="' . $js . '"></script>';
+        echo $this->renderPanelPage('ai-ceo', $ar ? 'مركز قيادة الذكاء الاصطناعي' : 'AI Mission Control', $ar ? 'TOURFECTO AI CEO — بيدير Tourfecto نفسها، ومنفصل عن عقول العملاء' : 'TOURFECTO AI CEO — runs Tourfecto itself, separate from customer brains', $body);
         exit;
     }
 
