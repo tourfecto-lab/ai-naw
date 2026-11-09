@@ -12,6 +12,7 @@
 
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/../app/Services/AiCeo/AiCeoStore.php';
+require_once __DIR__ . '/../app/Services/AiCeo/AiCeoMeasure.php';
 require_once __DIR__ . '/../app/Services/AiCeo/PlatformSnapshot.php';
 
 $db = Database::getInstance();
@@ -55,6 +56,13 @@ $db->query("INSERT INTO system_settings (setting_key, setting_value, is_secret, 
     ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)", [json_encode($snap, JSON_UNESCAPED_UNICODE)]);
 $decisions = $store->sync($snap);
 $auto = $store->autoExecute();
+// قياس أثر القرارات اللي اتعلّمت "اتنفّذ" من أسبوع أو أكتر (من الصورة نفسها، من غير ذكاء اصطناعي)
+try {
+    $measured = (new AiCeoMeasure($db))->measureDue($snap, $store);
+} catch (Throwable $e) {
+    $measured = 0;
+    echo gmdate('c') . ' measure: ' . $e->getMessage() . PHP_EOL;
+}
 // المرحلة 9: مؤشر صحة الشركة لليوم، والتقرير اليومي/الأسبوعي، والدروس المستفادة، وفحص صفحات المنافسين مرة في اليوم
 try {
     require_once __DIR__ . '/../app/Services/AiCeo/ExecutiveIntel.php';
@@ -69,4 +77,4 @@ try {
 $open = count(array_filter($decisions, static fn ($d) => in_array($d['status'], ['proposed', 'approved'], true)));
 $missing = implode(',', array_keys(array_filter(array_diff_key($snap, ['generated_at' => 1]), static fn ($v) => $v === null)));
 $store->log(null, 'cycle', ['open' => $open, 'auto_approved' => $auto, 'missing_sections' => $missing]);
-echo gmdate('c') . " ai ceo: {$open} open decisions, {$auto} auto-approved, {$tbi['reports']} company reports saved" . ($missing ? ", unavailable: {$missing}" : '') . PHP_EOL;
+echo gmdate('c') . " ai ceo: {$open} open decisions, {$auto} auto-approved, {$measured} measured, {$tbi['reports']} company reports saved" . ($missing ? ", unavailable: {$missing}" : '') . PHP_EOL;

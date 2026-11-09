@@ -5,6 +5,7 @@ final class BrainSchema
     private static bool $ready = false;
     private static ?bool $extras = null;
     private static ?bool $tripSites = null;
+    private static ?bool $aiceoMeasurements = null;
 
     public static function ensure(Database $db): void
     {
@@ -45,6 +46,24 @@ final class BrainSchema
         } catch (Throwable $e) {
             if (class_exists('Logger')) Logger::warning('Brain trip-sites schema unavailable', ['error' => $e->getMessage()]);
             return self::$tripSites = false;
+        }
+    }
+
+    /** جدول قياس أثر قرارات AI CEO. منفصل: لو السيرفر رفض DDL القرارات تفضل شغالة من غير قياس. */
+    public static function ensureAiCeoMeasurements(Database $db): bool
+    {
+        if (self::$aiceoMeasurements !== null) return self::$aiceoMeasurements;
+        try {
+            if ($db->query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='aiceo_measurements'")) return self::$aiceoMeasurements = true;
+            $pdo = $db->getConnection();
+            if ($pdo->inTransaction()) return false;
+            $sql = (string) file_get_contents(dirname(__DIR__, 3) . '/database/migrations/2026_11_09_000002_aiceo_measurements.sql');
+            if (!preg_match('/CREATE TABLE IF NOT EXISTS aiceo_measurements \\(.*?\\) ENGINE=[^;]+;/s', $sql, $m)) return self::$aiceoMeasurements = false;
+            $pdo->exec($m[0]);
+            return self::$aiceoMeasurements = true;
+        } catch (Throwable $e) {
+            if (class_exists('Logger')) Logger::warning('AI CEO measurements schema unavailable', ['error' => $e->getMessage()]);
+            return self::$aiceoMeasurements = false;
         }
     }
 

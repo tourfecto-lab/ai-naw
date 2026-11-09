@@ -75,6 +75,21 @@
         <form id="acChatForm" class="ac-form"><input class="p-select" id="acMsg" dir="auto" maxlength="1000" placeholder="اسأل AI CEO… / Ask the AI CEO…" autocomplete="off"><button class="p-btn primary" type="submit" ${chatBusy ? 'disabled' : ''}>${chatBusy ? 'Thinking…' : 'Ask'}</button></form></section>`;
     }
 
+    const OUTCOME = { improved: '✓ Improved', worse: '✗ Got worse', unchanged: '— No clear change' };
+    function measureLine(d) {
+      const m = ((data.measurements || {}).items || []).find(x => x.decision_id === d.id);
+      if (!m) return '';
+      const f = v => num(Math.round(v * 100) / 100);
+      if (!m.outcome) return `<p class="br-muted">Measuring: ${esc(m.label)} was ${f(m.before)} when marked done. Verdict after ${esc((m.due_at || '').slice(0, 10))}.</p>`;
+      return `<p class="br-muted"><b>${esc(OUTCOME[m.outcome] || m.outcome)}</b> — ${esc(m.label)}: ${f(m.before)} → ${f(m.after)} (${esc(String(data.measurements.window_days))} days after done)</p>`;
+    }
+    function measureSummary() {
+      const ms = data.measurements || {};
+      if (!ms.available) return '';
+      const rows = (ms.by_area || []).map(a => `<tr><td>${esc(a.area)}</td><td>${num(a.total)}</td><td>${num(a.improved)}</td><td>${num(a.worse)}</td><td>${num(a.unchanged)}</td><td>${num(a.pending)}</td></tr>`).join('');
+      return `<section class="br-card"><h3>Did the decisions work?</h3><p class="br-muted">When you mark a decision done, the AI CEO saves the related number and checks it again ${num(ms.window_days)} days later. A change is a correlation, not proof: other things may have moved it too. Small changes count as no change.</p>
+        ${rows ? `<div class="p-table-scroll"><table class="p-table"><thead><tr><th>Area</th><th>Measured</th><th>Improved</th><th>Worse</th><th>No change</th><th>Waiting</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="br-muted">Nothing measured yet. Mark a decision done to start.</p>'}</section>`;
+    }
     function decisionCard(d) {
       const owner = data.owner, sc = d.scores || {};
       const btns = !owner ? '' : d.status === 'proposed' ? `<button type="button" class="p-btn xs primary" data-set="approved" data-id="${d.id}">Approve</button><button type="button" class="p-btn xs outline" data-set="dismissed" data-id="${d.id}">Not now</button>`
@@ -85,6 +100,7 @@
         <h4>${esc(L(d.title))}</h4><p>${esc(L(d.why))}</p>
         ${(d.evidence || []).length ? `<ul class="br-proof">${d.evidence.map(e => `<li dir="auto">${esc(L(e))}</li>`).join('')}</ul>` : ''}
         <p class="br-muted">Impact ${num(sc.impact)} · ROI ${num(sc.roi)} · Urgency ${num(sc.urgency)} · Confidence ${num(sc.confidence)} · Risk ${num(sc.risk)} · Cost ${num(sc.cost)} · Effort ${num(sc.effort)}${(d.dependencies || []).length ? ' · depends on: ' + esc(d.dependencies.join(', ')) : ''}${d.decided_by === null && d.status === 'approved' ? ' · auto-approved' : ''}</p>
+        ${measureLine(d)}
         <div class="br-actions"><a class="p-btn xs" href="${esc(d.action_url || '#')}">${esc(L(d.action))}</a>${btns}</div></li>`;
     }
 
@@ -95,7 +111,7 @@
         <p class="br-muted">${num(open.length)} open · ${num(waiting)} waiting for a decision. Priority = impact, ROI, urgency and confidence, lowered by risk, cost and effort (see docs/ai-ceo).</p>
         ${open.length ? `<ol class="br-list">${open.map(decisionCard).join('')}</ol>` : '<p class="br-done">✓ No open decisions from the current data.</p>'}
         ${closed.length ? `<details class="br-past"><summary>Done / resolved (${closed.length})</summary><ol class="br-list">${closed.map(decisionCard).join('')}</ol></details>` : ''}
-        ${later.length ? `<details class="br-past"><summary>Not now (${later.length})</summary><ol class="br-list">${later.map(decisionCard).join('')}</ol></details>` : ''}</section>`;
+        ${later.length ? `<details class="br-past"><summary>Not now (${later.length})</summary><ol class="br-list">${later.map(decisionCard).join('')}</ol></details>` : ''}</section>${measureSummary()}`;
     }
 
     // AI Cost Optimization (phase 2): spend, projection, budgets, anomalies, routing review, measured savings

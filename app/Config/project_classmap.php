@@ -36,6 +36,7 @@ return [
     'BrainTripSites' => dirname(__DIR__,2).'/app/Services/Brain/BrainTripSites.php',
     'BrainActions' => dirname(__DIR__,2).'/app/Services/Brain/BrainActions.php',
     'AiCeoController' => dirname(__DIR__,2).'/app/Controllers/AiCeoController.php',
+    'AiCeoMeasure' => dirname(__DIR__,2).'/app/Services/AiCeo/AiCeoMeasure.php',
     'AiCeoStore' => dirname(__DIR__,2).'/app/Services/AiCeo/AiCeoStore.php',
     'AiCeoChat' => dirname(__DIR__,2).'/app/Services/AiCeo/AiCeoChat.php',
     'PlatformSnapshot' => dirname(__DIR__,2).'/app/Services/AiCeo/PlatformSnapshot.php',

@@ -549,3 +549,9 @@ All 10 phases are implemented, tested in CI and merged. **The system is not "ful
 7. Have the other session fix the `GenerateVideoJob.php` lint warning.
 
 Logged-in end-to-end tests of customer flows need a staging database and test accounts. Paid ads, automatic sending and automatic publishing remain off by design.
+
+## Measuring decision impact (2026-11-09)
+- When the owner marks a decision **Done**, `AiCeoMeasure::recordBaseline` saves the related number from the latest platform snapshot (`aiceo_measurements`, migration `2026_11_09_000002`; `BrainSchema::ensureAiCeoMeasurements` creates it at runtime and never blocks the AI CEO if DDL is refused).
+- After 7 days, the hourly cycle (and a fresh page load) compares the same number: `improved` / `worse` / `unchanged`. Changes under 10% of the baseline (minimum 1, or 0.5 for MRR, churn % and AI cost) count as unchanged. No verdict before the window. If the section is unavailable the measurement waits; no number is guessed.
+- Covered decision keys are listed in `AiCeoMeasure::METRICS` (MRR, churn, customers at risk, sign-ups, errors, platform checks, AI cost and failures, onboarding, payments, support, renewals). Decisions without a clean number (sales setup, compliance, etc.) are not measured.
+- The result is saved in memory (`Measured: ...`) and the activity log, and shown on each decision card plus a "Did the decisions work?" table in Strategic Radar. It is a correlation, not proof.

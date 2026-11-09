@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../Services/AiCeo/AiCeoStore.php';
+require_once __DIR__ . '/../Services/AiCeo/AiCeoMeasure.php';
 require_once __DIR__ . '/../Services/AiCeo/PlatformSnapshot.php';
 require_once __DIR__ . '/../Services/AiCeo/AiCeoChat.php';
 require_once __DIR__ . '/../Services/AiCeo/AiCostIntelligence.php';
@@ -57,7 +58,9 @@ class AiCeoController extends Controller
             $store = new AiCeoStore($this->db);
             [$snap, $fresh] = $this->snapshot((bool) $this->get('refresh', false));
             $decisions = $fresh ? $store->sync($snap) : $store->list();
-            return $this->success(['settings' => $store->settings(), 'owner' => $this->owner(), 'snapshot' => $snap, 'decisions' => $decisions,
+            $measure = new AiCeoMeasure($this->db);
+            if ($fresh) $measure->measureDue($snap, $store);
+            return $this->success(['settings' => $store->settings(), 'owner' => $this->owner(), 'snapshot' => $snap, 'decisions' => $decisions, 'measurements' => $measure->report(),
                 'activity' => $store->activity(40), 'memory' => $store->memory(20), 'chat' => array_reverse($store->memory(12, 'chat')), 'csrf_token' => Csrf::token()]);
         } catch (Throwable $e) {
             Logger::error('AI CEO data failed', ['error' => $e->getMessage()]);
@@ -71,7 +74,14 @@ class AiCeoController extends Controller
         if ($e = $this->guard(true)) return $e;
         try {
             $store = new AiCeoStore($this->db);
-            return $this->success(['decisions' => $store->setStatus((int) ($params['id'] ?? 0), (string) $this->get('status'), (int) $this->user['id'], (string) $this->get('note', '')), 'activity' => $store->activity(40)]);
+            $id = (int) ($params['id'] ?? 0);
+            $decisions = $store->setStatus($id, (string) $this->get('status'), (int) $this->user['id'], (string) $this->get('note', ''));
+            $measure = new AiCeoMeasure($this->db);
+            if ((string) $this->get('status') === 'done') {
+                // قيمة المؤشر وقت التنفيذ (من آخر صورة محفوظة) عشان نقارن بيها بعد أسبوع
+                foreach ($decisions as $d) if ($d['id'] === $id) { [$snap] = $this->snapshot(false); $measure->recordBaseline($id, (string) $d['key'], (string) $d['area'], $snap); break; }
+            }
+            return $this->success(['decisions' => $decisions, 'measurements' => $measure->report(), 'activity' => $store->activity(40)]);
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
         }
