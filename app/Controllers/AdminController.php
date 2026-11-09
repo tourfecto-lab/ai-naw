@@ -312,6 +312,14 @@ class AdminController extends Controller
             'subject_type' => 'users', 'subject_id' => (int) $user->getAttribute('id'),
             'meta' => ['fields' => array_intersect(['company_name', 'email', 'role', 'is_active'], array_keys($this->data ?? [])) ],
         ]);
+        // حوكمة: قبل/بعد للدور (والتنبيه لو اترفع لأدمن)
+        $newRole = (string) $user->getAttribute('role');
+        AdminActivityLog::record($this->user ?? null, $newRole !== $targetRole ? 'account.role_changed' : 'account.updated', 'users', $targetId,
+            $newRole !== $targetRole ? ['role' => $targetRole] : [], $newRole !== $targetRole ? ['role' => $newRole] : ['fields' => array_values(array_intersect(['company_name', 'email', 'role', 'is_active'], array_keys($this->data ?? [])))],
+            [], (string) $user->getAttribute('email'));
+        if ($newRole !== $targetRole && in_array($newRole, ['admin', 'super_admin'], true)) {
+            AdminRoleReview::scanQuietly();
+        }
 
         return $this->success(['user' => $user->toArray()], 'تم تحديث المستخدم');
     }
@@ -419,6 +427,7 @@ class AdminController extends Controller
             $uid = (int) ($params['id'] ?? 0);
             $r = (new ComplimentaryGrant($this->db))->grant($uid, (string) $this->get('plan', ''), (int) $this->get('days', 30), (int) ($this->user['id'] ?? 0));
             $this->log('Admin granted complimentary plan', ['user_id' => $uid, 'reason' => mb_substr(trim((string) $this->get('reason', '')), 0, 500)] + $r);
+            AdminActivityLog::record($this->user ?? null, 'plan.granted', 'users', $uid, [], ['plan' => (string) $this->get('plan', ''), 'days' => (int) $this->get('days', 30)], ['reason' => mb_substr(trim((string) $this->get('reason', '')), 0, 300)]);
             return $this->success($r, 'اتفعّلت الباقة مجانًا لحد ' . substr($r['ends_at'], 0, 10));
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
@@ -435,6 +444,7 @@ class AdminController extends Controller
             $uid = (int) ($params['id'] ?? 0);
             $n = (new ComplimentaryGrant($this->db))->endGrants($uid);
             $this->log('Admin ended complimentary plan', ['user_id' => $uid, 'ended' => $n]);
+            AdminActivityLog::record($this->user ?? null, 'plan.grant_ended', 'users', $uid, [], [], ['ended' => $n]);
             return $this->success(['ended' => $n], $n ? 'اتوقفت المنحة' : 'مفيش منحة شغالة');
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
@@ -716,6 +726,9 @@ class AdminController extends Controller
                 }
             }
             $this->log('Admin Updated System Settings', ['keys' => $allowedKeys]);
+            // أسماء المفاتيح اللي اتغيّرت بس (القيم ممكن تكون أسرار فمابتتسجلش)
+            AdminActivityLog::record($this->user ?? null, 'settings.updated', 'system_settings', null, [], [],
+                ['changed_keys' => array_values(array_filter($allowedKeys, fn ($k) => $this->get($k) !== null && $this->get($k) !== ''))]);
             return $this->success([], 'تم تحديث الإعدادات');
         } catch (Exception $e) {
             Logger::error('Admin updateSystemSettings Error', ['message' => $e->getMessage()]);
@@ -938,6 +951,7 @@ class AdminController extends Controller
             'user_id' => (int) ($this->user['id'] ?? 0),
             'subject_type' => 'users', 'subject_id' => (int) $user->getAttribute('id'),
         ]);
+        AdminActivityLog::record($this->user ?? null, $active ? 'account.activated' : 'account.suspended', 'users', (int) $user->getAttribute('id'), [], ['status' => $active ? 'active' : 'suspended'], [], (string) $user->getAttribute('email'));
 
         $out = $user->toArray();
         $out['is_active'] = $active;
@@ -1874,6 +1888,7 @@ class AdminController extends Controller
                         [hash('sha256', $token), $adminId, $targetId, $impersonationLogId]
                     );
                     $this->recordLoginHistoryForImpersonation($targetId, $targetData['email'] ?? '', true);
+                    AdminActivityLog::record($this->user ?? null, 'impersonation.started', 'users', $targetId, [], [], ['separate_session' => true], (string) ($targetData['email'] ?? ''));
                     return $this->success([
                         'url' => 'https://' . $altHost . '/impersonate/enter?token=' . $token,
                         'separate' => true,
@@ -1893,6 +1908,7 @@ class AdminController extends Controller
             $_SESSION['user'] = $targetData;
 
             $this->recordLoginHistoryForImpersonation($targetId, $targetData['email'] ?? '', true);
+            AdminActivityLog::record($this->user ?? null, 'impersonation.started', 'users', $targetId, [], [], ['separate_session' => false], (string) ($targetData['email'] ?? ''));
 
             return $this->success(['user' => $targetData], 'تم الدخول بحساب العميل');
         } catch (Exception $e) {
@@ -4250,6 +4266,8 @@ HTML;
                 'security' => [$this->tr('admin.nav.security'), 'alarm', '/admin/security'],
                 'admin-security' => [$L('أمان الأدمن', 'Admin security'), 'lock', '/admin/admin-security'],
                 'audit' => [$this->tr('admin.nav.audit'), 'clock', '/admin/audit'],
+                'activity-log' => [$L('سجل نشاط الأدمن', 'Admin activity log'), 'clock', '/admin/activity-log'],
+                'role-review' => [$L('مراجعة أدوار الأدمن', 'Admin role review'), 'key', '/admin/role-review'],
             ],
             $this->tr('admin.nav.system') => [
                 'team' => [$this->tr('admin.nav.team'), 'key', '/admin/team'],

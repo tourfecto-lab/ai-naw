@@ -402,6 +402,9 @@ $router->group('/admin', function ($router) {
     $router->get('/admin-security', 'AdminController', 'adminSecurityPage', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/status-page', 'AdminController', 'statusPageAdmin', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/blog', 'AdminController', 'blogAdminPage', ['AuthMiddleware', 'AdminMiddleware']);
+    // حوكمة الأدمن (سجل النشاط + مراجعة الأدوار)
+    $router->get('/activity-log', 'AdminGovernanceController', 'activityPage', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->get('/role-review', 'AdminGovernanceController', 'rolesPage', ['AuthMiddleware', 'AdminMiddleware']);
 }, ['AuthMiddleware', 'AdminMiddleware']);
 
 // صفحة حالة الخدمة وسجل التحديثات (عامة)

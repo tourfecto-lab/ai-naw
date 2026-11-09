@@ -101,6 +101,7 @@ class SchemaUpdater
             'pending_files' => $pendingFiles,
             'enums' => $enums,
             'pending_data' => $pendingMaps,
+            'held' => $this->heldFiles(),
             'up_to_date' => $pendingFiles === 0 && !$enums && $pendingMaps === 0,
         ];
     }
@@ -297,12 +298,77 @@ class SchemaUpdater
         $out = [];
         foreach (glob($this->dir . '/*.sql') ?: [] as $f) {
             $n = basename($f);
-            if ($n[0] !== '_' && strcmp($n, self::BASELINE) > 0) {
+            if ($n[0] !== '_' && strcmp($n, self::BASELINE) > 0 && !self::isHeld($n)) {
                 $out[] = $f;
             }
         }
         sort($out, SORT_STRING);
         return $out;
+    }
+
+    /**
+     * ملفات لازم تتراجع بإيد بشرية قبل التشغيل (RUN_AFTER_REVIEW_*): مابتتطبقش من الزرار أبدًا،
+     * ولا بتتحسب "ناقصة" في صحة المنصة، وبتظهر في المعاينة كـ «محجوزة».
+     */
+    public static function isHeld(string $name): bool
+    {
+        return stripos($name, 'RUN_AFTER_REVIEW_') === 0;
+    }
+
+    /** @return string[] أسماء الملفات المحجوزة للمراجعة اليدوية */
+    public function heldFiles(): array
+    {
+        $out = [];
+        foreach (glob($this->dir . '/*.sql') ?: [] as $f) {
+            if (self::isHeld(basename($f))) {
+                $out[] = basename($f);
+            }
+        }
+        sort($out, SORT_STRING);
+        return $out;
+    }
+
+    /**
+     * معاينة (Dry-run): بالظبط إيه الملفات والجمل اللي هتتنفذ لو ضغطت «طبّق». مابتغيّرش أي حاجة في القاعدة
+     * (بتقرا information_schema بس عشان تعرف الجمل اللي هتتخطى لأنها موجودة أصلًا).
+     * @return array{files:array,enums:array,data_rows:int,held:array,total_statements:int,pending_files:int}
+     */
+    public function dryRun(): array
+    {
+        $done = $this->applied();
+        $files = [];
+        $total = 0;
+        foreach ($this->files() as $f) {
+            $name = basename($f);
+            if (isset($done[$name])) {
+                continue;
+            }
+            $stmts = [];
+            foreach ($this->split((string) file_get_contents($f)) as $stmt) {
+                try {
+                    $final = $this->mysqlCompat($stmt);
+                } catch (Throwable $e) {
+                    $final = $stmt;
+                }
+                $stmts[] = [
+                    'sql' => mb_substr(preg_replace('/\s+/', ' ', $final ?? $stmt), 0, 400),
+                    'action' => $final === null ? 'skip' : 'run',
+                ];
+                if ($final !== null) {
+                    $total++;
+                }
+            }
+            $files[] = ['file' => $name, 'statements' => $stmts, 'will_run' => count(array_filter($stmts, fn ($x) => $x['action'] === 'run'))];
+        }
+        $st = $this->status();
+        return [
+            'files' => $files,
+            'enums' => $st['enums'],
+            'data_rows' => $st['pending_data'],
+            'held' => $this->heldFiles(),
+            'total_statements' => $total,
+            'pending_files' => count($files),
+        ];
     }
 
     private function ensureTable(): void
