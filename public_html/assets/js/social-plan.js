@@ -9,7 +9,7 @@
     const nf = new Intl.NumberFormat(ar ? 'ar-EG' : 'en-US');
     const num = n => (n == null ? '—' : nf.format(n));
     const csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
-    let D = null, busy = '', pollT = null, intakeRes = null, showAll = false, confirmNew = false;
+    let D = null, busy = '', pollT = null, intakeRes = null, showAll = false, confirmNew = false, planErr = '';
 
     const post = (path, data) => P.fetchJSON('/api/social-plan' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) });
     const ICON = { facebook: '📘', instagram: '📸', tiktok: '🎵', youtube: '▶️' };
@@ -87,13 +87,14 @@
         // أحسن بوست اتنشر (تفاعل حقيقي من Meta) - عليه زرار «روّجه بإعلان»
         const best = pl ? (pl.items || []).filter(i => i.status === 'published' && i.post_id && (i.likes || 0) + (i.comments || 0) > 0).sort((a, b) => (b.likes + b.comments) - (a.likes + a.comments))[0] : null;
         let body;
+        const errBox = planErr ? `<div class="p-card sp-err"><b>⚠️ ${t('الخطة ماتعملتش', 'The plan was not created')}</b><p dir="auto">${esc(planErr)}</p>${/موقوف|مربوط|paused|connect/i.test(planErr) ? `<a class="p-btn primary sm" href="/social#accounts">${t('روح للحسابات', 'Go to Accounts')} ←</a>` : ''}</div>` : '';
         if (!pl) {
             const pages = (D.accounts || []).length;
             const checks = [[pages > 0, t('صفحة فيسبوك أو إنستجرام مربوطة', 'A connected Facebook or Instagram page'), '/social#accounts'],
                 [r.profile === true, t('بيانات الشركة متأكدة (عشان البوستات ماتقولش معلومة غلط)', 'Confirmed company profile (so posts never state a wrong fact)'), '/business-hub'],
                 [r.photos > 0, r.photos > 0 ? t('صور رحلاتك جاهزة', 'Your trip photos are ready') : t('صور رحلاتك — هنسحبها من موقعك تلقائي', 'Your trip photos — we’ll pull them from your site automatically'), null]];
             const ok = pages > 0 && r.profile === true;
-            body = `<div class="p-card"><ul class="sp-ready">${checks.map(c => `<li class="${c[0] ? 'ok' : (c[2] ? 'bad' : 'mid')}"><i>${c[0] ? '✓' : (c[2] ? '✕' : '•')}</i> ${esc(c[1])} ${!c[0] && c[2] ? `<a href="${c[2]}">${t('كمّل', 'Fix')} ←</a>` : ''}</li>`).join('')}</ul>
+            body = `${errBox}<div class="p-card"><ul class="sp-ready">${checks.map(c => `<li class="${c[0] ? 'ok' : (c[2] ? 'bad' : 'mid')}"><i>${c[0] ? '✓' : (c[2] ? '✕' : '•')}</i> ${esc(c[1])} ${!c[0] && c[2] ? `<a href="${c[2]}">${t('كمّل', 'Fix')} ←</a>` : ''}</li>`).join('')}</ul>
                 <div class="sp-start">
                     <button type="button" class="p-btn primary" data-start ${!ok || !D.can_manage || busy === 'start' ? 'disabled' : ''}>${busy === 'start' ? t('بنجهّز خطتك…', 'Preparing your plan…') : '✨ ' + t('جهّز لي خطة الشهر بضغطة واحدة', 'Build my monthly plan in one click')}</button>
                     ${!ok ? `<small class="sp-muted">${t('كمّل الخطوات اللي فوق بعلامة ✕ الأول، وبعدها الزرار يشتغل.', 'Finish the steps marked ✕ above first, then the button works.')}</small>` : !D.can_manage ? `<small class="sp-muted">${t('دورك في الفريق مايسمحش بإنشاء الخطة', 'Your team role can’t create the plan')}</small>` : `<small class="sp-muted">${t('هنختار لك لغة السوق، 12 بوست لكل صفحة، وهتراجع كل حاجة قبل النشر.', 'We’ll pick your market language and 12 posts per page, and you review everything before it publishes.')}</small>`}
@@ -173,12 +174,13 @@
     }
 
     async function act(key, fn) {
-        busy = key; render();
+        busy = key; planErr = ''; render();
         const res = await fn();
         busy = '';
         if (res && res.success) { D = res.data; if (res.message) P.toast(res.message, 'success'); }
         else {
             P.toast((res && res.error) || t('حصل خطأ', 'Something went wrong'), 'error');
+            if (key === 'start') planErr = (res && res.error) || t('حصل خطأ', 'Something went wrong');
             if (res && res.details && res.details.connect) setTimeout(() => { if (confirm(t('تربط الصفحة دلوقتي؟', 'Connect the page now?'))) location.href = res.details.connect; }, 300);
         }
         render();
