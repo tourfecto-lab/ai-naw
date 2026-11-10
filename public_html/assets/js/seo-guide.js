@@ -274,6 +274,10 @@
       // دورة ماكملتش ومافيهاش مهام: مفيش أرقام نعرضها، والتنبيه فوق فيه الحل
       if (tone === 'bad' && !tasks.length) return `<section class="sg-card sg-week"><div class="sg-week-head"><h3>${t('الأسبوع ده', 'This week')}</h3><span class="sg-pill bad">${esc(text)}</span></div><div class="sg-links"><button type="button" class="p-btn outline" data-go="results">${t('شوف النتايج والزيارات', 'See results and visits')}</button><a class="p-btn outline" href="/ai-visibility">${t('ظهورك في ChatGPT', 'Your visibility in ChatGPT')}</a></div></section>`;
       const auto = tasks.filter(x => ['approved', 'active', 'verified', 'publishing'].includes(x.status)).length;
+      // تفصيل نوع التحسينات: عشان "41 تحسين" ماتتفهمش إنها عناوين ومحتوى وهي روابط داخلية مثلاً
+      const kindNames = { related_links: t('روابط داخلية', 'internal links'), link_fix: t('إصلاح روابط', 'link fixes'), title: t('عناوين', 'titles'), description: t('أوصاف ميتا', 'meta descriptions'), jsonld: t('بيانات منظمة (Schema)', 'structured data'), canonical: 'canonical', viewport: 'viewport', lang: t('لغة الصفحة', 'page language'), og: 'Open Graph', robots: 'robots', llms_txt: 'llms.txt', hsts: 'HSTS' };
+      const autoKinds = {}; tasks.filter(x => ['approved', 'active', 'verified', 'publishing'].includes(x.status)).forEach(x => { const k = x.kind === 'content' ? t('مقالات', 'articles') : (kindNames[x.field_name] || x.field_name || x.kind || '?'); autoKinds[k] = (autoKinds[k] || 0) + 1; });
+      const autoBreakdown = Object.entries(autoKinds).sort((m, n) => n[1] - m[1]).map(([k, n]) => `${n} ${esc(k)}`).join('، ');
       const pendingList = tasks.filter(x => x.status === 'pending'), approve = pendingList.length;
       const mine = tasks.filter(x => x.status === 'needs_client'), todo = todoGroups(mine);
       const u = usage(), paused = overview?.config?.status && overview.config.status !== 'active';
@@ -282,7 +286,7 @@
       return `<section class="sg-card sg-week"><div class="sg-week-head"><h3>${t('الأسبوع ده', 'This week')}</h3><span class="sg-pill ${tone}">${esc(text)}</span></div>
         ${stallNotice()}
         ${tone === 'busy' && !tasks.length ? `<div class="sg-progress"><span class="sg-bar"></span><p>${t('المنصة شغالة على موقعك دلوقتي. الصفحة دي بتتحدث لوحدها، ومش محتاج تفضل فاتحها.', 'The platform is working on your website now. This page updates itself; you do not need to keep it open.')}</p></div>` : `
-        <div class="sg-stats"><div><b>${auto}</b><span>${t('تحسين المنصة عملته لوحدها', 'improvements done automatically')}</span></div>
+        <div class="sg-stats"><div><b>${auto}</b><span>${t('تحسين المنصة عملته لوحدها', 'improvements done automatically')}</span>${autoBreakdown ? `<small class="sg-muted">${autoBreakdown}</small>` : ''}</div>
         <div class="${approve ? 'warn' : ''}"><b>${approve}</b><span>${t('محتاج موافقتك (فيه معلومة عن شركتك)', 'need your approval (company facts)')}</span></div>
         <div class="${todo.length ? 'warn' : ''}"><b>${todo.length}</b><span>${t('محتاج منك خطوة', 'need a step from you')}</span></div></div>`}
         ${approve ? `<div class="sg-row"><p>${t('فيه تعديلات بتذكر معلومات عن شركتك (زي سعر أو سياسة). راجعها ووافق على الصح بس.', 'Some changes mention facts about your company (like a price or policy). Review and approve only what is correct.')}</p><button type="button" class="p-btn" data-go="plan">${t('راجع ووافق', 'Review and approve')}</button></div>
