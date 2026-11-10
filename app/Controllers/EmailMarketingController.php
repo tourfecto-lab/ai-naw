@@ -901,7 +901,7 @@ class EmailMarketingController extends Controller
                 <label style="display:flex;gap:8px;align-items:flex-start;"><input type="checkbox" id="emIntSyncCrm"/> <span>Add new CRM leads / won deals as subscribers</span></label>
                 <div><label for="emIntCrmList" class="p-label">List for CRM contacts</label><select class="p-input" id="emIntCrmList" style="width:100%;"></select></div>
                 <label style="display:flex;gap:8px;align-items:flex-start;"><input type="checkbox" id="emIntAttribution"/> <span>Credit bookings to the email that brought them</span></label>
-                <div><label for="emIntWindow" class="p-label">Attribution window (days)</label><input class="p-input" id="emIntWindow" type="number" min="1" max="90" style="width:100%;"/></div>
+                <div><label for="emIntWindow" class="p-label">Attribution window (days, max 7 - last click)</label><input class="p-input" id="emIntWindow" type="number" min="1" max="7" style="width:100%;"/></div>
                 <div style="grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
                     <small class="p-cell-muted" id="emIntVars"></small>
                     <p id="emIntegrationStatus" role="status" aria-live="polite">Loading connections…</p><button class="p-btn primary xs" id="emIntegrationSave" disabled onclick="savePlatformIntegration(this)">Save connections</button>
@@ -3223,6 +3223,7 @@ HTML;
             'templates' => ['/email-marketing/templates', '🎨 Templates'],
             'campaigns' => ['/email-marketing/campaigns', '🚀 Campaigns'],
             'automations' => ['/email-marketing/automations', '⚙️ Automation'],
+            'growth' => ['/email-marketing/growth', '🌱 Growth'],
             'ab_tests' => ['/email-marketing/ab-tests', '🧪 A/B test'],
             'transactional' => ['/email-marketing/transactional', '📨 Transactional'],
             'settings' => ['/email-marketing/settings', '🔌 Settings'],
@@ -4279,7 +4280,7 @@ HTML;
                 ['Click/open', c.click_to_open_rate + '%'],
                 ['Unsubscribe rate', c.unsubscribe_rate + '%'],
                 ['Bookings from this campaign', parseInt(c.attributed_bookings_count || 0, 10)],
-                ['Attributed booking revenue', Number(c.attributed_revenue || 0).toLocaleString()]
+                ['Estimated booking revenue (last click, 7 days)', Number(c.attributed_revenue || 0).toLocaleString()]
             ].map(rr => `
                 <div style="padding:12px;border:1px solid #e5e7eb;border-radius:10px;text-align:center;">
                     <div style="font-size:20px;font-weight:700;">${rr[1]}</div>
@@ -5132,7 +5133,7 @@ HTML;
             document.getElementById('emIntAttribution').checked = !!parseInt(st.revenue_attribution ?? 1, 10);
             document.getElementById('emIntBookingList').value = st.booking_list_id ? String(st.booking_list_id) : '';
             document.getElementById('emIntCrmList').value = st.crm_list_id ? String(st.crm_list_id) : '';
-            document.getElementById('emIntWindow').value = st.attribution_window_days || 30;
+            document.getElementById('emIntWindow').value = st.attribution_window_days || 7;
             document.getElementById('emIntVars').textContent = 'Booking variables for emails: ' + Object.keys(r.data.variables || {}).join(' ');
         }
 
@@ -5144,7 +5145,7 @@ HTML;
                 sync_crm_contacts: document.getElementById('emIntSyncCrm').checked ? 1 : 0,
                 crm_list_id: parseInt(document.getElementById('emIntCrmList').value, 10) || 0,
                 revenue_attribution: document.getElementById('emIntAttribution').checked ? 1 : 0,
-                attribution_window_days: parseInt(document.getElementById('emIntWindow').value, 10) || 30,
+                attribution_window_days: parseInt(document.getElementById('emIntWindow').value, 10) || 7,
             });
             btn.disabled = false;
             notify(r.success ? 'Connections saved' : (r.error || 'An error occurred'));
@@ -6091,5 +6092,200 @@ HTML;
             return $this->error('الحملة غير موجودة', 404);
         }
         return $this->success(['filename' => 'campaign-' . (int) ($params['id'] ?? 0) . '.csv', 'csv' => $csv]);
+    }
+
+    // ============================================================
+    //  قسم 14: شرائح حيّة + رسائل ما بعد الحجز + إيراد الحملات + صحة القوائم
+    // ============================================================
+
+    /** POST /api/email-marketing/audience/preview — عدد حيّ + عيّنة بدون حفظ (جهات اتصال صاحب الحساب بس). */
+    public function audiencePreview(array $params = []): array
+    {
+        if (!$this->isAuthenticated()) {
+            return $this->error('Unauthorized', 401);
+        }
+        if ($e = $this->verifyCsrf()) return $e;
+        $conditions = $this->get('conditions', []);
+        $r = $this->contacts()->previewConditions($this->uid(), $conditions, (bool) $this->get('match_all', true), 10);
+        return $r['success']
+            ? $this->success(['count' => $r['count'], 'sample' => $r['sample']])
+            : $this->error($r['error'] ?? 'Invalid rules', 422);
+    }
+
+    /** GET /api/email-marketing/drip */
+    public function dripSettings(array $params = []): array
+    {
+        if (!$this->isAuthenticated()) {
+            return $this->error('Unauthorized', 401);
+        }
+        $svc = new EmailPostBookingDripService();
+        return $this->success([
+            'settings' => $svc->settings($this->uid()),
+            'labels' => EmailPostBookingDripService::stepLabels(),
+            'variables' => EmailPostBookingDripService::variables(),
+            'stats' => $svc->stats($this->uid()),
+        ]);
+    }
+
+    /** POST /api/email-marketing/drip */
+    public function saveDripSettings(array $params = []): array
+    {
+        if (!$this->isAuthenticated()) {
+            return $this->error('Unauthorized', 401);
+        }
+        if ($e = $this->verifyCsrf()) return $e;
+        $r = (new EmailPostBookingDripService())->saveSettings($this->uid(), $this->all());
+        return $r['success'] ? $this->success($r['settings'], 'Drip settings saved') : $this->error($r['error'], 422);
+    }
+
+    /** GET /api/email-marketing/drip/preview?step=&lang= */
+    public function dripPreview(array $params = []): array
+    {
+        if (!$this->isAuthenticated()) {
+            return $this->error('Unauthorized', 401);
+        }
+        $p = (new EmailPostBookingDripService())->preview($this->uid(), (string) $this->get('step', ''), (string) $this->get('lang', 'ar'));
+        return $p ? $this->success($p) : $this->error('Unknown step', 422);
+    }
+
+    /** GET /api/email-marketing/revenue — إيراد الحملات (تقديري - آخر كليك). */
+    public function campaignRevenue(array $params = []): array
+    {
+        if (!$this->isAuthenticated()) {
+            return $this->error('Unauthorized', 401);
+        }
+        return $this->success((new EmailCampaignRevenueService())->summary($this->uid()));
+    }
+
+    /** GET /api/email-marketing/list-health — نسبة الارتداد لكل قائمة. */
+    public function listHealth(array $params = []): array
+    {
+        if (!$this->isAuthenticated()) {
+            return $this->error('Unauthorized', 401);
+        }
+        return $this->success(['lists' => (new EmailListBounceService())->rates($this->uid())]);
+    }
+
+    public function showGrowthPage(array $params = []): array
+    {
+        if (!$this->isAuthenticated()) {
+            return $this->error('Unauthorized', 401);
+        }
+        $tabs = $this->emailTabsHtml('growth');
+        $body = <<<HTML
+        {$tabs}
+        <div class="p-card" style="margin-bottom:16px;">
+            <div class="p-card-head"><h3>🎯 Live audience preview</h3><span class="p-card-sub">Rules over your own contacts - the count excludes unsubscribed, bounced and suppressed addresses</span></div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
+                <div><label class="p-label" for="gTag">Tag</label><input class="p-input" id="gTag" style="width:100%;"/></div>
+                <div><label class="p-label" for="gCountry">Country</label><input class="p-input" id="gCountry" style="width:100%;"/></div>
+                <div><label class="p-label" for="gLang">Language</label><select class="p-input" id="gLang" style="width:100%;"><option value="">Any</option><option value="ar">Arabic</option><option value="en">English</option></select></div>
+                <div><label class="p-label" for="gLastBooking">Last booking within (days)</label><input class="p-input" id="gLastBooking" type="number" min="1" style="width:100%;"/></div>
+                <div><label class="p-label" for="gSpend">Total spend over</label><input class="p-input" id="gSpend" type="number" min="0" style="width:100%;"/></div>
+                <div><label class="p-label" for="gOpened">Opened in last (days)</label><input class="p-input" id="gOpened" type="number" min="1" style="width:100%;"/></div>
+                <div><label class="p-label" for="gClicked">Clicked in last (days)</label><input class="p-input" id="gClicked" type="number" min="1" style="width:100%;"/></div>
+            </div>
+            <div style="margin-top:12px;"><button class="p-btn primary" onclick="growthPreview()">Preview recipients</button> <strong id="gCount" style="margin-inline-start:12px;"></strong></div>
+            <div id="gSample" class="p-cell-muted" style="margin-top:8px;"></div>
+        </div>
+
+        <div class="p-card" style="margin-bottom:16px;">
+            <div class="p-card-head"><h3>💌 Post-booking emails</h3><span class="p-card-sub">Thank-you, day-before tips, review request, next-trip offer. Off by default; each message is sent once per booking and stops on unsubscribe, bounce or cancellation</span></div>
+            <label style="display:flex;gap:8px;align-items:center;"><input type="checkbox" id="dEnabled"/> <strong>Enable post-booking emails</strong></label>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px;">
+                <div><label class="p-label" for="dReviewUrl">Review link (Google / TripAdvisor)</label><input class="p-input" id="dReviewUrl" placeholder="https://" style="width:100%;"/></div>
+                <div><label class="p-label" for="dNextUrl">Next-trip page link</label><input class="p-input" id="dNextUrl" placeholder="https://" style="width:100%;"/></div>
+            </div>
+            <div id="dSteps" style="margin-top:12px;display:flex;flex-direction:column;gap:12px;"></div>
+            <div style="margin-top:12px;"><button class="p-btn primary" onclick="growthSaveDrip()">💾 Save</button></div>
+        </div>
+
+        <div class="p-card" style="margin-bottom:16px;">
+            <div class="p-card-head"><h3>💰 Campaign revenue</h3><span class="p-card-sub" id="rLabel">Estimated, last click</span></div>
+            <div id="rBody" class="p-cell-muted">Loading...</div>
+        </div>
+
+        <div class="p-card">
+            <div class="p-card-head"><h3>🧹 List health</h3><span class="p-card-sub">Bounce rate per list (warning above 2%, risk above 5%)</span></div>
+            <div id="lBody" class="p-cell-muted">Loading...</div>
+        </div>
+        HTML;
+        echo $this->renderPanelPage('email_marketing', 'Growth', 'Segments, post-booking emails, revenue and list health', $body, $this->growthJs());
+        exit;
+    }
+
+    private function growthJs(): string
+    {
+        return <<<'JS'
+        function gx(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+        async function gApi(path, opts) {
+            const request = Object.assign({}, opts || {});
+            request.headers = new Headers(request.headers || {});
+            const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
+            if (csrf && String(request.method || 'GET').toUpperCase() !== 'GET') request.headers.set('X-CSRF-Token', csrf);
+            if (request.body) request.headers.set('Content-Type', 'application/json');
+            try { const r = await fetch('/api/email-marketing' + path, request); return await r.json(); }
+            catch (_) { return {success:false, error:'The request could not complete.'}; }
+        }
+        async function growthPreview() {
+            const c = [], val = id => document.getElementById(id).value.trim();
+            if (val('gTag')) c.push({field:'tag', operator:'is', value:val('gTag')});
+            if (val('gCountry')) c.push({field:'country', operator:'is', value:val('gCountry')});
+            if (val('gLang')) c.push({field:'language', operator:'is', value:val('gLang')});
+            if (val('gLastBooking')) c.push({field:'last_booking_date', operator:'within_days', value:val('gLastBooking')});
+            if (val('gSpend')) c.push({field:'total_spend', operator:'greater_than', value:val('gSpend')});
+            if (val('gOpened')) c.push({field:'opened_last_days', operator:'is', value:val('gOpened')});
+            if (val('gClicked')) c.push({field:'clicked_last_days', operator:'is', value:val('gClicked')});
+            const r = await gApi('/audience/preview', {method:'POST', body:JSON.stringify({conditions:c, match_all:true})});
+            document.getElementById('gCount').textContent = r.success ? (r.data?.count ?? 0) + ' recipients' : (r.error || 'Error');
+            document.getElementById('gSample').innerHTML = r.success ? (r.data.sample || []).map(s => gx(s.email)).join('<br>') : '';
+        }
+        let gDrip = null;
+        async function growthLoadDrip() {
+            const r = await gApi('/drip');
+            if (!r.success) { document.getElementById('dSteps').textContent = r.error || 'Not available'; return; }
+            gDrip = r.data;
+            const s = gDrip.settings;
+            document.getElementById('dEnabled').checked = !!s.enabled;
+            document.getElementById('dReviewUrl').value = s.review_url || '';
+            document.getElementById('dNextUrl').value = s.next_trip_url || '';
+            document.getElementById('dSteps').innerHTML = Object.keys(s.steps).map(k => {
+                const st = s.steps[k];
+                return '<div style="border:1px solid #e5e7eb;border-radius:8px;padding:10px;">'
+                  + '<label style="display:flex;gap:8px;align-items:center;"><input type="checkbox" data-step="' + k + '" data-f="enabled" ' + (st.enabled ? 'checked' : '') + '/> <strong>' + gx(gDrip.labels[k]) + '</strong></label>'
+                  + ['ar','en'].map(l => '<div style="margin-top:8px;"><label class="p-label">' + (l === 'ar' ? 'Arabic' : 'English') + ' subject</label><input class="p-input" style="width:100%;" data-step="' + k + '" data-l="' + l + '" data-f="subject" value="' + gx(st[l].subject) + '"/>'
+                    + '<label class="p-label">Body (HTML)</label><textarea class="p-input" rows="4" style="width:100%;" data-step="' + k + '" data-l="' + l + '" data-f="body">' + gx(st[l].body) + '</textarea></div>').join('')
+                  + '</div>';
+            }).join('');
+        }
+        async function growthSaveDrip() {
+            const steps = {};
+            document.querySelectorAll('#dSteps [data-step]').forEach(el => {
+                const k = el.dataset.step; steps[k] = steps[k] || {ar:{}, en:{}};
+                if (el.dataset.f === 'enabled') steps[k].enabled = el.checked ? 1 : 0; else steps[k][el.dataset.l][el.dataset.f] = el.value;
+            });
+            const r = await gApi('/drip', {method:'POST', body:JSON.stringify({
+                enabled: document.getElementById('dEnabled').checked ? 1 : 0,
+                review_url: document.getElementById('dReviewUrl').value, next_trip_url: document.getElementById('dNextUrl').value, steps})});
+            alert(r.success ? 'Saved' : (r.error || 'Could not save'));
+        }
+        async function growthLoadRevenue() {
+            const r = await gApi('/revenue');
+            const rows = r.success ? (r.data.campaigns || []) : [];
+            document.getElementById('rBody').innerHTML = rows.length
+                ? '<table class="p-table" style="width:100%;"><tr><th>Campaign</th><th>Bookings</th><th>Revenue (estimated, last click)</th></tr>'
+                  + rows.map(x => '<tr><td>' + gx(x.name) + '</td><td>' + x.bookings + '</td><td>' + Number(x.revenue).toLocaleString() + ' ' + gx(x.currency) + '</td></tr>').join('') + '</table>'
+                : 'No bookings attributed to campaigns yet (a booking counts when it follows a tagged link click within 7 days).';
+        }
+        async function growthLoadHealth() {
+            const r = await gApi('/list-health');
+            const rows = r.success ? (r.data.lists || []) : [];
+            document.getElementById('lBody').innerHTML = rows.length
+                ? '<table class="p-table" style="width:100%;"><tr><th>List</th><th>Subscribers</th><th>Bounced</th><th>Rate</th></tr>'
+                  + rows.map(x => '<tr><td>' + gx(x.name) + '</td><td>' + x.total + '</td><td>' + x.bounced + '</td><td>' + (x.rate * 100).toFixed(1) + '% ' + (x.severity === 'ok' ? '' : '⚠️') + '</td></tr>').join('') + '</table>'
+                : 'No lists with 20+ subscribers yet.';
+        }
+        growthLoadDrip(); growthLoadRevenue(); growthLoadHealth();
+        JS;
     }
 }

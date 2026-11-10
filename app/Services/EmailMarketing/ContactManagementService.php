@@ -562,6 +562,12 @@ class ContactManagementService
         $operator = (string) ($cond['operator'] ?? 'is');
         $value = $cond['value'] ?? '';
 
+        // شروط الحجوزات/CRM/التفاعل (قسم 14): tag, last_booking_date, total_spend, bookings_count, country, opened_last_days, clicked_last_days
+        $extended = $this->buildExtendedConditionSql($userId, $field, $operator, $value, $params);
+        if ($extended !== false) {
+            return $extended;
+        }
+
         // حقول قاعدة المشترك الأساسية
         $baseMap = [
             'email' => 's.email',
@@ -672,6 +678,110 @@ class ContactManagementService
         }
 
         return null;
+    }
+
+    /** الحقول الإضافية للشرائح. false = الحقل مش من النوع ده (كمّل البناء العادي)، null = شرط غير صالح (يتجاهل). */
+    private function buildExtendedConditionSql(int $userId, string $field, string $operator, $value, array &$params)
+    {
+        $uid = (int) $userId;
+        $booked = "FROM bookings bk WHERE bk.user_id = {$uid} AND bk.customer_email = s.email AND bk.status IN ('confirmed','completed')";
+        switch ($field) {
+            case 'tag':
+                $params[] = (string) $value;
+                $not = ($operator === 'is_not' || $operator === 'not_has_tag') ? 'NOT ' : '';
+                return $not . "EXISTS (SELECT 1 FROM email_subscriber_tag t1 JOIN email_tags t2 ON t2.id = t1.tag_id AND t2.user_id = {$uid} WHERE t1.subscriber_id = s.id AND t2.name = ?)";
+            case 'last_booking_date':
+                $last = "(SELECT MAX(bk.start_date) {$booked})";
+                if ($operator === 'never') {
+                    return "NOT EXISTS (SELECT 1 {$booked})";
+                }
+                if (in_array($operator, ['before', 'after'], true)) {
+                    $ts = strtotime((string) $value);
+                    if ($ts === false) {
+                        return null;
+                    }
+                    $params[] = date('Y-m-d', $ts);
+                    return "{$last} " . ($operator === 'before' ? '<' : '>') . ' ?';
+                }
+                if (in_array($operator, ['within_days', 'older_than_days'], true)) {
+                    $days = max(0, min(3650, (int) $value));
+                    $params[] = date('Y-m-d', time() - $days * 86400);
+                    return "{$last} " . ($operator === 'within_days' ? '>=' : '<') . ' ?';
+                }
+                return null;
+            case 'total_spend':
+            case 'bookings_count':
+                $expr = $field === 'total_spend' ? "(SELECT COALESCE(SUM(bk.total_amount), 0) {$booked})" : "(SELECT COUNT(*) {$booked})";
+                $ops = ['greater_than' => '>', 'less_than' => '<', 'is' => '=', 'is_not' => '!='];
+                if (!isset($ops[$operator]) || !is_numeric($value)) {
+                    return null;
+                }
+                $params[] = (float) $value;
+                return "{$expr} {$ops[$operator]} ?";
+            case 'country':
+                $v = trim((string) $value);
+                if ($v === '' || !in_array($operator, ['is', 'is_not', 'contains'], true)) {
+                    return null;
+                }
+                $like = $operator === 'contains';
+                $cmp = $like ? 'LIKE' : '=';
+                $arg = $like ? '%' . $v . '%' : $v;
+                $params[] = $arg;
+                $params[] = $arg;
+                $match = "(JSON_UNQUOTE(JSON_EXTRACT(s.attributes, '$.country')) {$cmp} ? OR EXISTS (SELECT 1 FROM crm_contacts cc WHERE cc.user_id = {$uid} AND cc.email = s.email AND cc.country {$cmp} ?))";
+                return $operator === 'is_not' ? "NOT {$match}" : $match;
+            case 'opened_last_days':
+            case 'clicked_last_days':
+                $days = max(1, min(3650, (int) $value));
+                $col = $field === 'opened_last_days' ? 'r1.opened_at' : 'r1.clicked_at';
+                $params[] = date('Y-m-d H:i:s', time() - $days * 86400);
+                $exists = "EXISTS (SELECT 1 FROM email_campaign_recipients r1 JOIN email_campaigns c1 ON c1.id = r1.campaign_id AND c1.user_id = {$uid} WHERE r1.subscriber_id = s.id AND {$col} >= ?)";
+                return ($operator === 'not' || $operator === 'is_not') ? "NOT {$exists}" : $exists;
+        }
+        return false;
+    }
+
+    /**
+     * معاينة حيّة لقواعد شريحة من غير حفظها: عدد المستلمين الفعليين + عيّنة.
+     * "فعليين" = مشتركين subscribed، مش في email_suppressions ولا القائمة العامة.
+     * كل الاستعلامات محصورة في user_id صاحب الحساب.
+     * @return array{success:bool,count:int,sample:array,error?:string}
+     */
+    public function previewConditions(int $userId, $conditions, bool $matchAll = true, int $limit = 10): array
+    {
+        $conditions = $this->normalizeConditions($conditions);
+        if (empty($conditions)) {
+            return ['success' => false, 'count' => 0, 'sample' => [], 'error' => 'أضف شرطًا واحدًا على الأقل'];
+        }
+        if (count($conditions) > 20) {
+            return ['success' => false, 'count' => 0, 'sample' => [], 'error' => 'عدد الشروط أكبر من المسموح'];
+        }
+        $params = [];
+        $parts = [];
+        foreach ($conditions as $cond) {
+            $part = $this->buildConditionSql($userId, $cond, $params);
+            if ($part !== null) {
+                $parts[] = $part;
+            }
+        }
+        if (empty($parts)) {
+            return ['success' => false, 'count' => 0, 'sample' => [], 'error' => 'الشروط غير صالحة'];
+        }
+        $where = implode($matchAll ? ' AND ' : ' OR ', $parts);
+        $deliverable = "s.user_id = ? AND s.status = 'subscribed'"
+            . " AND NOT EXISTS (SELECT 1 FROM email_suppressions sp WHERE sp.user_id = s.user_id AND sp.email = s.email)"
+            . ' AND ' . (class_exists('EmailReputationGuard') ? EmailReputationGuard::notGloballySuppressedSql('s.email') : '1=1');
+        $args = array_merge([$userId], $params);
+        try {
+            $count = (int) ($this->db->query("SELECT COUNT(*) AS n FROM email_subscribers s WHERE {$deliverable} AND ({$where})", $args)[0]['n'] ?? 0);
+            $sample = $this->db->query(
+                "SELECT s.id, s.email, s.name FROM email_subscribers s WHERE {$deliverable} AND ({$where}) ORDER BY s.id DESC LIMIT " . max(1, min(25, $limit)),
+                $args
+            );
+        } catch (\Throwable $e) {
+            return ['success' => false, 'count' => 0, 'sample' => [], 'error' => 'تعذر تقييم الشروط'];
+        }
+        return ['success' => true, 'count' => $count, 'sample' => $sample];
     }
 
     private function normalizeConditions($conditions): array

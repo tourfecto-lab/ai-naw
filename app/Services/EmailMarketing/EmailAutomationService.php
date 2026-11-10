@@ -556,6 +556,10 @@ class EmailAutomationService
             return false;
         }
         $sub = $row[0];
+        // لا إرسال لعنوان ممنوع (ارتداد/شكوى/يدوي/قائمة عامة) حتى لو حالة المشترك لسه subscribed
+        if ((new EmailPostBookingDripService($this->db))->isBlocked($userId, (string) $sub['email'])) {
+            return false;
+        }
         $attributes = json_decode((string) ($sub['attributes'] ?? 'null'), true) ?: [];
         // سياق الحدث (مثلاً الحجز) يغلب على attributes: {{trip_name}}، {{booking_reference}}...
         if (($context['source'] ?? '') === 'booking' && class_exists('EmailPlatformBridge')) {
@@ -601,6 +605,13 @@ class EmailAutomationService
             $result = (new SmtpSettingsService())->mailerForUser($userId)->send((string) $sub['email'], (string) ($sub['name'] ?? ''), $subject, $html);
             $ok = !empty($result['success']);
             $this->updateLogResult($logId, $ok, (string) ($result['error'] ?? ''));
+            if (!$ok) {
+                // ارتداد صلب (عنوان غير موجود) = حظر تلقائي عشان ما نكررش الإرسال له
+                $err = (string) ($result['error'] ?? '');
+                if ($err !== '' && EmailReputationGuard::isHardBounce(EmailReputationGuard::classifyError($err))) {
+                    (new ContactManagementService())->recordDeliveryIssue($userId, (string) $sub['email'], 'bounce', $err, false);
+                }
+            }
             return $ok;
         } catch (\Throwable $e) {
             $this->updateLogResult($logId, false, $e->getMessage());

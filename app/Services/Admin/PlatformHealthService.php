@@ -372,7 +372,37 @@ class PlatformHealthService
                 "{$s['sent']} اتبعتت · {$s['failed']} فشلت" . ($s['failed'] && $s['last_error'] ? ' - آخر غلط: ' . mb_substr($s['last_error'], 0, 140) : ''),
                 $s['failed'] ? 'افتح سجل البريد وشوف الرسايل اللي فشلت، ودوس اختبار في البريد (SMTP).' : null);
         }
+        foreach ($this->listBounceChecks() as $check) {
+            $checks[] = $check;
+        }
         return ['title' => 'البريد', 'checks' => $checks, 'stats' => $s];
+    }
+
+    /** تحذير نسبة الارتداد لكل قائمة بريد (فوق 2% تحذير، فوق 5% خطر؛ القوائم الصغيرة بتتجاهل). */
+    private function listBounceChecks(): array
+    {
+        if (!class_exists('EmailListBounceService')) {
+            return [];
+        }
+        try {
+            $bad = array_values(array_filter((new EmailListBounceService($this->db))->rates(), static fn($r) => $r['severity'] !== 'ok'));
+        } catch (Throwable $e) {
+            return [];
+        }
+        if (!$bad) {
+            return [$this->c('email_list_bounce', 'ارتداد قوائم البريد', 'ok', 'كل القوائم تحت حد التحذير (2%)')];
+        }
+        $worst = 'warn';
+        $parts = [];
+        foreach (array_slice($bad, 0, 5) as $r) {
+            if ($r['severity'] === 'fail') {
+                $worst = 'fail';
+            }
+            $parts[] = '«' . $r['name'] . '» (حساب ' . $r['user_id'] . ') ' . round($r['rate'] * 100, 1) . '% (' . $r['bounced'] . ' من ' . $r['total'] . ')';
+        }
+        return [$this->c('email_list_bounce', 'ارتداد قوائم البريد', $worst,
+            count($bad) . ' قائمة نسبة الارتداد فيها عالية: ' . implode('، ', $parts),
+            'نضّف القائمة (استبعد العناوين المرتدة) وراجع مصدر الاستيراد قبل أي حملة جديدة.')];
     }
 
     // ------------------------------------------------------------------ الطابور

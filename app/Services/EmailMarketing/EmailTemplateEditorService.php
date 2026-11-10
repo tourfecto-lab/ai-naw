@@ -247,7 +247,13 @@ class EmailTemplateEditorService
 
     private static function withTourism(array $base): array
     {
-        return class_exists('TourismMessageLibrary') ? $base + TourismMessageLibrary::emailTemplates() : $base;
+        if (class_exists('TourismMessageLibrary')) {
+            $base += TourismMessageLibrary::emailTemplates();
+        }
+        if (class_exists('EmailNewsletterLibrary')) {
+            $base += EmailNewsletterLibrary::templates();
+        }
+        return $base;
     }
 
     private function baseCatalog(): array
