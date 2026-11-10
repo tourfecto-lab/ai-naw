@@ -52,6 +52,14 @@ if (!function_exists('tf_autotranslate_dict')) {
                 $dict += $more;
             }
         }
+        // الشاشات الجديدة (نمو الإيميل، التقرير الشهري، التسعير، التوفر، استيراد CRM...): ترجمات الجمل العربي الكاملة
+        $screens = dirname(__DIR__) . '/Lang/auto_en_new_screens.php';
+        if (is_file($screens)) {
+            $more = require $screens;
+            if (is_array($more)) {
+                $dict += $more;
+            }
+        }
         return $dict;
     }
 }
@@ -66,6 +74,8 @@ if (!function_exists('tf_autotranslate_path_excluded')) {
         $path = '/' . ltrim(strtolower($path), '/');
         // The printable monthly document has its own Arabic language; account UI translation must not rewrite it.
         if ($path === '/api/local-seo/report') return true;
+        // التقرير الشهري المطبوع بلغة التقرير نفسها (إعداد الحساب أو ?lang=): ترجمة الواجهة كانت بتبدّل العنوان بس وتسيب العنوان الفرعي والجسم.
+        if (rtrim($path, '/') === '/monthly-report/print') return true;
         $prefixes = [
             '/sites/', '/r/', '/assets/', '/favicon', '/robots.txt', '/sitemap', '/.well-known',
             '/webhooks', '/api/webhook', '/api/chat/webhook', '/api/edge', '/embed.js',

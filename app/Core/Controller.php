@@ -1081,6 +1081,9 @@ abstract class Controller
             $__i18nFiles[] = asset_v('/assets/js/ar-translate.js');
         } elseif (is_file($__i18nBase . '/assets/i18n/en-dict.js')) {
             $__i18nFiles[] = asset_v('/assets/i18n/en-dict.js');
+            if (is_file($__i18nBase . '/assets/i18n/en-dict-extra.js')) {
+                $__i18nFiles[] = asset_v('/assets/i18n/en-dict-extra.js');
+            }
             $__i18nFiles[] = asset_v('/assets/js/en-translate.js');
         }
         $arTranslateTags = $__i18nFiles

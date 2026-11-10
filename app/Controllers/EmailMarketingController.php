@@ -6171,53 +6171,125 @@ HTML;
         if (!$this->isAuthenticated()) {
             return $this->error('Unauthorized', 401);
         }
+        $ar = function_exists('current_lang') && current_lang() === 'ar';
+        echo $this->renderPanelPage(
+            'email_marketing',
+            $ar ? 'النمو' : 'Growth',
+            $ar ? 'الشرائح وإيميلات ما بعد الحجز والإيراد وصحة القوائم' : 'Segments, post-booking emails, revenue and list health',
+            $this->growthBody($ar),
+            $this->growthJs($ar)
+        );
+        exit;
+    }
+
+    /** جسم صفحة النمو بلغة الواجهة (الاختبار بيستدعيها بالـ reflection). */
+    private function growthBody(bool $ar): string
+    {
+        $T = static fn (string $a, string $e): string => $ar ? $a : $e;
         $tabs = $this->emailTabsHtml('growth');
-        $body = <<<HTML
+        $t = [
+            'audTitle' => $T('🎯 معاينة الجمهور لحظيًا', '🎯 Live audience preview'),
+            'audSub' => $T('شروط على جهات الاتصال بتاعتك - العدد بيستثني اللي لغى الاشتراك أو الإيميل مرتد أو محظور', 'Rules over your own contacts - the count excludes unsubscribed, bounced and suppressed addresses'),
+            'tag' => $T('الوسم', 'Tag'),
+            'country' => $T('الدولة', 'Country'),
+            'language' => $T('اللغة', 'Language'),
+            'any' => $T('أي لغة', 'Any'),
+            'arabic' => $T('عربي', 'Arabic'),
+            'english' => $T('إنجليزي', 'English'),
+            'lastBooking' => $T('آخر حجز خلال (يوم)', 'Last booking within (days)'),
+            'spend' => $T('إجمالي الإنفاق أكبر من', 'Total spend over'),
+            'opened' => $T('فتح الإيميل خلال آخر (يوم)', 'Opened in last (days)'),
+            'clicked' => $T('ضغط على لينك خلال آخر (يوم)', 'Clicked in last (days)'),
+            'preview' => $T('معاينة المستلمين', 'Preview recipients'),
+            'dripTitle' => $T('💌 إيميلات ما بعد الحجز', '💌 Post-booking emails'),
+            'dripSub' => $T('شكر، نصايح قبل الرحلة، طلب تقييم، عرض الرحلة الجاية. مقفولة افتراضيًا، وكل رسالة بتتبعت مرة واحدة للحجز وبتقف لو العميل لغى الاشتراك أو الإيميل ارتد أو الحجز اتلغى', 'Thank-you, day-before tips, review request, next-trip offer. Off by default; each message is sent once per booking and stops on unsubscribe, bounce or cancellation'),
+            'dripEnable' => $T('فعّل إيميلات ما بعد الحجز', 'Enable post-booking emails'),
+            'reviewUrl' => $T('لينك التقييم (Google / TripAdvisor)', 'Review link (Google / TripAdvisor)'),
+            'nextUrl' => $T('لينك صفحة الرحلة الجاية', 'Next-trip page link'),
+            'save' => $T('💾 احفظ', '💾 Save'),
+            'revTitle' => $T('💰 إيراد الحملات', '💰 Campaign revenue'),
+            'revSub' => $T('تقديري، آخر ضغطة', 'Estimated, last click'),
+            'loading' => $T('جاري التحميل...', 'Loading...'),
+            'healthTitle' => $T('🧹 صحة القوائم', '🧹 List health'),
+            'healthSub' => $T('نسبة الإيميلات المرتدة لكل قائمة (تحذير فوق 2% وخطر فوق 5%)', 'Bounce rate per list (warning above 2%, risk above 5%)'),
+        ];
+        return <<<HTML
         {$tabs}
         <div class="p-card" style="margin-bottom:16px;">
-            <div class="p-card-head"><h3>🎯 Live audience preview</h3><span class="p-card-sub">Rules over your own contacts - the count excludes unsubscribed, bounced and suppressed addresses</span></div>
+            <div class="p-card-head"><h3>{$t['audTitle']}</h3><span class="p-card-sub">{$t['audSub']}</span></div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
-                <div><label class="p-label" for="gTag">Tag</label><input class="p-input" id="gTag" style="width:100%;"/></div>
-                <div><label class="p-label" for="gCountry">Country</label><input class="p-input" id="gCountry" style="width:100%;"/></div>
-                <div><label class="p-label" for="gLang">Language</label><select class="p-input" id="gLang" style="width:100%;"><option value="">Any</option><option value="ar">Arabic</option><option value="en">English</option></select></div>
-                <div><label class="p-label" for="gLastBooking">Last booking within (days)</label><input class="p-input" id="gLastBooking" type="number" min="1" style="width:100%;"/></div>
-                <div><label class="p-label" for="gSpend">Total spend over</label><input class="p-input" id="gSpend" type="number" min="0" style="width:100%;"/></div>
-                <div><label class="p-label" for="gOpened">Opened in last (days)</label><input class="p-input" id="gOpened" type="number" min="1" style="width:100%;"/></div>
-                <div><label class="p-label" for="gClicked">Clicked in last (days)</label><input class="p-input" id="gClicked" type="number" min="1" style="width:100%;"/></div>
+                <div><label class="p-label" for="gTag">{$t['tag']}</label><input class="p-input" id="gTag" style="width:100%;"/></div>
+                <div><label class="p-label" for="gCountry">{$t['country']}</label><input class="p-input" id="gCountry" style="width:100%;"/></div>
+                <div><label class="p-label" for="gLang">{$t['language']}</label><select class="p-input" id="gLang" style="width:100%;"><option value="">{$t['any']}</option><option value="ar">{$t['arabic']}</option><option value="en">{$t['english']}</option></select></div>
+                <div><label class="p-label" for="gLastBooking">{$t['lastBooking']}</label><input class="p-input" id="gLastBooking" type="number" min="1" style="width:100%;"/></div>
+                <div><label class="p-label" for="gSpend">{$t['spend']}</label><input class="p-input" id="gSpend" type="number" min="0" style="width:100%;"/></div>
+                <div><label class="p-label" for="gOpened">{$t['opened']}</label><input class="p-input" id="gOpened" type="number" min="1" style="width:100%;"/></div>
+                <div><label class="p-label" for="gClicked">{$t['clicked']}</label><input class="p-input" id="gClicked" type="number" min="1" style="width:100%;"/></div>
             </div>
-            <div style="margin-top:12px;"><button class="p-btn primary" onclick="growthPreview()">Preview recipients</button> <strong id="gCount" style="margin-inline-start:12px;"></strong></div>
+            <div style="margin-top:12px;"><button class="p-btn primary" onclick="growthPreview()">{$t['preview']}</button> <strong id="gCount" style="margin-inline-start:12px;"></strong></div>
             <div id="gSample" class="p-cell-muted" style="margin-top:8px;"></div>
         </div>
 
         <div class="p-card" style="margin-bottom:16px;">
-            <div class="p-card-head"><h3>💌 Post-booking emails</h3><span class="p-card-sub">Thank-you, day-before tips, review request, next-trip offer. Off by default; each message is sent once per booking and stops on unsubscribe, bounce or cancellation</span></div>
-            <label style="display:flex;gap:8px;align-items:center;"><input type="checkbox" id="dEnabled"/> <strong>Enable post-booking emails</strong></label>
+            <div class="p-card-head"><h3>{$t['dripTitle']}</h3><span class="p-card-sub">{$t['dripSub']}</span></div>
+            <label style="display:flex;gap:8px;align-items:center;"><input type="checkbox" id="dEnabled"/> <strong>{$t['dripEnable']}</strong></label>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px;">
-                <div><label class="p-label" for="dReviewUrl">Review link (Google / TripAdvisor)</label><input class="p-input" id="dReviewUrl" placeholder="https://" style="width:100%;"/></div>
-                <div><label class="p-label" for="dNextUrl">Next-trip page link</label><input class="p-input" id="dNextUrl" placeholder="https://" style="width:100%;"/></div>
+                <div><label class="p-label" for="dReviewUrl">{$t['reviewUrl']}</label><input class="p-input" id="dReviewUrl" placeholder="https://" dir="ltr" style="width:100%;"/></div>
+                <div><label class="p-label" for="dNextUrl">{$t['nextUrl']}</label><input class="p-input" id="dNextUrl" placeholder="https://" dir="ltr" style="width:100%;"/></div>
             </div>
             <div id="dSteps" style="margin-top:12px;display:flex;flex-direction:column;gap:12px;"></div>
-            <div style="margin-top:12px;"><button class="p-btn primary" onclick="growthSaveDrip()">💾 Save</button></div>
+            <div style="margin-top:12px;"><button class="p-btn primary" onclick="growthSaveDrip()">{$t['save']}</button></div>
         </div>
 
         <div class="p-card" style="margin-bottom:16px;">
-            <div class="p-card-head"><h3>💰 Campaign revenue</h3><span class="p-card-sub" id="rLabel">Estimated, last click</span></div>
-            <div id="rBody" class="p-cell-muted">Loading...</div>
+            <div class="p-card-head"><h3>{$t['revTitle']}</h3><span class="p-card-sub" id="rLabel">{$t['revSub']}</span></div>
+            <div id="rBody" class="p-cell-muted">{$t['loading']}</div>
         </div>
 
         <div class="p-card">
-            <div class="p-card-head"><h3>🧹 List health</h3><span class="p-card-sub">Bounce rate per list (warning above 2%, risk above 5%)</span></div>
-            <div id="lBody" class="p-cell-muted">Loading...</div>
+            <div class="p-card-head"><h3>{$t['healthTitle']}</h3><span class="p-card-sub">{$t['healthSub']}</span></div>
+            <div id="lBody" class="p-cell-muted">{$t['loading']}</div>
         </div>
         HTML;
-        echo $this->renderPanelPage('email_marketing', 'Growth', 'Segments, post-booking emails, revenue and list health', $body, $this->growthJs());
-        exit;
     }
 
-    private function growthJs(): string
+    private function growthJs(bool $ar = false): string
     {
-        return <<<'JS'
+        $T = static fn (string $a, string $e): string => $ar ? $a : $e;
+        $L = [
+            'ar' => $ar,
+            'failed' => $T('تعذر إكمال الطلب.', 'The request could not complete.'),
+            'recipients' => $T('مستلم', 'recipients'),
+            'error' => $T('حصل خطأ', 'Error'),
+            'unavailable' => $T('مش متاح دلوقتي', 'Not available'),
+            'arSubject' => $T('الموضوع بالعربي', 'Arabic subject'),
+            'enSubject' => $T('الموضوع بالإنجليزي', 'English subject'),
+            'arBody' => $T('النص بالعربي (HTML)', 'Arabic body (HTML)'),
+            'enBody' => $T('النص بالإنجليزي (HTML)', 'English body (HTML)'),
+            'saved' => $T('اتحفظ', 'Saved'),
+            'saveFailed' => $T('تعذر الحفظ', 'Could not save'),
+            'campaign' => $T('الحملة', 'Campaign'),
+            'bookings' => $T('الحجوزات', 'Bookings'),
+            'revenue' => $T('الإيراد (تقديري، آخر ضغطة)', 'Revenue (estimated, last click)'),
+            'noRevenue' => $T('لسه مفيش حجوزات منسوبة لحملات (الحجز بيتحسب لو جه بعد ضغطة على لينك متتبّع خلال 7 أيام).', 'No bookings attributed to campaigns yet (a booking counts when it follows a tagged link click within 7 days).'),
+            'list' => $T('القائمة', 'List'),
+            'subscribers' => $T('المشتركين', 'Subscribers'),
+            'bounced' => $T('المرتدة', 'Bounced'),
+            'rate' => $T('النسبة', 'Rate'),
+            'noLists' => $T('لسه مفيش قوائم فيها 20 مشترك أو أكتر.', 'No lists with 20+ subscribers yet.'),
+            'steps' => [
+                'thank_you' => $T('شكر بعد الحجز', 'Thank-you after booking'),
+                'pre_trip' => $T('نصايح قبل الرحلة (قبلها بيوم)', 'Tips before the trip (1 day before)'),
+                'review_request' => $T('طلب تقييم (بعد الرحلة بيوم)', 'Review request (1 day after the trip)'),
+                'next_trip' => $T('عرض الرحلة الجاية (بعد 30 يوم)', 'Next-trip offer (after 30 days)'),
+            ],
+        ];
+        $json = json_encode($L, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+        $js = <<<'JS'
         function gx(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+        // Server messages may come in the other language: show them only when they match the page language, else use the fallback text.
+        function gar(v) { for (const ch of String(v)) { const c = ch.charCodeAt(0); if (c >= 1536 && c <= 1791) return true; } return false; }
+        function gm(msg, fallback) { return (msg && gar(msg) === GL.ar) ? String(msg) : fallback; }
         async function gApi(path, opts) {
             const request = Object.assign({}, opts || {});
             request.headers = new Headers(request.headers || {});
@@ -6225,7 +6297,7 @@ HTML;
             if (csrf && String(request.method || 'GET').toUpperCase() !== 'GET') request.headers.set('X-CSRF-Token', csrf);
             if (request.body) request.headers.set('Content-Type', 'application/json');
             try { const r = await fetch('/api/email-marketing' + path, request); return await r.json(); }
-            catch (_) { return {success:false, error:'The request could not complete.'}; }
+            catch (_) { return {success:false, error:GL.failed}; }
         }
         async function growthPreview() {
             const c = [], val = id => document.getElementById(id).value.trim();
@@ -6237,13 +6309,13 @@ HTML;
             if (val('gOpened')) c.push({field:'opened_last_days', operator:'is', value:val('gOpened')});
             if (val('gClicked')) c.push({field:'clicked_last_days', operator:'is', value:val('gClicked')});
             const r = await gApi('/audience/preview', {method:'POST', body:JSON.stringify({conditions:c, match_all:true})});
-            document.getElementById('gCount').textContent = r.success ? (r.data?.count ?? 0) + ' recipients' : (r.error || 'Error');
+            document.getElementById('gCount').textContent = r.success ? (r.data?.count ?? 0) + ' ' + GL.recipients : gm(r.error, GL.error);
             document.getElementById('gSample').innerHTML = r.success ? (r.data.sample || []).map(s => gx(s.email)).join('<br>') : '';
         }
         let gDrip = null;
         async function growthLoadDrip() {
             const r = await gApi('/drip');
-            if (!r.success) { document.getElementById('dSteps').textContent = r.error || 'Not available'; return; }
+            if (!r.success) { document.getElementById('dSteps').textContent = gm(r.error, GL.unavailable); return; }
             gDrip = r.data;
             const s = gDrip.settings;
             document.getElementById('dEnabled').checked = !!s.enabled;
@@ -6252,9 +6324,9 @@ HTML;
             document.getElementById('dSteps').innerHTML = Object.keys(s.steps).map(k => {
                 const st = s.steps[k];
                 return '<div style="border:1px solid #e5e7eb;border-radius:8px;padding:10px;">'
-                  + '<label style="display:flex;gap:8px;align-items:center;"><input type="checkbox" data-step="' + k + '" data-f="enabled" ' + (st.enabled ? 'checked' : '') + '/> <strong>' + gx(gDrip.labels[k]) + '</strong></label>'
-                  + ['ar','en'].map(l => '<div style="margin-top:8px;"><label class="p-label">' + (l === 'ar' ? 'Arabic' : 'English') + ' subject</label><input class="p-input" style="width:100%;" data-step="' + k + '" data-l="' + l + '" data-f="subject" value="' + gx(st[l].subject) + '"/>'
-                    + '<label class="p-label">Body (HTML)</label><textarea class="p-input" rows="4" style="width:100%;" data-step="' + k + '" data-l="' + l + '" data-f="body">' + gx(st[l].body) + '</textarea></div>').join('')
+                  + '<label style="display:flex;gap:8px;align-items:center;"><input type="checkbox" data-step="' + gx(k) + '" data-f="enabled" ' + (st.enabled ? 'checked' : '') + '/> <strong>' + gx(GL.steps[k] || gDrip.labels[k]) + '</strong></label>'
+                  + ['ar','en'].map(l => '<div style="margin-top:8px;"><label class="p-label">' + (l === 'ar' ? GL.arSubject : GL.enSubject) + '</label><input class="p-input" style="width:100%;" data-step="' + gx(k) + '" data-l="' + l + '" data-f="subject" value="' + gx(st[l].subject) + '"/>'
+                    + '<label class="p-label">' + (l === 'ar' ? GL.arBody : GL.enBody) + '</label><textarea class="p-input" rows="4" style="width:100%;" data-step="' + gx(k) + '" data-l="' + l + '" data-f="body">' + gx(st[l].body) + '</textarea></div>').join('')
                   + '</div>';
             }).join('');
         }
@@ -6267,25 +6339,26 @@ HTML;
             const r = await gApi('/drip', {method:'POST', body:JSON.stringify({
                 enabled: document.getElementById('dEnabled').checked ? 1 : 0,
                 review_url: document.getElementById('dReviewUrl').value, next_trip_url: document.getElementById('dNextUrl').value, steps})});
-            alert(r.success ? 'Saved' : (r.error || 'Could not save'));
+            alert(r.success ? GL.saved : gm(r.error, GL.saveFailed));
         }
         async function growthLoadRevenue() {
             const r = await gApi('/revenue');
             const rows = r.success ? (r.data.campaigns || []) : [];
             document.getElementById('rBody').innerHTML = rows.length
-                ? '<table class="p-table" style="width:100%;"><tr><th>Campaign</th><th>Bookings</th><th>Revenue (estimated, last click)</th></tr>'
-                  + rows.map(x => '<tr><td>' + gx(x.name) + '</td><td>' + x.bookings + '</td><td>' + Number(x.revenue).toLocaleString() + ' ' + gx(x.currency) + '</td></tr>').join('') + '</table>'
-                : 'No bookings attributed to campaigns yet (a booking counts when it follows a tagged link click within 7 days).';
+                ? '<table class="p-table" style="width:100%;"><tr><th>' + GL.campaign + '</th><th>' + GL.bookings + '</th><th>' + GL.revenue + '</th></tr>'
+                  + rows.map(x => '<tr><td>' + gx(x.name) + '</td><td>' + gx(x.bookings) + '</td><td>' + Number(x.revenue).toLocaleString() + ' ' + gx(x.currency) + '</td></tr>').join('') + '</table>'
+                : GL.noRevenue;
         }
         async function growthLoadHealth() {
             const r = await gApi('/list-health');
             const rows = r.success ? (r.data.lists || []) : [];
             document.getElementById('lBody').innerHTML = rows.length
-                ? '<table class="p-table" style="width:100%;"><tr><th>List</th><th>Subscribers</th><th>Bounced</th><th>Rate</th></tr>'
-                  + rows.map(x => '<tr><td>' + gx(x.name) + '</td><td>' + x.total + '</td><td>' + x.bounced + '</td><td>' + (x.rate * 100).toFixed(1) + '% ' + (x.severity === 'ok' ? '' : '⚠️') + '</td></tr>').join('') + '</table>'
-                : 'No lists with 20+ subscribers yet.';
+                ? '<table class="p-table" style="width:100%;"><tr><th>' + GL.list + '</th><th>' + GL.subscribers + '</th><th>' + GL.bounced + '</th><th>' + GL.rate + '</th></tr>'
+                  + rows.map(x => '<tr><td>' + gx(x.name) + '</td><td>' + gx(x.total) + '</td><td>' + gx(x.bounced) + '</td><td>' + (x.rate * 100).toFixed(1) + '% ' + (x.severity === 'ok' ? '' : '⚠️') + '</td></tr>').join('') + '</table>'
+                : GL.noLists;
         }
         growthLoadDrip(); growthLoadRevenue(); growthLoadHealth();
         JS;
+        return 'const GL = ' . $json . ";\n" . $js;
     }
 }
