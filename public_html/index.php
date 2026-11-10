@@ -611,6 +611,7 @@ $optionalNewClassFiles = [
     APP_PATH . '/Services/EmailMarketing/ContactManagementService.php',
     APP_PATH . '/Services/EmailMarketing/EmailCampaignService.php',
     APP_PATH . '/Services/EmailMarketing/EmailTrackingService.php',
+    APP_PATH . '/Services/Marketing/TourismMessageLibrary.php',
     APP_PATH . '/Services/EmailMarketing/EmailTemplateEditorService.php',
     APP_PATH . '/Services/EmailMarketing/EmailAutomationService.php',
     APP_PATH . '/Services/EmailMarketing/SmtpSettingsService.php',

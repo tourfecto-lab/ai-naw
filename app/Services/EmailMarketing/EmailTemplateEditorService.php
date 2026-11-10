@@ -242,6 +242,16 @@ class EmailTemplateEditorService
      */
     public function catalog(): array
     {
+        return self::withTourism($this->baseCatalog());
+    }
+
+    private static function withTourism(array $base): array
+    {
+        return class_exists('TourismMessageLibrary') ? $base + TourismMessageLibrary::emailTemplates() : $base;
+    }
+
+    private function baseCatalog(): array
+    {
         return [
             'welcome' => [
                 'name' => 'ترحيب بالعميل الجديد',
@@ -343,7 +353,7 @@ class EmailTemplateEditorService
     /** تصنيفات المعرض للفلترة. */
     public function categories(): array
     {
-        return [
+        return (class_exists('TourismMessageLibrary') ? TourismMessageLibrary::emailCategories() : []) + [
             'welcome' => 'ترحيب',
             'newsletter' => 'نشرة إخبارية',
             'promo' => 'ترويجي',
@@ -375,7 +385,11 @@ class EmailTemplateEditorService
         if ($id <= 0) {
             return ['success' => false, 'error' => 'تعذر إنشاء القالب'];
         }
-        return ['success' => true, 'id' => $id];
+        $result = ['success' => true, 'id' => $id];
+        if (class_exists('TourismMessageLibrary') && TourismMessageLibrary::hasPlaceholderLinks((string) $template->getAttribute('html_body'))) {
+            $result['warnings'] = ['غيّر روابط الأزرار لرابط الحجز الحقيقي قبل الإرسال'];
+        }
+        return $result;
     }
 
     // ============================ Duplicate & Share ============================

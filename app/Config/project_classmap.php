@@ -527,6 +527,7 @@ return [
     'EmailSuppression' => dirname(__DIR__,2).'/app/Models/EmailSuppression.php',
     'EmailTag' => dirname(__DIR__,2).'/app/Models/EmailTag.php',
     'EmailTemplate' => dirname(__DIR__,2).'/app/Models/EmailTemplate.php',
+    'TourismMessageLibrary' => dirname(__DIR__,2).'/app/Services/Marketing/TourismMessageLibrary.php',
     'EmailTemplateEditorService' => dirname(__DIR__,2).'/app/Services/EmailMarketing/EmailTemplateEditorService.php',
     'EmailTrackingService' => dirname(__DIR__,2).'/app/Services/EmailMarketing/EmailTrackingService.php',
     'EmailTransactionalLog' => dirname(__DIR__,2).'/app/Models/EmailTransactionalLog.php',

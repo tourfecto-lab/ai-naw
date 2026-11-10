@@ -5,7 +5,7 @@ final class WhatsAppMarketingController extends Controller
     private function uid(): int{return $this->actor()?(new CrmPermissionService())->resolveTenantId($this->actor()):0;}
     public function handleAction(array $params=[]): array
     {
-        if(!$this->uid())return $this->error('Unauthorized',401);$action=(string)($params['action']??'overview');$read=in_array($action,['overview','contacts','templates','campaign','recipients','preview','export'],true);
+        if(!$this->uid())return $this->error('Unauthorized',401);$action=(string)($params['action']??'overview');$read=in_array($action,['overview','contacts','templates','library','campaign','recipients','preview','export'],true);
         if(($_SERVER['REQUEST_METHOD']??'GET')!==($read?'GET':'POST'))return $this->error('Method not allowed',405);
         if(!$read&&(!is_string($this->get('csrf_token'))||!Csrf::verify($this->get('csrf_token'))))return $this->error('Session expired. Refresh the page.',419);
         if(!$read&&($limited=$this->rateLimitGuard('user','whatsapp_marketing',30,60)))return $this->error('Too many requests. Wait a minute and try again.',429);
@@ -23,6 +23,7 @@ final class WhatsAppMarketingController extends Controller
                 'export'=>$s->export($uid,$id),
                 'import-crm'=>$s->importCrm($uid,$wid,$this->get('contact_ids',[])),
                 'templates'=>['templates'=>$s->templates($uid,$wid)],
+                'library'=>['library'=>TourismMessageLibrary::whatsappTemplates()],
                 'sync-templates'=>['templates'=>$s->syncTemplates($uid,$wid)],
                 'create-template'=>$s->createTemplate($uid,$wid,$this->all()),
                 'create-campaign'=>['campaign'=>$s->create($uid,$wid,$this->all())],
