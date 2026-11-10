@@ -9,7 +9,7 @@
     const nf = new Intl.NumberFormat(ar ? 'ar-EG' : 'en-US');
     const num = n => (n == null ? '—' : nf.format(n));
     const csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
-    let D = null, busy = '', pollT = null, intakeRes = null;
+    let D = null, busy = '', pollT = null, intakeRes = null, showAll = false;
 
     const post = (path, data) => P.fetchJSON('/api/social-plan' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) });
     const ICON = { facebook: '📘', instagram: '📸', tiktok: '🎵', youtube: '▶️' };
@@ -26,7 +26,7 @@
         const head = `<div class="sp-acc">${c.avatar ? `<img src="${esc(c.avatar)}" alt="" referrerpolicy="no-referrer">` : `<span class="sp-av">${ICON[c.platform] || '•'}</span>`}
             <div><b>${esc(c.name)}</b><small>${ICON[c.platform] || ''} ${c.platform === 'instagram' ? 'Instagram' : 'Facebook'}${c.followers != null ? ' · ' + num(c.followers) + ' ' + t('متابع', 'followers') : ''}</small></div>
             <button type="button" class="p-btn ${au ? 'outline' : 'primary'} sm" data-audit="${c.id}" ${busy === 'a' + c.id ? 'disabled' : ''}>${busy === 'a' + c.id ? t('بنحلل…', 'Analysing…') : au ? t('حلّل تاني', 'Re-analyse') : t('حلّل الصفحة', 'Analyse page')}</button></div>`;
-        if (!au) return `<div class="p-card sp-card">${head}<p class="sp-muted">${t('بنقرا آخر 30 بوست وتفاعلهم وبيانات الصفحة من Meta مباشرة، ونطلعلك درجة بأسباب واضحة.', 'We read the last 30 posts, their engagement and the page details straight from Meta and give you a score with clear reasons.')}</p></div>`;
+        if (!au) return `<div class="p-card sp-card">${head}<p class="sp-muted">${t('لسه متحلّلتش — دوس «حلّل الصفحة».', 'Not analysed yet — press “Analyse page”.')}</p></div>`;
         const diff = au.previous != null ? au.score - au.previous : null;
         const best = au.facts && au.facts.best_post;
         return `<div class="p-card sp-card">${head}
@@ -54,9 +54,12 @@
 
     function auditSection() {
         const acc = D.accounts || [];
-        return `<section class="sp-sec"><div class="sp-h"><span>1</span><div><h2>${t('حلّل صفحتي', 'Analyse my page')}</h2><p>${t('حط لينك صفحتك على فيسبوك أو إنستجرام', 'Paste your Facebook page or Instagram link')}</p></div></div>
+        const sorted = acc.slice().sort((a, b) => (b.audit ? 1 : 0) - (a.audit ? 1 : 0) || (b.connection.followers || 0) - (a.connection.followers || 0));
+        return `<section class="sp-sec" id="splanAudit"><div class="sp-h"><span>1</span><div><h2>${t('حلّل صفحتي', 'Analyse my page')}</h2><p>${t('حط لينك صفحتك على فيسبوك أو إنستجرام', 'Paste your Facebook page or Instagram link')}</p></div></div>
             <div class="p-card sp-url"><input class="form-control" id="spUrl" dir="ltr" placeholder="https://www.facebook.com/yourpage"><button type="button" class="p-btn primary" data-audit-url ${busy === 'url' ? 'disabled' : ''}>${busy === 'url' ? t('بنحلل…', 'Analysing…') : t('حلّل', 'Analyse')}</button></div>
-            ${acc.length ? `<div class="sp-grid">${acc.map(auditCard).join('')}</div>`
+            ${acc.length ? `<p class="sp-muted">${t('بنقرا آخر 30 بوست وتفاعلهم وبيانات الصفحة من Meta مباشرة، ونطلعلك درجة بأسباب واضحة.', 'We read the last 30 posts, their engagement and page details straight from Meta and give you a score with clear reasons.')}</p>
+                <div class="sp-grid">${(showAll ? sorted : sorted.slice(0, 3)).map(auditCard).join('')}</div>
+                ${sorted.length > 3 ? `<button type="button" class="p-btn outline sm" data-toggle-accounts>${showAll ? t('إخفاء باقي الصفحات', 'Hide other pages') : t('عرض كل الصفحات', 'Show all pages') + ' (' + num(sorted.length) + ')'}</button>` : ''}`
                 : `<div class="p-card sp-empty">🔗 <b>${t('اربط صفحتك على فيسبوك أو إنستجرام', 'Connect your Facebook or Instagram page')}</b><p>${t('Meta مابتسمحش بقراية أرقام أي صفحة من غير إذن صاحبها — الربط بياخد دقيقة وبيشغّل التحليل والنشر التلقائي.', 'Meta doesn’t allow reading a page’s numbers without its owner’s permission — connecting takes a minute and powers the analysis and auto-publishing.')}</p><a class="p-btn primary" href="/social#accounts">${t('اربط الصفحة', 'Connect page')}</a></div>`}</section>`;
     }
 
@@ -73,7 +76,7 @@
         return `<section class="sp-sec"><div class="sp-h"><span>2</span><div><h2>${t('منافسينك على السوشيال', 'Your competitors on social')}</h2><p>${t('من مواقع منافسينك الحقيقيين — بنطلّع صفحاتهم لوحدنا', 'From your real competitors’ websites — we find their pages for you')}</p></div>
                 <button type="button" class="p-btn outline sm" data-comp ${busy === 'comp' ? 'disabled' : ''}>${busy === 'comp' ? t('بندوّر…', 'Searching…') : t('دوّر تاني', 'Search again')}</button></div>
             ${(c.insights || []).length ? `<div class="p-card sp-ins">${c.insights.map(x => `<p>💡 ${esc(x)}</p>`).join('')}</div>` : ''}
-            ${cards ? `<div class="sp-grid c3">${cards}</div>` : `<div class="p-card sp-empty">${c.has_competitors ? `<p>${t('دوس «دوّر تاني» ونطلّعلك صفحاتهم.', 'Press “Search again” and we’ll find their pages.')}</p>` : `<p>${t('مفيش منافسين متسجلين لسه.', 'No competitors saved yet.')}</p><p class="sp-muted">${t('نطلّعلك منافسينك الحقيقيين من بيانات جوجل لموقعك (اللي بيظهروا في نفس بحثك) ونجيب صفحاتهم على فيسبوك وإنستجرام. مفيش تخمين.', 'We find your real competitors from Google data for your site (the ones showing up for the same searches) and pull their Facebook and Instagram pages. No guessing.')}</p><div class="sp-url"><button type="button" class="p-btn primary" data-comp-find ${busy === 'find' || !D.can_manage ? 'disabled' : ''}>${busy === 'find' ? t('بندوّر على منافسينك…', 'Finding your competitors…') : t('اكتشف منافسيني الحقيقيين', 'Find my real competitors')}</button><a class="p-btn outline" href="/competitor-intelligence">${t('أو ضيفهم بإيدك', 'Or add them manually')}</a></div>`}</div>`}
+            ${cards ? `<div class="sp-grid c3">${cards}</div>` : `<div class="p-card sp-empty">${c.has_competitors ? `<p>${t('دوس «دوّر تاني» ونطلّعلك صفحاتهم.', 'Press “Search again” and we’ll find their pages.')}</p>` : `<p>${t('مفيش منافسين متسجلين لسه.', 'No competitors saved yet.')}</p><p class="sp-muted">${t('نطلّعلك منافسينك الحقيقيين من بيانات جوجل لموقعك (اللي بيظهروا في نفس بحثك) ونجيب صفحاتهم على فيسبوك وإنستجرام. مفيش تخمين.', 'We find your real competitors from Google data for your site (the ones showing up for the same searches) and pull their Facebook and Instagram pages. No guessing.')}</p><div class="sp-url"><button type="button" class="p-btn primary" data-comp-find ${busy === 'find' || !D.can_manage ? 'disabled' : ''}>${busy === 'find' ? t('بندوّر على منافسينك…', 'Finding your competitors…') : t('اكتشف منافسيني الحقيقيين', 'Find my real competitors')}</button>${!D.can_manage ? `<small class="sp-muted">${t('دورك في الفريق مايسمحش بالتعديل', 'Your team role can’t make changes')}</small>` : ''}<a class="p-btn outline" href="/competitor-intelligence">${t('أو ضيفهم بإيدك', 'Or add them manually')}</a></div>`}</div>`}
             <p class="sp-src">${t('أرقام إنستجرام حقيقية من Meta (لازم تكون رابط إنستجرام بيزنس). فيسبوك مابيسمحش بقراية أرقام صفحات تانية، فبنعرض لينك الصفحة بس.', 'Instagram numbers are real, from Meta (requires a connected Instagram Business account). Facebook doesn’t allow reading other pages’ numbers, so we show the page link only.')}</p></section>`;
     }
 
@@ -108,7 +111,8 @@
                 <div class="sp-grid c3">${pl.items.map(i => `<div class="p-card sp-post">${i.image ? (i.format === 'reel' || /\.mp4($|\?)/i.test(i.image) ? `<video src="${esc(i.image)}" muted loop playsinline preload="metadata" controls></video>` : `<img src="${esc(i.image)}" alt="" loading="lazy">`) : '<span class="ph">🖼️</span>'}
                     <div class="b"><div class="r"><span>${ICON[i.platform] || ''} ${esc(String(i.at || '').replace('T', ' '))}</span><em class="${(PST[i.status] || [''])[0]}">${(PST[i.status] || ['', esc(i.status)])[1]}</em></div>
                     <b dir="auto">${esc(i.theme || '')}</b><p dir="auto">${esc(i.content)}</p>
-                    ${i.likes != null ? `<small>❤️ ${num(i.likes)} · 💬 ${num(i.comments)}</small>` : ''}${best && i.id === best.id ? `<a class="sp-boost" href="/ads?from_post=${Number(i.post_id)}">🚀 ${t('أحسن بوست — روّجه بإعلان', 'Best post — boost it')}</a>` : ''}${i.error ? `<small class="e">${esc(i.error)}</small>` : ''}</div></div>`).join('')}</div>` : '<div class="obs-loading"><span></span><span></span><span></span></div>'}`;
+                    ${i.likes != null ? `<small>❤️ ${num(i.likes)} · 💬 ${num(i.comments)}</small>` : ''}${best && i.id === best.id ? `<a class="sp-boost" href="/ads?from_post=${Number(i.post_id)}">🚀 ${t('أحسن بوست — روّجه بإعلان', 'Best post — boost it')}</a>` : ''}${i.status === 'failed' || i.status === 'uncertain' ? `<small class="e">${t('البوست ماتنشرش. جرّب «حاول تاني»، ولو فشل تاني اتأكد إن الصفحة لسه مربوطة من تبويب الحسابات.', 'This post did not publish. Press “Try again”; if it fails again, check the page is still connected in the Accounts tab.')}${i.error ? ` <span class="sp-muted" dir="auto">(${esc(i.error)})</span>` : ''}</small>
+                    ${i.post_id && D.can_manage ? `<button type="button" class="p-btn outline sm" data-retry="${Number(i.post_id)}" ${busy === 'r' + i.post_id ? 'disabled' : ''}>${busy === 'r' + i.post_id ? t('بنحاول…', 'Retrying…') : t('حاول تاني', 'Try again')}</button>` : ''}` : (i.error ? `<small class="e">${esc(i.error)}</small>` : '')}</div></div>`).join('')}</div>` : '<div class="obs-loading"><span></span><span></span><span></span></div>'}`;
         }
         return `<section class="sp-sec" id="splanPlan"><div class="sp-h"><span>3</span><div><h2>${t('خطة البوستات', 'Post plan')}</h2><p>${t('مربوطة برحلاتك ومواسمها ومقالاتك وتقييماتك — وبتتنشر لوحدها', 'Tied to your trips, seasons, articles and reviews — and publishes itself')}</p></div></div>${body}</section>`;
     }
@@ -131,13 +135,26 @@
             <small class="sp-muted">${t('اتبعت لوحده الشهر ده:', 'Sent automatically this month:')} ${num(R.auto_replies)} · <a href="/social#inbox">${t('عدّل نص الرسالة', 'Edit the message')}</a></small></div>
             ${I.allowed ? `<label class="sp-switch"><input type="checkbox" data-auto-reply ${I.on ? 'checked' : ''} ${busy === 'auto' || !D.can_manage ? 'disabled' : ''}><span></span></label>`
                 : `<a class="p-btn outline sm" href="/pricing">${t('متاح في باقة أعلى', 'Available on a higher plan')}</a>`}</div>`;
-        return `<section class="sp-sec"><div class="sp-h"><span>4</span><div><h2>${t('التعليقات بتبقى حجوزات', 'Comments become bookings')}</h2><p>${t('نتايج الشهر ده من بوستاتك — أرقام حقيقية من لينكاتك وحجوزاتك', 'This month’s results from your posts — real numbers from your links and bookings')}</p></div></div>
+        return `<section class="sp-sec" id="splanResults"><div class="sp-h"><span>4</span><div><h2>${t('التعليقات بتبقى حجوزات', 'Comments become bookings')}</h2><p>${t('نتايج الشهر ده من بوستاتك — أرقام حقيقية من لينكاتك وحجوزاتك', 'This month’s results from your posts — real numbers from your links and bookings')}</p></div></div>
             ${auto}<div class="p-card sp-card">${tiles}${top}${trips}</div></section>`;
+    }
+
+    function todoSection() {
+        const todo = [];
+        const acc = D.accounts || [];
+        if (acc.length && !acc.some(a => a.audit)) todo.push(['#splanAudit', t('حلّل صفحتك الأولى', 'Analyse your first page')]);
+        const failed = D.plan && D.plan.counts ? Number(D.plan.counts.failed || 0) : 0;
+        if (failed) todo.push(['#splanPlan', t('فيه ' + num(failed) + ' بوست فشل — اضغط «حاول تاني»', num(failed) + ' post(s) failed — press “Try again”')]);
+        if (D.plan && D.plan.status === 'draft') todo.push(['#splanPlan', t('الخطة مستنية اعتمادك', 'The plan is waiting for your approval')]);
+        if (!D.plan) todo.push(['#splanPlan', t('ابدأ خطة البوستات', 'Start the post plan')]);
+        if (D.inbox && D.inbox.ready && !D.inbox.on) todo.push(['#splanResults', t('شغّل الرد التلقائي على التعليقات', 'Turn on automatic comment replies')]);
+        if (!todo.length) return '';
+        return `<section class="sp-sec"><div class="p-card sp-ins"><b>${t('اعمل إيه دلوقتي؟', 'What to do now')}</b>${todo.map(x => `<p>👉 <a href="${x[0]}">${esc(x[1])}</a></p>`).join('')}</div></section>`;
     }
 
     function render() {
         if (!D) return;
-        root.innerHTML = intakeSection() + auditSection() + compSection() + planSection() + resultsSection();
+        root.innerHTML = todoSection() + intakeSection() + auditSection() + compSection() + planSection() + resultsSection();
         clearTimeout(pollT);
         if (D.plan && ['queued', 'generating'].includes(D.plan.status)) pollT = setTimeout(load, 10000);
     }
@@ -167,6 +184,16 @@
     });
 
     root.addEventListener('click', async e => {
+        if (e.target.closest('[data-toggle-accounts]')) { showAll = !showAll; return render(); }
+        const rt = e.target.closest('[data-retry]');
+        if (rt) {
+            const pid = rt.dataset.retry;
+            busy = 'r' + pid; render();
+            const res = await P.fetchJSON('/api/social/posts/' + pid + '/retry', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: '{}' });
+            busy = '';
+            if (res && res.success) { P.toast(t('اتبعت للنشر من تاني', 'Queued for publishing again'), 'success'); return load(); }
+            P.toast((res && res.error) || t('حصل خطأ', 'Something went wrong'), 'error'); return render();
+        }
         const a = e.target.closest('[data-audit]');
         if (a) return act('a' + a.dataset.audit, () => post('/audit', { connection_id: Number(a.dataset.audit) }));
         if (e.target.closest('[data-audit-url]')) {
