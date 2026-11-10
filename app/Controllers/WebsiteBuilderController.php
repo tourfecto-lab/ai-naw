@@ -2495,6 +2495,10 @@ HTML;
             if ($itemType!=='room' && !$avail['available'] && ($avail['reason'] ?? '') === 'no_inventory_set') {
                 $opsSettings=(new BookingOperationsService($this->db))->productSettings($userId,$productId);
                 $cap = $opsSettings['capacity_mode']==='seat' ? 0 : $this->defaultSiteCapacity();
+                // الرحلة ليها جدول أسبوعي: التاريخ اللي برا الجدول مش بيتفتح تلقائي
+                if ((new TripAvailabilityService($this->db))->hasSchedule($productId)) {
+                    return $this->error($this->siteUi('التاريخ ده مش من مواعيد الرحلة - اختار من التواريخ المتاحة'), 422);
+                }
                 if ($cap <= 0) {
                     return $this->error($this->siteUi('التاريخ ده لسه مش مفتوح للحجز أونلاين - تواصل عبر واتساب'), 422, ['whatsapp_fallback' => true]);
                 }
@@ -2861,6 +2865,7 @@ HTML;
     <label class="ws-bf-label">✉️ {$this->siteUi('الإيميل')}
         <input type="email" name="customer_email" placeholder="{$this->siteUi('بريدك الإلكتروني')}" class="ws-bf-input">
     </label>
+    <div id="wsDatePicker" class="ws-date-picker"></div><script src="/assets/js/tf-site-dates.js" defer></script>
     <p id="wsBookingQuote" role="status">{$this->siteUi('اختار التاريخ والأفراد لعرض السعر الإجمالي')}.</p>
     <button type="submit" class="ws-btn" style="width:100%;">{$this->siteUi('تأكيد الحجز')}</button>
     <div id="wsBookingMsg" class="ws-booking-msg" role="status"></div>

@@ -99,6 +99,8 @@ class BookingEngine
             if ((int) $inv['is_blocked'] === 1) {
                 throw new Exception('هذا التاريخ مُغلق للحجز');
             }
+            // آخر ميعاد للحجز (cut-off) للحجوزات العامة؛ بيشتغل بس لو إعدادات التوفر متطبقة وليها ساعات/وقت تحرك
+            TripAvailabilityService::assertBookable($db, $productId, $startDate, (string) ($data['source'] ?? 'direct'));
             $operations = new BookingOperationsService($db);
             $settings = $operations->productSettings($userId, $productId);
             $unitPrice = $inv['price_override'] !== null ? (float) $inv['price_override'] : (float) $product['price'];
