@@ -1764,7 +1764,7 @@ class AdminController extends Controller
             // أقصى خطوة لكل مستخدم من المسودات. المسودة بتتمسح لما الإعداد يكتمل، فمن أكمل بنحسبه وصل كل الخطوات.
             try {
                 $stepRows = $this->db->query(
-                    "SELECT step, COUNT(*) AS c FROM onboarding_drafts WHERE user_id IN ({$cohort}) GROUP BY step ORDER BY step ASC"
+                    "SELECT step, COUNT(*) AS c FROM onboarding_drafts WHERE user_id IN ({$cohort}) AND user_id NOT IN (SELECT user_id FROM websites WHERE onboarding_completed_at IS NOT NULL) GROUP BY step ORDER BY step ASC"
                 );
                 if ($completed > 0) {
                     $merged = false;
