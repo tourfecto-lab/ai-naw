@@ -49,6 +49,15 @@ class PublishScheduledArticleJob implements QueueJobInterface
             return;
         }
 
+        // Approval gate: an article that was approved and then edited is never published without re-approval.
+        if (class_exists('ArticleWorkflowService')) {
+            $workflow = new ArticleWorkflowService();
+            if ($workflow->publishBlockReason($articleId) !== null) {
+                $workflow->hold($articleId);
+                return;
+            }
+        }
+
         $website = (new Website())->find($websiteId);
         if (!$website) {
             $this->markFailed($article, 'الموقع المرتبط بالجدولة لم يعد موجودًا');

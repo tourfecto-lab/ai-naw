@@ -820,6 +820,7 @@ abstract class Controller
             ]],
             'content' => ['✍️', $L('المحتوى والتنفيذ', 'Content and publishing'), [
                 ['/content-calendar', $L('خطة المقالات', 'Article plan'), 'content_calendar'],
+                ['/content-plus', $L('موافقة وتحويل المحتوى', 'Approve and repurpose'), 'content_plus'],
                 ['/seo-content', $L('حملات المحتوى', 'Content campaigns'), 'seo_content'],
                 ['/ai/articles', $L('المقالات', 'Articles'), 'ai_articles'],
                 ['/auto-seo', $L('التنفيذ التلقائي على الموقع', 'Auto publishing to your site'), 'auto_seo'],

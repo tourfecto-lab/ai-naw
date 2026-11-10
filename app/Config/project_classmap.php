@@ -1128,4 +1128,11 @@ return [
     'AgencyHubService' => dirname(__DIR__,2).'/app/Services/WhiteLabel/AgencyHubService.php',
     'AgencyHubController' => dirname(__DIR__,2).'/app/Controllers/AgencyHubController.php',
     'AgencyBulkReportJob' => dirname(__DIR__,2).'/app/Jobs/AgencyBulkReportJob.php',
+    'ContentPlusController' => dirname(__DIR__,2).'/app/Controllers/ContentPlusController.php',
+    'ArticleWorkflowService' => dirname(__DIR__,2).'/app/Services/Content/ArticleWorkflowService.php',
+    'ArticleRepurposeService' => dirname(__DIR__,2).'/app/Services/Content/ArticleRepurposeService.php',
+    'ArticleTranslationService' => dirname(__DIR__,2).'/app/Services/Content/ArticleTranslationService.php',
+    'ContentRefreshAdvisor' => dirname(__DIR__,2).'/app/Services/Content/ContentRefreshAdvisor.php',
+    'BlogSignupService' => dirname(__DIR__,2).'/app/Services/Content/BlogSignupService.php',
+    'ScheduledArticlePublisher' => dirname(__DIR__,2).'/app/Services/Content/ScheduledArticlePublisher.php',
 ];
