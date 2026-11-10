@@ -53,6 +53,9 @@ final class OwnerPwaTest extends TestCase
     public function testEncryptionRoundTrip(): void
     {
         $ua = openssl_pkey_new(['curve_name' => 'prime256v1', 'private_key_type' => OPENSSL_KEYTYPE_EC]);
+        if (!$ua) {
+            $this->markTestSkipped('OpenSSL مش قادر يولّد مفتاح EC هنا (على ويندوز اظبط OPENSSL_CONF على openssl.cnf)');
+        }
         $ec = openssl_pkey_get_details($ua)['ec'];
         $uaPub = "\x04" . str_pad($ec['x'], 32, "\0", STR_PAD_LEFT) . str_pad($ec['y'], 32, "\0", STR_PAD_LEFT);
         $auth = random_bytes(16);
