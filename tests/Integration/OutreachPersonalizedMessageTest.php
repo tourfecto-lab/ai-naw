@@ -19,6 +19,7 @@ final class OutreachPersonalizedMessageTest extends TestCase
             if (!class_exists('Database')) require_once $app . '/Core/Database.php';
             $this->db = Database::getInstance();
             $this->svc = new PlatformOutreachService();
+            (new SystemSettingsService())->set('outreach_msg_style', 'long'); // الاختبارات القديمة على الأسلوب الطويل
             $this->svc->deskLeads(['country' => 'EG', 'view' => 'all']); // بيضمن إن الأعمدة الجديدة اتعملت
         } catch (Throwable $e) {
             $this->markTestSkipped('DB غير متاحة: ' . $e->getMessage());
@@ -109,5 +110,39 @@ final class OutreachPersonalizedMessageTest extends TestCase
         $t = PlatformOutreachService::cleanCustomMessage(str_repeat('مرحبا {SENDER} ', 40), 'ar');
         $this->assertStringContainsString('{REPORT_URL}', $t);
         $this->assertSame('', PlatformOutreachService::cleanCustomMessage(str_repeat('x ', 300), 'en'), 'من غير {SENDER} مرفوض');
+    }
+
+    private function shortText(): string
+    {
+        return "أهلًا فريق *Blue Hole Divers*، أنا {SENDER} من Tourfecto. تقييمكم 4.9 من 320 تقييم رائع في دهب، لاحظت إن موقعكم مفيهوش حجز مباشر فبتخسروا حجوزات من الزوار اللي بيسألوا بالليل. تحبوا أبعتلكم تقرير الفحص الكامل لموقعكم (مجاني)؟";
+    }
+
+    public function testShortStyleHasNoLinkAndIsAccepted(): void
+    {
+        (new SystemSettingsService())->set('outreach_msg_style', 'short');
+        $id = $this->lead();
+        $seen = '';
+        $r = $this->svc->deskPersonalize($id, ['name' => 'Salma'], false, function (string $p) use (&$seen) { $seen = $p; return ['success' => true, 'data' => $this->shortText() . ' https://spam.example/x']; });
+        $this->assertTrue($r['ok']);
+        $this->assertStringContainsString('250 و550', $seen, 'برومبت القصيرة');
+        $this->assertStringNotContainsString('/p/r/', $r['message']);
+        $this->assertStringNotContainsString('http', $r['message']);
+        $this->assertStringContainsString('Salma', $r['message']);
+        $this->assertLessThan(700, mb_strlen($r['message']));
+    }
+
+    public function testAbStyleSplitsByLeadIdParity(): void
+    {
+        $this->assertTrue(PlatformOutreachService::useShortStyle('ab', 7));
+        $this->assertFalse(PlatformOutreachService::useShortStyle('ab', 8));
+        $this->assertTrue(PlatformOutreachService::useShortStyle('short', 8));
+        $this->assertFalse(PlatformOutreachService::useShortStyle('long', 7));
+    }
+
+    public function testCleanCustomMessageShortRules(): void
+    {
+        $this->assertSame('', PlatformOutreachService::cleanCustomMessage('قصيرة', 'ar', true));
+        $t = PlatformOutreachService::cleanCustomMessage($this->shortText() . ' {REPORT_URL}', 'ar', true);
+        $this->assertStringNotContainsString('{REPORT_URL}', $t);
     }
 }

@@ -319,6 +319,8 @@ class PlatformOutreachService
             // صورة المرسل في التوقيع (رابط https لصورة مربعة) واللوجو في الهيدر - فاضي = لوجو المنصة
             'sender_photo_url' => '',
             'brand_logo_url' => '',
+            // أسلوب أول رسالة واتساب مخصّصة: long (700-1300 حرف + لينك) | short (قصيرة وسؤال واحد، من غير لينك) | ab (الشركات برقم فردي short والباقي long للمقارنة)
+            'msg_style' => 'ab',
         ];
     }
 
@@ -5039,6 +5041,8 @@ class PlatformOutreachService
             return ['ok' => true, 'cached' => true] + $out((string) $r['desk_msg_ai']);
         }
 
+        $style = (string) ($set['msg_style'] ?? 'ab');
+        $short = self::useShortStyle($style, $leadId);
         $lang = in_array($l['language'], OutreachNeeds::LANGS, true) ? $l['language'] : 'en';
         $langName = ['ar' => 'العربية الفصحى المبسّطة الرسمية (لهجة مهنية محترمة، مش عامية)', 'en' => 'English (professional)', 'tr' => 'التركية (رسمية ومهنية)'][$lang] ?? 'English (professional)';
         $gapTexts = [];
@@ -5048,6 +5052,26 @@ class PlatformOutreachService
             }
         }
         $facts = self::leadFactSheet($l, $data, OutreachAudit::scorecard($l, $data), OutreachAudit::seoAssessment($data), $gapTexts);
+        $rulesLong = ''
+            . "3) اذكر نواقصها الحقيقية بالتحديد (اللي في الحقايق فقط، وأهم 2 إلى 4)، وكل ناقص اربطه بنتيجته على حجوزاتها هي (حسب نوع نشاطها ومدينتها)، وفي نفس الجملة قل إن Tourfecto بتصلّحه لها وإزاي.\n"
+            . "4) وضّح في سطر إن المنصة بتتولى كل ده من مكان واحد (السيو، جوجل، السوشيال، الحجز المباشر، الدردشة) فمش محتاجين أدوات ولا وكالات مختلفة. ركّز على اللي يخص نواقصها بس.\n"
+            . "5) اختم بلينك التقرير: {REPORT_URL} (اكتب {REPORT_URL} حرفيًا)، وسؤال واحد سهل (مكالمة 10 دقائق مثلًا) بدل 'ردّوا بكلمة'.\n"
+            . "6) كل شركة لازم تطلع رسالتها مختلفة في التركيب والكلمات حسب حالتها؛ ماتستخدمش عناوين ثابتة. تقدر تستخدم قايمة نقطية قصيرة للنواقص بعلامة •، وخط عريض واتساب بـ *نجمة* لاسم الشركة بس.\n"
+            . "6-ب) ممنوع تستنتج حاجة مش مكتوبة: عدد التقييمات مش عدد العملاء، ولا تقول إنهم فاتتهم فرصة تفعيل عملاء سابقين أو أي أرقام مبيعات؛ اذكر النواقص كما هي في الحقايق بس.\n"
+            . "7) الطول بين 700 و1300 حرف. ماتكتبش توقيع بالاسم في الآخر غير {SENDER}.\n";
+        $rulesShort = ''
+            . "3) اذكر نقصًا واحدًا فقط: أهم نقص حقيقي من الحقايق، واربطه بنتيجته على حجوزاتها هي في جملة واحدة.
+"
+            . "4) ممنوع قوايم نقطية، وممنوع شرح مميزات المنصة، وممنوع أي لينك، وممنوع طلب مكالمة أو اجتماع.
+"
+            . "5) اختم بسؤال واحد سهل يتردّ عليه بكلمة، مثل: تحبوا أبعتلكم تقرير الفحص الكامل لموقعكم (مجاني)؟
+"
+            . "6) الرسالة لازم تبان مكتوبة بإيد إنسان لشخص بعينه، مش إعلان. جُمل قصيرة وبسيطة.
+"
+            . "6-ب) ممنوع تستنتج حاجة مش مكتوبة في الحقايق، ولا تذكر أرقام مبيعات.
+"
+            . "7) الطول بين 250 و550 حرف. ماتكتبش توقيع بالاسم في الآخر.
+";
         $prompt = 'أنت مدير مبيعات محترف في Tourfecto، منصة SaaS لشركات السياحة. اكتب رسالة واتساب أولى مخصّصة لشركة واحدة بعينها (مش قالب عام)، مبنية على حالتها الفعلية تحت.' . "\n\n"
             . "حقايق الشركة (مصدرك الوحيد عنها، ممنوع تخترع رقم أو معلومة مش هنا):\n" . $facts . "\n\n"
             . "اللي Tourfecto بتعمله فعلًا (مسموح تذكر منه بس، ومن غير مبالغة):\n"
@@ -5062,12 +5086,7 @@ class PlatformOutreachService
             . "التعليمات:\n"
             . "1) اللغة: {$langName}. بدون أي إيموجي نهائيًا.\n"
             . "2) ابدأ بتحية قصيرة باسم الشركة، وعرّف نفسك بـ {SENDER} من فريق Tourfecto في جملة واحدة، واذكر نقطة قوة حقيقية من بياناتها (تقييم، ترتيب، جائزة، عدد تقييمات) بشكل محدد.\n"
-            . "3) اذكر نواقصها الحقيقية بالتحديد (اللي في الحقايق فقط، وأهم 2 إلى 4)، وكل ناقص اربطه بنتيجته على حجوزاتها هي (حسب نوع نشاطها ومدينتها)، وفي نفس الجملة قل إن Tourfecto بتصلّحه لها وإزاي.\n"
-            . "4) وضّح في سطر إن المنصة بتتولى كل ده من مكان واحد (السيو، جوجل، السوشيال، الحجز المباشر، الدردشة) فمش محتاجين أدوات ولا وكالات مختلفة. ركّز على اللي يخص نواقصها بس.\n"
-            . "5) اختم بلينك التقرير: {REPORT_URL} (اكتب {REPORT_URL} حرفيًا)، وسؤال واحد سهل (مكالمة 10 دقائق مثلًا) بدل 'ردّوا بكلمة'.\n"
-            . "6) كل شركة لازم تطلع رسالتها مختلفة في التركيب والكلمات حسب حالتها؛ ماتستخدمش عناوين ثابتة. تقدر تستخدم قايمة نقطية قصيرة للنواقص بعلامة •، وخط عريض واتساب بـ *نجمة* لاسم الشركة بس.\n"
-            . "6-ب) ممنوع تستنتج حاجة مش مكتوبة: عدد التقييمات مش عدد العملاء، ولا تقول إنهم فاتتهم فرصة تفعيل عملاء سابقين أو أي أرقام مبيعات؛ اذكر النواقص كما هي في الحقايق بس.\n"
-            . "7) الطول بين 700 و1300 حرف. ماتكتبش توقيع بالاسم في الآخر غير {SENDER}.\n"
+            . ($short ? $rulesShort : $rulesLong)
             . 'اكتب نص الرسالة فقط، بدون شرح ولا علامات كود.';
         try {
             $ai ??= static fn (string $p) => (new GeminiClient())->generateContent($p, ['temperature' => 0.7, 'task' => 'outreach_custom_message', 'user_id' => 0]);
@@ -5079,7 +5098,7 @@ class PlatformOutreachService
         if (empty($res['success'])) {
             return ['ok' => false, 'error' => (string) ($res['error'] ?? 'الذكاء الاصطناعي مقدرش يكتب الرسالة')];
         }
-        $text = self::cleanCustomMessage((string) ($res['data'] ?? $res['text'] ?? ''), $lang);
+        $text = self::cleanCustomMessage((string) ($res['data'] ?? $res['text'] ?? ''), $lang, $short);
         if ($text === '') {
             return ['ok' => false, 'error' => 'الرد مش صالح، جرّبي تاني'];
         }
@@ -5088,18 +5107,30 @@ class PlatformOutreachService
     }
 
     /** ينضّف ناتج الذكاء الاصطناعي: بدون أكواد/إيموجي، ويضمن وجود لينك التقرير. فاضي = مرفوض (قصير أو غريب) */
-    public static function cleanCustomMessage(string $text, string $lang): string
+    /** short لكل الشركات، أو (ab) للشركات برقم فردي بس؛ long غير كده */
+    public static function useShortStyle(string $style, int $leadId): bool
+    {
+        return $style === 'short' || ($style === 'ab' && ($leadId % 2) === 1);
+    }
+
+    public static function cleanCustomMessage(string $text, string $lang, bool $short = false): string
     {
         $text = trim($text);
         $text = trim((string) preg_replace('/^```[a-z]*\s*|\s*```$/i', '', $text));
         $text = (string) preg_replace('/[\x{1F000}-\x{1FFFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE0F}\x{200D}]/u', '', $text);
         $text = trim((string) preg_replace("/[ \t]+\n/", "\n", $text));
         $text = (string) preg_replace("/\n{3,}/", "\n\n", $text);
-        if (mb_strlen($text) < 350 || mb_strlen($text) > 2400) {
+        if (mb_strlen($text) < ($short ? 150 : 350) || mb_strlen($text) > ($short ? 900 : 2400)) {
             return '';
         }
-        if (!str_contains($text, '{SENDER}')) {
+        if (!str_contains($text, '{SENDER}') && !$short) {
             return ''; // مفيش تعريف بالمرسل: مش رسالة سليمة
+        }
+        if ($short) {
+            // الرسالة القصيرة من غير لينك: لو الموديل حط لينك رغم المنع نشيله
+            $text = trim((string) preg_replace('~\{REPORT_URL\}|https?://\S+~u', '', $text));
+            $text = (string) preg_replace("/\n{3,}/", "\n\n", $text);
+            return mb_strlen($text) >= 150 ? $text : '';
         }
         if (!str_contains($text, '{REPORT_URL}')) {
             $lbl = ['ar' => 'التقرير الكامل (مجاني):', 'tr' => 'Tam rapor (ücretsiz):'][$lang] ?? 'Full report (free):';
