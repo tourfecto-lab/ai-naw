@@ -1,6 +1,9 @@
 <?php
 // Generated release map. Rebuild via tools/build_project_classmap.php after code changes.
 return [
+    'PricingIntelService' => dirname(__DIR__,2).'/app/Services/PricingIntel/PricingIntelService.php',
+    'CompetitorDigestService' => dirname(__DIR__,2).'/app/Services/PricingIntel/CompetitorDigestService.php',
+    'PricingIntelController' => dirname(__DIR__,2).'/app/Controllers/PricingIntelController.php',
     'ActivationService' => dirname(__DIR__,2).'/app/Services/Activation/ActivationService.php',
     'MagicLinkService' => dirname(__DIR__,2).'/app/Services/Activation/MagicLinkService.php',
     'ActivationController' => dirname(__DIR__,2).'/app/Controllers/ActivationController.php',

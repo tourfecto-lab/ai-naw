@@ -784,6 +784,7 @@ abstract class Controller
             'competitor_intelligence' => ['/competitor-intelligence', $ar ? '🛰 المراقبة التلقائية' : '🛰 Auto monitoring', $ar ? 'تغييرات المواقع والأسعار والترتيب - بتتجدد لوحدها' : 'Site, price and ranking changes - updated automatically'],
             'ai_competitors' => ['/ai/competitors', $ar ? '🤖 تحليل بالذكاء الاصطناعي' : '🤖 AI analysis', $ar ? 'نقاط قوتهم وضعفهم ومقارنتهم بيك' : 'Their strengths, weaknesses and how you compare'],
             'competitor_monitoring' => ['/competitor-monitoring', $ar ? '🏷 أسعار وعروض (يدوي)' : '🏷 Prices & offers (manual)', $ar ? 'سجّل أسعارهم بنفسك لما تشوفها' : 'Log their prices yourself'],
+            'pricing_intel' => ['/pricing-intel', $ar ? '💡 اقتراحات الأسعار' : '💡 Price suggestions', $ar ? 'أسعارك مقابل السوق + ملخص المنافسين الأسبوعي' : 'Your prices vs the market + weekly competitor digest'],
         ];
         $h = '<div class="ci-hub-tabs" style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px">';
         foreach ($tabs as $k => [$url, $label, $hint]) {
