@@ -1739,7 +1739,7 @@ class AdminController extends Controller
             // والإكمال عدد كل المواقع طول الوقت: نسب مختلطة ومش حقيقية.
             $days = max(1, min(365, (int) $this->get('days', 30)));
             $signups = 0;
-            $cohort = "SELECT id FROM users WHERE created_at >= NOW() - INTERVAL {$days} DAY AND role = 'user'";
+            $cohort = "SELECT id FROM users WHERE created_at >= NOW() - INTERVAL {$days} DAY AND role = 'manager'"; // التسجيل الذاتي بيدّي دور manager (AuthController::register)، أما user/agent فأعضاء فريق
             try {
                 $signups = (int) ($this->db->query("SELECT COUNT(*) AS c FROM ({$cohort}) c")[0]['c'] ?? 0);
                 $views = (int) ($this->db->query("SELECT COUNT(DISTINCT user_id) AS c FROM activity_logs WHERE module = 'onboarding' AND action = 'onboarding.viewed' AND user_id IN ({$cohort})")[0]['c'] ?? 0);
