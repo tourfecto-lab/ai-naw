@@ -9,7 +9,7 @@
     const nf = new Intl.NumberFormat(ar ? 'ar-EG' : 'en-US');
     const num = n => (n == null ? '—' : nf.format(n));
     const csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
-    let D = null, busy = '', pollT = null, intakeRes = null, showAll = false;
+    let D = null, busy = '', pollT = null, intakeRes = null, showAll = false, confirmNew = false;
 
     const post = (path, data) => P.fetchJSON('/api/social-plan' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) });
     const ICON = { facebook: '📘', instagram: '📸', tiktok: '🎵', youtube: '▶️' };
@@ -107,7 +107,9 @@
             const cnt = pl.counts || {};
             body = `<div class="p-card sp-plan-h"><div><b>${gen ? '⏳ ' + t('بنجهّز البوستات…', 'Preparing posts…') : pl.status === 'draft' ? '📝 ' + t('الخطة جاهزة — راجعها واعتمدها', 'Plan ready — review and approve') : pl.status === 'active' ? '✅ ' + t('الخطة شغالة', 'Plan running') : esc(pl.status)}</b>
                     <small>${pl.starts_on ? esc(pl.starts_on) + ' → ' + esc(pl.ends_on) : ''}${pl.renew ? ' · 🔁 ' + t('بتتجدد لوحدها', 'renews automatically') + (pl.renew_on ? ' (' + esc(pl.renew_on) + ')' : '') : ''}${pl.auto_approve ? ' · ⚡ ' + t('نشر تلقائي', 'auto-publish') : ''}</small></div>
-                <div class="sp-acts">${pl.status === 'draft' && D.can_manage ? `<button type="button" class="p-btn primary sm" data-approve>${t('اعتمد وجدول النشر', 'Approve & schedule')}</button>` : ''}<a class="p-btn outline sm" href="/social#plan">${t('عدّل البوستات', 'Edit posts')}</a></div></div>
+                <div class="sp-acts">${pl.status === 'draft' && D.can_manage ? `<button type="button" class="p-btn primary sm" data-approve>${t('اعتمد وجدول النشر', 'Approve & schedule')}</button>` : ''}<a class="p-btn outline sm" href="/social#plan">${t('عدّل البوستات', 'Edit posts')}</a>${D.can_manage && ['draft', 'active', 'paused'].includes(pl.status) ? `<button type="button" class="p-btn primary sm" data-new-plan>＋ ${t('اعمل خطة جديدة', 'Create a new plan')}</button>` : ''}</div></div>
+                ${confirmNew ? `<div class="p-card sp-err"><b>${t('الخطة الحالية هتتلغي', 'The current plan will be cancelled')}</b><p>${t('البوستات المجدولة فيها (اللي لسه ماتنشرتش) مش هتتنشر، وبعدها تقدر تعمل خطة جديدة بضغطة واحدة. اللي اتنشر قبل كده مش هيتأثر.', 'Its still-scheduled posts will not be published, then you can build a new plan in one click. Posts already published are not affected.')}</p>
+                    <div class="sp-acts"><button type="button" class="p-btn primary sm" data-new-plan-go ${busy === 'cancelplan' ? 'disabled' : ''}>${busy === 'cancelplan' ? t('بنلغي…', 'Cancelling…') : t('أيوه، ألغي وابدأ جديدة', 'Yes, cancel and start new')}</button><button type="button" class="p-btn outline sm" data-new-plan-no>${t('لأ، سيبها', 'No, keep it')}</button></div></div>` : ''}
                 ${pl.error ? `<div class="p-card sp-err">${esc(pl.error)}</div>` : ''}
                 ${!pl.worker_ready ? `<div class="p-card sp-err">${t('النشر التلقائي محتاج كرون كل دقيقة على السيرفر — بلّغ الدعم.', 'Auto-publishing needs the every-minute server cron — contact support.')}</div>` : ''}
                 ${pl.strategy ? `<div class="p-card sp-ins"><p>🎯 ${esc(pl.strategy)}</p></div>` : ''}
@@ -150,7 +152,7 @@
         const failed = D.plan && D.plan.counts ? Number(D.plan.counts.failed || 0) : 0;
         if (failed) todo.push(['#splanPlan', t('فيه ' + num(failed) + ' بوست فشل — اضغط «حاول تاني»', num(failed) + ' post(s) failed — press “Try again”')]);
         if (D.plan && D.plan.status === 'draft') todo.push(['#splanPlan', t('الخطة مستنية اعتمادك', 'The plan is waiting for your approval')]);
-        if (!D.plan) todo.push(['#splanPlan', t('ابدأ خطة البوستات', 'Start the post plan')]);
+        if (!D.plan) todo.push(['#splanPlan', t('اعمل خطة البوستات', 'Create the post plan')]);
         if (D.inbox && D.inbox.ready && !D.inbox.on) todo.push(['#splanResults', t('شغّل الرد التلقائي على التعليقات', 'Turn on automatic comment replies')]);
         if (!todo.length) return '';
         return `<section class="sp-sec"><div class="p-card sp-ins"><b>${t('اعمل إيه دلوقتي؟', 'What to do now')}</b>${todo.map(x => `<p>👉 <a href="${x[0]}">${esc(x[1])}</a></p>`).join('')}</div></section>`;
@@ -188,6 +190,15 @@
     });
 
     root.addEventListener('click', async e => {
+        if (e.target.closest('[data-new-plan]')) { confirmNew = true; return render(); }
+        if (e.target.closest('[data-new-plan-no]')) { confirmNew = false; return render(); }
+        if (e.target.closest('[data-new-plan-go]')) {
+            busy = 'cancelplan'; render();
+            const res = await P.fetchJSON('/api/social/monthly-plans/' + D.plan.id + '/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: '{}' });
+            busy = ''; confirmNew = false;
+            if (res && res.success) { P.toast(t('اتلغت — دلوقتي اعمل خطتك الجديدة', 'Cancelled — now build your new plan'), 'success'); return load(); }
+            P.toast((res && res.error) || t('حصل خطأ', 'Something went wrong'), 'error'); return render();
+        }
         if (e.target.closest('[data-toggle-accounts]')) { showAll = !showAll; return render(); }
         const rt = e.target.closest('[data-retry]');
         if (rt) {
