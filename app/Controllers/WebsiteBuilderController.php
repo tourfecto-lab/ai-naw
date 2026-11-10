@@ -30,6 +30,7 @@ class WebsiteBuilderController extends Controller
         <div class="assistant-shell">
             <aside class="assistant-sidebar">
                 <button class="p-btn primary btn-block" onclick="restartWizard()">+ {$this->tr('wb.new_website')}</button>
+                <a class="p-btn outline btn-block" style="margin-top:8px;display:block;text-align:center" href="/website-templates">🎨 ابدأ من قالب جاهز</a>
                 <button class="p-btn outline btn-block" style="margin-top:8px" onclick="openPayoutSettings()">💳 استلام فلوس الحجوزات</button>
                 <div id="payoutHint" style="font-size:12px;color:var(--panel-text-muted);margin-top:6px;line-height:1.6"></div>
                 <h4 style="margin:16px 0 8px;font-size:12.5px;color:var(--panel-text-muted);">{$tMyWebsites}</h4>

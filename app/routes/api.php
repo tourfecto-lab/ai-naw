@@ -2244,3 +2244,8 @@ require __DIR__.'/ai_insights.php';
 
 // AI Voice & Sales Agent
 require __DIR__.'/voice_agent.php';
+
+// قوالب المواقع الجاهزة
+$router->get("/api/site-templates", "SiteTemplatesController", "listTemplates", ["AuthMiddleware"]);
+$router->post("/api/site-templates/create", "SiteTemplatesController", "create", ["AuthMiddleware"]);
+$router->get("/api/site-templates/{key}", "SiteTemplatesController", "preview", ["AuthMiddleware"]);
