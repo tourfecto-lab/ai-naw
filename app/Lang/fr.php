@@ -430,6 +430,7 @@ return [
     'onboarding.detect.use' => 'Utiliser ce nom',
     'onboarding.optional' => 'Optionnel',
     'onboarding.nav.skip_step' => 'Passer cette étape →',
+    'onboarding.nav.skip_all' => 'Lancer l\'analyse maintenant, je compléterai plus tard',
     'onboarding.lang.label' => 'Langue',
     'onboarding.trust_count' => 'Rejoignez {n} entreprises du voyage qui se développent déjà avec Tourfecto',
     'onboarding.draft.saved' => 'Enregistré sur votre compte - vous pouvez continuer depuis n\'importe quel appareil',

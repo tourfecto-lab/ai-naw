@@ -459,6 +459,7 @@ return [
     'onboarding.detect.use' => 'استخدم الاسم ده',
     'onboarding.optional' => 'اختياري',
     'onboarding.nav.skip_step' => 'تخطّي الخطوة دي →',
+    'onboarding.nav.skip_all' => 'ابدأ التحليل دلوقتي، وهكمّل الباقي بعدين',
     'onboarding.lang.label' => 'اللغة',
     'onboarding.trust_count' => 'انضم لـ {n} منشأة سياحية بتنمو فعلًا مع Tourfecto',
     'onboarding.draft.saved' => 'اتحفظت في حسابك - تقدر تكمل من أي جهاز',

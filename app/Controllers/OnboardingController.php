@@ -1220,6 +1220,7 @@ class OnboardingController extends Controller
             <div class="ob-nav-btns" id="obNavBtns">
                 <button class="ob-btn ghost" id="obBackBtn" onclick="obBack()">{$t('onboarding.nav.back')}</button>
                 <button class="ob-skip-step" id="obSkipStepBtn" onclick="obSkipStep()" style="display:none;">{$t('onboarding.nav.skip_step')}</button>
+                <button class="ob-skip-step" id="obSkipAllBtn" onclick="obSkipAll()" style="display:none;">{$t('onboarding.nav.skip_all')}</button>
                 <button class="ob-btn primary" id="obNextBtn" onclick="obNext()">{$t('onboarding.nav.next')}</button>
             </div>
             <p class="ob-draft-saved" id="obDraftStatus"></p>
@@ -1278,6 +1279,11 @@ class OnboardingController extends Controller
         const skipBtn = document.getElementById('obSkipStepBtn');
         if (skipBtn) {
             skipBtn.style.display = OB_OPTIONAL_STEPS.includes(n) && !obProcessing ? 'inline-block' : 'none';
+        }
+        // «ابدأ التحليل دلوقتي»: الاسم والموقع كفاية، والباقي اختياري (بدل 5 ضغطات تخطّي قبل أول قيمة)
+        const skipAllBtn = document.getElementById('obSkipAllBtn');
+        if (skipAllBtn) {
+            skipAllBtn.style.display = OB_OPTIONAL_STEPS.includes(n) && n < OB_TOTAL_STEPS && !obProcessing ? 'inline-block' : 'none';
         }
 
         const navBtns = document.getElementById('obNavBtns');
@@ -1492,6 +1498,12 @@ class OnboardingController extends Controller
         } else {
             obNext();
         }
+    }
+
+    function obSkipAll() {
+        if (obProcessing) return;
+        obSaveDraft();
+        obSubmit();
     }
 
     // مفتاح اللغة في شريط الـWizard: بيحدّث تفضيل المستخدم ويعيد تحميل
