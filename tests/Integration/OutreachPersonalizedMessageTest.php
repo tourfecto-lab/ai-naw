@@ -145,4 +145,20 @@ final class OutreachPersonalizedMessageTest extends TestCase
         $t = PlatformOutreachService::cleanCustomMessage($this->shortText() . ' {REPORT_URL}', 'ar', true);
         $this->assertStringNotContainsString('{REPORT_URL}', $t);
     }
+
+    public function testFollowupMessageIsShortWithoutLinkAndVariesByState(): void
+    {
+        $first = PlatformOutreachService::followupMessage('ar', 'شركة النيل', 'سلمى', 'مفيش وصف للموقع في جوجل', false, 2);
+        $viewed = PlatformOutreachService::followupMessage('ar', 'شركة النيل', 'سلمى', '', true, 2);
+        $late = PlatformOutreachService::followupMessage('ar', 'شركة النيل', 'سلمى', '', false, 8);
+        foreach ([$first, $viewed, $late] as $m) {
+            $this->assertStringNotContainsString('http', $m);
+            $this->assertStringContainsString('سلمى', $m);
+            $this->assertLessThan(500, mb_strlen($m));
+        }
+        $this->assertStringContainsString('مفيش وصف للموقع في جوجل', $first);
+        $this->assertStringContainsString('اتفتح', $viewed);
+        $this->assertStringContainsString('مفيش أي مشكلة', $late);
+        $this->assertStringContainsString('Tourfecto', PlatformOutreachService::followupMessage('en', 'Nile Co', '', '', false, 1));
+    }
 }

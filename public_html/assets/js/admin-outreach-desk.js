@@ -19,7 +19,7 @@
     const BUCKET = { contacted: 'contacted', call_back: 'contacted', replied: 'hot', interested: 'hot', trial: 'hot', subscribed: 'hot', not_interested: 'closed', wrong_number: 'closed' };
     const STATUS = { new: 'جديدة', no_email: 'من غير إيميل', contacted: 'اتبعتلها إيميل', finished: 'خلصت رسايل الإيميل', replied: 'ردّت', interested: 'مهتمة', signed_up: 'سجّلت في المنصة 🎉', unsubscribed: 'ألغت الاشتراك', bounced: 'الإيميل راجع', paused: 'متوقفة' };
 
-    const TIERS = [['', 'كل الأولويات'], ['high', '🔥 عالية'], ['medium', 'متوسطة'], ['low', 'منخفضة']];
+    const TIERS = [['', 'كل الأولويات'], ['high', '🔥 عالية'], ['medium', 'متوسطة'], ['low', 'منخفضة'], ['top100', '⭐ أفضل 100']];
     const TIER_BADGE = { high: ['🔥 أولوية عالية', 'hot'], medium: ['أولوية متوسطة', ''], low: ['أولوية منخفضة', 'dim'] };
     const num = n => Number(n || 0).toLocaleString('en');
     let suAlerts = [], dkTab = null, signups = [], signupsAll = false, P, root, csrf = '', state = { country: '', view: 'todo', tier: '', q: '', page: 1 }, counts = [], tiers = {}, rows = [], total = 0, pages = 1, funnel = null, funnelFor = null, me = {}, staffName = '', onboardingBlocked = false, lostReasons = {}, canSeeTeam = false, teamStats = null, teamLoaded = false, DESK_TAGS = [];
@@ -302,7 +302,7 @@
             today: `${goalBar}${urgent || '<div class="dk-banner good">✅ مفيش حاجة عاجلة دلوقتي. افتحي «الشركات» وكمّلي الإرسال.</div>'}${signups.length ? `<div class="dk-su-slot">${suHtml()}</div>` : ''}
                 <div class="dk-tip">الشغل اليومي: «الشركات» ← انسخي الرسالة وابعتيها على واتساب ← سجّلي النتيجة. اللي ردّ أو اهتم أو رفض الإيميلات بتقف عنده لوحدها.</div>`,
             companies: `<section class="dk-top">${(state.q || '').trim() ? `<div class="dk-banner">🔎 نتايج البحث عن «${esc(state.q)}» في <b>كل الدول</b> وكل الحالات: ${num(total)} شركة <button class="dk-btn xs" data-clear-search>✕ مسح البحث</button></div>` : ''}<div class="dk-chips">${countries || '<span class="dk-muted">لسه مفيش شركات ليها أرقام.</span>'}</div>
-                <div class="dk-prio"><span class="dk-label">الأولوية:</span>${TIERS.map(([k, l]) => `<button class="dk-tab ${state.tier === k ? 'on' : ''}" data-tier="${k}">${l}${k ? ` <b>${tiers[k] || 0}</b>` : ''}</button>`).join('')}<span class="dk-muted dk-hide-m">القايمة مترتّبة بالأولوية: الشركات اللي محتاجة فعلًا وشغّالة فعلًا.</span></div>
+                <div class="dk-prio"><span class="dk-label">الأولوية:</span>${TIERS.map(([k, l]) => `<button class="dk-tab ${state.tier === k ? 'on' : ''}" data-tier="${k}">${l}${k && k !== 'top100' ? ` <b>${tiers[k] || 0}</b>` : ''}</button>`).join('')}<span class="dk-muted dk-hide-m">القايمة مترتّبة بالأولوية: الشركات اللي محتاجة فعلًا وشغّالة فعلًا.</span></div>
                 <div class="dk-bar"><div class="dk-tabs">${tabs}</div><input id="dkQ" class="dk-search" placeholder="🔎 بحث في كل الدول: اسم، رقم تليفون (بأي شكل)، إيميل، مدينة   ( / )" value="${esc(state.q)}"></div></section>
                 <div class="dk-muted dk-hide-m dk-kbhint">⌨️ اختصارات: <b>J / K</b> تنقّل بين الشركات · <b>C</b> نسخ الرسالة · <b>W</b> واتساب · <b>Enter</b> التفاصيل · <b>/</b> بحث</div>
                 <section class="dk-list">${rows.length ? rows.map(card).join('') : '<p class="dk-empty">مفيش شركات هنا بالفلتر ده.</p>'}</section>

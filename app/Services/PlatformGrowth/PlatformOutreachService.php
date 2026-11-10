@@ -3286,10 +3286,17 @@ class PlatformOutreachService
         $per = 25;
         $w = implode(' AND ', $where);
         $total = $onboardingBlocked ? 0 : (int) $this->q("SELECT COUNT(*) FROM platform_leads WHERE {$w}", $args)->fetchColumn();
+        // فلتر «أفضل 100»: أعلى 100 شركة أولوية في العرض الحالي (الترتيب الافتراضي أصلًا بالأولوية)
+        $cap = ($f['tier'] ?? '') === 'top100' ? 100 : 0;
+        if ($cap > 0) {
+            $total = min($total, $cap);
+        }
         // المتابعة: الأقدم أولًا (اللي استنّت أكتر)
         // ردّوا/مهتمين: الأحدث رد الأول، عشان محدش ينسى يردّ عليهم
         $order = $view === 'opened' ? 'report_last_at DESC, id DESC' : ($view === 'followup' ? 'desk_at ASC, id' : ($view === 'hot' ? 'desk_at DESC, id DESC' : '(desk_action IS NULL) DESC, COALESCE(priority,0) DESC, COALESCE(reviews,0) DESC, id DESC'));
-        $rows = $onboardingBlocked ? [] : $this->q("SELECT * FROM platform_leads WHERE {$w} ORDER BY {$order} LIMIT {$per} OFFSET " . (($page - 1) * $per), $args)->fetchAll(PDO::FETCH_ASSOC);
+        $offset = ($page - 1) * $per;
+        $limit = $cap > 0 ? max(0, min($per, $cap - $offset)) : $per;
+        $rows = $onboardingBlocked || $limit <= 0 ? [] : $this->q("SELECT * FROM platform_leads WHERE {$w} ORDER BY {$order} LIMIT {$limit} OFFSET {$offset}", $args)->fetchAll(PDO::FETCH_ASSOC);
 
         $set = $this->getSettings();
         $set['ai_opener'] = '0'; // الرسالة بتتعمل لكل شركة في القايمة: من غير مكالمة ذكاء صناعي لكل واحدة
@@ -3348,6 +3355,21 @@ class PlatformOutreachService
                     Logger::warning('Outreach desk message failed', ['lead' => $l['id'], 'error' => $e->getMessage()]);
                 }
             }
+            // شركة اتبعتلها قبل كده ولسه ماردتش: رسالة متابعة قصيرة (مش تكرار الأولى)، بنقطة قيمة واحدة وسؤال سهل
+            $isFollowup = !$blocked && in_array((string) ($l['desk_action'] ?? ''), ['contacted', 'call_back'], true);
+            if ($isFollowup) {
+                $fLang = in_array($l['language'], OutreachNeeds::LANGS, true) ? $l['language'] : 'en';
+                $fGap = '';
+                foreach (array_slice((array) ($data['audit']['gaps'] ?? []), 0, 3) as $g) {
+                    if (($t = OutreachAudit::gapText($g, $l, $fLang)) !== '') {
+                        $fGap = $t;
+                        break;
+                    }
+                }
+                $fDays = !empty($l['desk_at']) ? (int) floor((time() - (int) strtotime((string) $l['desk_at'])) / 86400) : 0;
+                $message = self::followupMessage($fLang, OutreachAudit::cleanName((string) $l['company']), (string) $set['sender_name'], $fGap, !empty($l['report_viewed_at']), $fDays);
+                $custom = false;
+            }
             // لينك واتساب بالرسالة جاهزة جوّه الشات؛ لو طويلة قوي نفتح الشات من غيرها والموظفة بتلصقها (متصفحات كتير بتقطع اللينكات الطويلة)
             $waUrl = $digits !== '' && !$blocked ? 'https://wa.me/' . $digits : '';
             $waText = false;
@@ -3369,7 +3391,7 @@ class PlatformOutreachService
                 'score' => $data['audit']['score']['total'] ?? $l['score'], 'needs' => $needs, 'gaps' => $gaps, 'has_report' => !empty($data['audit']['score']),
                 'scorecard' => $sc, 'priority' => $prioScore, 'tier' => $prioScore >= $thr['high'] ? 'high' : ($prioScore >= $thr['medium'] ? 'medium' : 'low'),
                 'phone' => (string) $l['phone'], 'phone_intl' => $digits !== '' ? '+' . $digits : '', 'wa_url' => $waUrl, 'wa_has_text' => $waText,
-                'blocked' => $blocked, 'message' => $message, 'custom' => $custom, 'message2' => $message2, 'wa_url2' => $waUrl2, 'seo' => $seoState,
+                'blocked' => $blocked, 'message' => $message, 'custom' => $custom, 'is_followup' => $isFollowup, 'message2' => $message2, 'wa_url2' => $waUrl2, 'seo' => $seoState,
                 'category_flag' => class_exists('OutreachNeeds') ? OutreachNeeds::nonTourSignal((string) ($sc['tripadvisor']['ranking'] ?? ''), (string) ($l['category'] ?? '')) : null,
                 'tag' => $l['desk_tag'] ?? null,
                 'win' => self::winProbability($l, (int) $prioScore),
@@ -5137,6 +5159,35 @@ class PlatformOutreachService
             $text .= "\n\n" . $lbl . ' {REPORT_URL}';
         }
         return $text;
+    }
+
+    /**
+     * رسالة متابعة واتساب لشركة اتبعتلها قبل كده ومردتش. قصيرة، من غير لينك ولا طلب مكالمة، سؤال واحد سهل.
+     * أول متابعة (أقل من 6 أيام): نقطة قيمة من حالتها. بعد كده (6+ أيام): رسالة أخيرة خفيفة تسيب الباب مفتوح.
+     */
+    public static function followupMessage(string $lang, string $company, string $sender, string $gap, bool $viewed, int $days): string
+    {
+        $who = trim($sender) !== '' ? trim($sender) : 'فريق Tourfecto';
+        $gap = trim($gap);
+        $late = $days >= 6;
+        if ($lang === 'ar') {
+            $hi = "أهلاً {$company}،";
+            if ($late) {
+                return "{$hi}\nأنا {$who} من Tourfecto. آخر رسالة منّي عن تقرير موقعكم، وأكيد الشغل مزحوم.\nلو الموضوع مش مناسب دلوقتي مفيش أي مشكلة، وهسيب التقرير متاح لكم متى حبيتم.\nتحبوا أبعتلكم الخلاصة في سطرين بس؟";
+            }
+            $mid = $viewed ? "لاحظنا إن التقرير اتفتح، فحبيت أتأكد إن كل حاجة فيه واضحة." : ($gap !== '' ? "من أهم اللي طلع في الفحص: {$gap}" : "فحصنا موقعكم وطلعت فيه نقاط تتحسن بسهولة.");
+            return "{$hi}\nأنا {$who} من Tourfecto، كنت كلمتكم قبل كده بخصوص فحص موقعكم.\n{$mid}\nتحبوا أبعتلكم الخلاصة في سطرين؟";
+        }
+        if ($lang === 'tr') {
+            $mid = $viewed ? 'Raporun açıldığını gördük, her şeyin net olduğundan emin olmak istedim.' : ($gap !== '' ? "Taramada öne çıkan nokta: {$gap}" : 'Web sitenizi taradık ve kolayca iyileştirilebilecek noktalar çıktı.');
+            return $late
+                ? "Merhaba {$company},\nBen Tourfecto'dan {$who}. Size site raporunuzla ilgili yazmıştım, yoğun olduğunuzu tahmin ediyorum.\nŞu an uygun değilse sorun yok, rapor ihtiyaç duyduğunuzda hazır.\nÖzetini iki satırda göndermemi ister misiniz?"
+                : "Merhaba {$company},\nBen Tourfecto'dan {$who}, daha önce site taramanız için yazmıştım.\n{$mid}\nÖzetini iki satırda göndermemi ister misiniz?";
+        }
+        $mid = $viewed ? 'I noticed the report was opened, so I wanted to make sure everything in it is clear.' : ($gap !== '' ? "One of the main findings: {$gap}" : 'We scanned your website and found a few things that are easy to improve.');
+        return $late
+            ? "Hi {$company},\nIt's {$who} from Tourfecto. I wrote to you about your website report, and I know things get busy.\nIf now isn't a good time, no problem at all. The report stays available whenever you want it.\nWould you like me to send the short summary in two lines?"
+            : "Hi {$company},\nIt's {$who} from Tourfecto. I reached out earlier about your website scan.\n{$mid}\nWould you like me to send the short summary in two lines?";
     }
 
     public function signupLinkFor(array $lead, int $step): string
