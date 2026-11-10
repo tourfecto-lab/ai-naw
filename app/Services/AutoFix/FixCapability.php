@@ -34,6 +34,9 @@ class FixCapability
         'viewport' => 'viewport', 'lang' => 'html_lang', 'og' => 'og_tags', 'jsonld' => 'json_ld', 'hsts' => 'hsts', 'llms_txt' => 'llms_txt',
     ];
 
+    /** ملفات الجذر اللي بتتنشر من خلال الموصل بدون إصلاح مرتبط بتدقيق (publish-file): field => اسم الحقل في auto_seo_applied_fixes */
+    public const FILE_DB_FIELD = ['llms_txt' => 'llms_txt', 'robots_txt' => 'robots_txt'];
+
     /** @return array{field:string, db_field:string, risk:string, label:string}|null */
     public static function forCheck(?string $checkKey): ?array
     {

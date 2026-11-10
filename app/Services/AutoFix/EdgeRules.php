@@ -15,7 +15,7 @@ require_once dirname(__DIR__).'/Seo/GuideContent.php';
 
 class EdgeRules
 {
-    private const FIELDS = ['title', 'description', 'canonical', 'robots', 'viewport', 'lang', 'og', 'jsonld', 'hsts', 'llms_txt', 'related_links'];
+    private const FIELDS = ['title', 'description', 'canonical', 'robots', 'viewport', 'lang', 'og', 'jsonld', 'hsts', 'llms_txt', 'robots_txt', 'related_links'];
 
     // ------------------------------------------------------------------ التوكن
 
@@ -143,8 +143,112 @@ class EdgeRules
                 return json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             case 'llms_txt':
                 return (strlen($raw) >= 20 && strlen($raw) <= 20000 && strpos($raw, '<') === false) ? $raw : null;
+            case 'robots_txt':
+                return self::sanitizeRobotsTxt($raw, $siteHost);
         }
         return null;
+    }
+
+    /** بوتات الذكاء الاصطناعي والبحث المسموح للمنصة تضيفها في robots.txt (اسم الـ user-agent كما بتنشره الشركات). */
+    public const AI_BOTS = ['GPTBot', 'ChatGPT-User', 'OAI-SearchBot', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User', 'Google-Extended', 'Applebot-Extended', 'CCBot'];
+
+    /**
+     * يدمج بوتات AI في robots.txt الحالي من غير ما يمس قواعد الموقع: بيضيف مجموعة "User-agent: X / Allow: /"
+     * لكل بوت ماله مجموعة خاصة أصلاً. لو مفيش ملف حالي بنبدأ بـ "User-agent: *  Allow: /".
+     * @param string[] $bots @return string|null النص النهائي بعد التنقية أو null لو الحالي فيه حاجة مش مقبولة
+     */
+    public static function mergeRobotsTxt(string $current, array $bots, string $siteHost = ''): ?string
+    {
+        $current = trim(str_replace("\r", '', $current));
+        $bots = array_values(array_intersect(self::AI_BOTS, array_map('strval', $bots)));
+        $base = $current === '' ? "User-agent: *\nAllow: /\n" : $current . "\n";
+        $have = [];
+        if (preg_match_all('/^user-agent:[ \t]*(\S+)/im', $base, $m)) {
+            $have = array_map('strtolower', $m[1]);
+        }
+        $add = '';
+        foreach ($bots as $bot) {
+            if (!in_array(strtolower($bot), $have, true)) {
+                $add .= "User-agent: {$bot}\nAllow: /\n\n";
+            }
+        }
+        $txt = $add === '' ? $base : rtrim($base) . "\n\n# AI search and answer bots (managed by Tourfecto)\n" . rtrim($add) . "\n";
+        return self::sanitizeRobotsTxt($txt, $siteHost);
+    }
+
+    /**
+     * robots.txt كامل بتقدمه الإضافة بدل الملف الثابت. بيقبل توجيهات robots المعروفة بس، ويرفض أي حاجة تقفل الموقع كله
+     * (Disallow: / تحت User-agent: *) أو sitemap من دومين تاني. @return string|null
+     */
+    public static function sanitizeRobotsTxt(string $raw, string $siteHost = ''): ?string
+    {
+        $raw = trim(str_replace("\r", '', $raw));
+        if ($raw === '' || strlen($raw) > 8000 || strpos($raw, '<') !== false || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $raw)) {
+            return null;
+        }
+        $lines = explode("\n", $raw);
+        if (count($lines) > 200) {
+            return null;
+        }
+        $out = [];
+        $agents = [];
+        $groupOpen = false;
+        $starBlocksAll = false;
+        $hasAgent = false;
+        $host = preg_replace('/^www\./', '', strtolower($siteHost));
+        foreach ($lines as $line) {
+            $line = rtrim($line);
+            if ($line === '' || $line[0] === '#') {
+                $out[] = $line;
+                if ($line === '') {
+                    $groupOpen = false;
+                }
+                continue;
+            }
+            if (!preg_match('/^(user-agent|allow|disallow|sitemap|crawl-delay):[ \t]*(.*)$/i', $line, $m)) {
+                return null;
+            }
+            $dir = strtolower($m[1]);
+            $val = trim($m[2]);
+            if ($dir === 'user-agent') {
+                if (!preg_match('/^[A-Za-z0-9*._\- ]{1,80}$/', $val)) {
+                    return null;
+                }
+                if (!$groupOpen) {
+                    $agents = [];
+                    $groupOpen = true;
+                }
+                $agents[] = $val;
+                $hasAgent = true;
+            } elseif ($dir === 'sitemap') {
+                if (!preg_match('#^https://[^\s<>"\']+$#i', $val)) {
+                    return null;
+                }
+                $sh = preg_replace('/^www\./', '', strtolower((string) parse_url($val, PHP_URL_HOST)));
+                if ($host !== '' && $sh !== $host) {
+                    return null;
+                }
+            } else {
+                if (!$hasAgent) {
+                    return null;
+                }
+                $groupOpen = false;
+                if ($dir === 'disallow' && $val === '/' && in_array('*', $agents, true)) {
+                    $starBlocksAll = true;
+                }
+                if ($dir === 'crawl-delay' && !preg_match('/^\d{1,3}$/', $val)) {
+                    return null;
+                }
+                if (strlen($val) > 300 || preg_match('/\s/', $val)) {
+                    return null;
+                }
+            }
+            $out[] = $line;
+        }
+        if (!$hasAgent || $starBlocksAll) {
+            return null;
+        }
+        return implode("\n", $out) . "\n";
     }
 
     private static function line(string $s): string
@@ -163,7 +267,7 @@ class EdgeRules
             "SELECT field_name, injected_code FROM auto_seo_applied_fixes WHERE website_id = ? AND is_active = 1 ORDER BY id ASC",
             [$websiteId]
         );
-        $reverse = array_flip(FixCapability::DB_FIELD);
+        $reverse = array_flip(FixCapability::DB_FIELD + FixCapability::FILE_DB_FIELD);
         $rules = [];
         foreach ($rows as $r) {
             $field = $reverse[$r['field_name']] ?? null;
@@ -594,6 +698,17 @@ add_action( 'init', function () {
         status_header( 200 );
         header( 'Content-Type: text/plain; charset=utf-8' );
         echo \$r['llms_txt'];
+        exit;
+    }
+} );
+add_action( 'init', function () {
+    \$path = isset( \$_SERVER['REQUEST_URI'] ) ? wp_parse_url( wp_unslash( \$_SERVER['REQUEST_URI'] ), PHP_URL_PATH ) : '';
+    if ( '/robots.txt' !== \$path ) { return; }
+    \$r = tf_edge_rules();
+    if ( ! empty( \$r['robots_txt'] ) && is_string( \$r['robots_txt'] ) ) {
+        status_header( 200 );
+        header( 'Content-Type: text/plain; charset=utf-8' );
+        echo \$r['robots_txt'];
         exit;
     }
 } );
@@ -1061,6 +1176,14 @@ if (in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
         if (!empty($r['llms_txt']) && is_string($r['llms_txt'])) {
             header('Content-Type: text/plain; charset=utf-8');
             echo $r['llms_txt'];
+            exit;
+        }
+    }
+    if (tf_edge_path() === '/robots.txt') {
+        $r = tf_edge_rules();
+        if (!empty($r['robots_txt']) && is_string($r['robots_txt'])) {
+            header('Content-Type: text/plain; charset=utf-8');
+            echo $r['robots_txt'];
             exit;
         }
     }

@@ -287,6 +287,7 @@ $router->post('/api/website-optimizer/fixes/{id}/edge-preview', 'EdgeFixControll
 $router->post('/api/website-optimizer/fixes/{id}/edge-apply', 'EdgeFixController', 'apply', ['AuthMiddleware']);
 $router->post('/api/website-optimizer/fixes/{id}/edge-rollback', 'EdgeFixController', 'rollback', ['AuthMiddleware']);
 $router->post('/api/website-optimizer/edge-apply-all', 'EdgeFixController', 'applyAll', ['AuthMiddleware']);
+$router->post('/api/website-optimizer/edge/publish-file', 'EdgeFixController', 'publishFile', ['AuthMiddleware']);
 
 $router->get('/api/competitor-monitoring/detail', 'CompetitorMonitoringController', 'getDetail', ['AuthMiddleware']);
 $router->post('/api/competitor-monitoring/pricing', 'CompetitorMonitoringController', 'addPricing', ['AuthMiddleware']);

@@ -472,6 +472,141 @@ class EdgeFixController extends Controller
         ]);
     }
 
+    // ------------------------------------------------------------------ ملفات الجذر (llms.txt / robots.txt) عبر الموصل
+
+    /** يجيب ملف من جذر الموقع: النص + هل شكله ملف ثابت (ETag/Last-Modified) بيخدمه السيرفر قبل ما الطلب يوصل للموصل. */
+    private function fetchRootFile(string $origin, string $path): array
+    {
+        $r = SafeHttp::exec($origin . $path, [CURLOPT_TIMEOUT => 10, CURLOPT_CONNECTTIMEOUT => 6, CURLOPT_HEADER => true, CURLOPT_USERAGENT => 'TourfectoBot/1.0 (+https://tourfecto.pro)', CURLOPT_ENCODING => '']);
+        if ($r['response'] === false || $r['code'] < 200 || $r['code'] >= 300) {
+            return ['exists' => false, 'body' => '', 'static' => false];
+        }
+        $head = substr((string) $r['response'], 0, (int) $r['header_size']);
+        $body = substr((string) $r['response'], (int) $r['header_size']);
+        return ['exists' => true, 'body' => mb_substr($body, 0, 20000), 'static' => (bool) preg_match('/^(etag|last-modified):/im', $head)];
+    }
+
+    /**
+     * POST /api/website-optimizer/edge/publish-file
+     * website_id + field (llms_txt|robots_txt) + mode (preview|apply|rollback) [+ value لـ llms_txt] [+ bots[] لـ robots_txt].
+     * بينشر الملف من خلال الموصل (قاعدة بتتحقن من المنصة)، بنفس نظام الإصلاحات: موافقة + سجل + رجوع.
+     */
+    public function publishFile(array $params = []): array
+    {
+        if (!$this->isAuthenticated()) {
+            return $this->error('Unauthorized', 401);
+        }
+        if ($csrf = $this->verifyCsrf()) {
+            return $csrf;
+        }
+        $websiteId = (int) $this->get('website_id', 0);
+        $field = (string) $this->get('field', '');
+        $mode = (string) $this->get('mode', 'preview');
+        if (!in_array($field, ['llms_txt', 'robots_txt'], true) || !in_array($mode, ['preview', 'apply', 'rollback'], true)) {
+            return $this->error('invalid_request', 422);
+        }
+        $site = $this->db->query('SELECT id, main_url FROM websites WHERE id = ? AND user_id = ? LIMIT 1', [$websiteId, $this->uid()]);
+        if (empty($site)) {
+            return $this->error('Not found', 404);
+        }
+        $url = WordPressConnector::normalizeSiteUrl((string) $site[0]['main_url']);
+        $host = $this->siteHost($url);
+        $parts = parse_url($url);
+        if ($host === '' || empty($parts['scheme'])) {
+            return $this->error('website_missing', 422, ['reason' => 'website_missing']);
+        }
+        $origin = $parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
+        $dbField = FixCapability::FILE_DB_FIELD[$field];
+        $path = $field === 'llms_txt' ? '/llms.txt' : '/robots.txt';
+
+        if ($mode === 'rollback') {
+            return $this->rollbackFile($websiteId, $dbField, $field);
+        }
+
+        $current = $this->fetchRootFile($origin, $path);
+        if ($field === 'robots_txt') {
+            $bots = $this->get('bots', EdgeRules::AI_BOTS);
+            $value = EdgeRules::mergeRobotsTxt($current['exists'] ? $current['body'] : '', is_array($bots) ? $bots : [], $host);
+        } else {
+            $value = EdgeRules::sanitize('llms_txt', (string) $this->get('value', ''), $host);
+        }
+        if (!is_string($value) || $value === '') {
+            return $this->error('invalid_value', 422, ['reason' => 'invalid_value']);
+        }
+        if ($field === 'llms_txt' && FixValueBuilder::looksLikePlaceholder($value)) {
+            return $this->error('placeholder_value', 422, ['reason' => 'placeholder_value']);
+        }
+        $info = ['field' => $field, 'value' => $value, 'current_exists' => $current['exists'], 'current' => $current['body'], 'static_file_suspected' => $current['static'],
+            'note' => $current['static'] ? 'الملف الحالي ثابت على السيرفر. احذفه أو غيّر اسمه مرة واحدة عشان الطلب يوصل للموصل، وإلا هيفضل الملف القديم ظاهر.' : ''];
+        if ($mode === 'preview') {
+            return $this->success($info);
+        }
+
+        $pdo = $this->db->getConnection();
+        $lock = 'edgefile:' . $websiteId . ':' . $field;
+        $st = $pdo->prepare('SELECT GET_LOCK(?,0)');
+        $st->execute([$lock]);
+        if ((int) $st->fetchColumn() !== 1) {
+            return $this->error('operation_in_progress', 409);
+        }
+        try {
+            $pdo->beginTransaction();
+            $old = $this->db->query('SELECT injected_code FROM auto_seo_applied_fixes WHERE website_id = ? AND field_name = ? AND is_active = 1 ORDER BY id DESC LIMIT 1', [$websiteId, $dbField]);
+            $this->db->query('UPDATE auto_seo_applied_fixes SET is_active = 0 WHERE website_id = ? AND field_name = ? AND is_active = 1', [$websiteId, $dbField]);
+            $appliedId = $this->db->query(
+                'INSERT INTO auto_seo_applied_fixes (website_id, user_id, fix_id, category, check_key, field_name, injected_code, is_active) VALUES (?, ?, NULL, ?, ?, ?, ?, 1)',
+                [$websiteId, $this->uid(), 'geo', $field === 'llms_txt' ? 'llms_txt' : 'robots_txt_ai_bots', $dbField, $value]
+            );
+            $this->db->query(
+                "INSERT INTO auto_seo_change_log (website_id, user_id, applied_fix_id, field_name, old_value, new_value, `trigger`, mode) VALUES (?, ?, ?, ?, ?, ?, 'manual_click', 'conservative')",
+                [$websiteId, $this->uid(), (int) $appliedId, $dbField, $old[0]['injected_code'] ?? ($current['exists'] ? $current['body'] : null), $value]
+            );
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        } finally {
+            $st = $pdo->prepare('SELECT RELEASE_LOCK(?)');
+            $st->execute([$lock]);
+        }
+        $this->log('Edge file published', ['field' => $field, 'website_id' => $websiteId]);
+        return $this->success($info + ['status' => 'applied', 'connected' => $this->isConnected($this->connectionRow($websiteId))]);
+    }
+
+    private function rollbackFile(int $websiteId, string $dbField, string $field): array
+    {
+        $pdo = $this->db->getConnection();
+        $lock = 'edgefile:' . $websiteId . ':' . $field;
+        $st = $pdo->prepare('SELECT GET_LOCK(?,0)');
+        $st->execute([$lock]);
+        if ((int) $st->fetchColumn() !== 1) {
+            return $this->error('operation_in_progress', 409);
+        }
+        try {
+            $pdo->beginTransaction();
+            $last = $this->db->query('SELECT id FROM auto_seo_applied_fixes WHERE website_id = ? AND field_name = ? AND is_active = 1 ORDER BY id DESC LIMIT 1', [$websiteId, $dbField]);
+            if (empty($last)) {
+                $pdo->rollBack();
+                return $this->error('nothing_to_rollback', 404);
+            }
+            $this->db->query('UPDATE auto_seo_applied_fixes SET is_active = 0 WHERE id = ?', [(int) $last[0]['id']]);
+            $this->db->query('UPDATE auto_seo_change_log SET rolled_back_at = NOW() WHERE applied_fix_id = ? AND rolled_back_at IS NULL', [(int) $last[0]['id']]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        } finally {
+            $st = $pdo->prepare('SELECT RELEASE_LOCK(?)');
+            $st->execute([$lock]);
+        }
+        $this->log('Edge file rolled back', ['field' => $field, 'website_id' => $websiteId]);
+        return $this->success(['field' => $field, 'status' => 'rolled_back']);
+    }
+
     public function rollback(array $params = []): array
     {
         if($csrfError=$this->verifyCsrf())return $csrfError;
