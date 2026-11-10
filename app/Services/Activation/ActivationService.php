@@ -157,7 +157,7 @@ class ActivationService
             'site' => $this->count('SELECT COUNT(*) AS c FROM websites WHERE user_id = ?', [$owner]) + $this->count('SELECT COUNT(*) AS c FROM generated_websites WHERE user_id = ?', [$owner]) > 0,
             'article' => $this->count('SELECT COUNT(*) AS c FROM ai_articles WHERE user_id = ?', [$owner]) > 0,
             'booking' => $this->count('SELECT COUNT(*) AS c FROM bookings WHERE user_id = ?', [$owner]) > 0,
-            'lead' => $this->count('SELECT COUNT(*) AS c FROM crm_leads WHERE user_id = ?', [$owner]) > 0,
+            'lead' => $this->count('SELECT COUNT(*) AS c FROM crm_leads l JOIN crm_contacts ct ON ct.id = l.contact_id WHERE ct.user_id = ?', [$owner]) > 0,
             'channel' => $this->count("SELECT COUNT(*) AS c FROM platform_connections WHERE user_id = ? AND status = 'connected' AND platform IN ('whatsapp_cloud','ultramsg','whatsapp_qr','whatsapp','facebook','instagram','messenger','telegram')", [$owner]) > 0,
         ];
         $profile = false;

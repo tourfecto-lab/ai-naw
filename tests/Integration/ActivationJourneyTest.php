@@ -133,6 +133,24 @@ final class ActivationJourneyTest extends TestCase
         $this->assertTrue(array_column($l['steps'], 'done', 'key')['channel']);
     }
 
+    /** crm_leads مالهاش user_id: الاستعلام القديم كان بيفشل بصمت على الموقع الحي (Unknown column) وأول عميل محتمل ماكانش بيتحسب */
+    public function testFirstLeadIsDetectedThroughItsContact(): void
+    {
+        $svc = new ActivationService();
+        $id = $this->makeUser('lead');
+        $step = static fn (array $l) => array_column($l['steps'], 'done', 'key')['first_booking_or_lead'] ?? null;
+        $this->assertFalse($step($svc->checklist($id, 'ar')));
+
+        $cid = (int) $this->db->query('INSERT INTO crm_contacts (user_id, name, email) VALUES (?, ?, ?)', [$id, 'Lead Person', 'lead-person@phpunit.test']);
+        try {
+            $this->db->query('INSERT INTO crm_leads (contact_id, owner_user_id) VALUES (?, ?)', [$cid, $id]);
+            $this->assertTrue($step($svc->checklist($id, 'ar')));
+        } finally {
+            $this->db->query('DELETE FROM crm_leads WHERE contact_id = ?', [$cid]);
+            $this->db->query('DELETE FROM crm_contacts WHERE id = ?', [$cid]);
+        }
+    }
+
     // ---------------------------------------------------------------- الإيميلات
 
     public function testDueMilestoneWindow(): void
