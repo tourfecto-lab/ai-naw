@@ -120,7 +120,7 @@
       message(silent ? t('خلصت الإعداد ✓ الطيار الآلي اشتغل لوحده (الفحوصات من ضمن باقتك) والمنصة بدأت تفحص موقعك. هيوصلك إيميل بالملخص بعد كل دورة، وتقدر توقفه من الإعدادات.', 'Setup complete ✓ Autopilot turned on (checks are included in your plan) and the platform started checking your website. You will get an email summary after each cycle; pause anytime in settings.') : t('الطيار الآلي اشتغل ✓ المنصة بدأت تفحص موقعك دلوقتي، وهتشوف النتيجة هنا خلال دقايق.', 'Autopilot is on ✓ The platform started checking your website; results appear here in a few minutes.'));
     }
 
-    const usage = () => { const cfg = overview?.config; if (!cfg) return null; const month = new Date().toISOString().slice(0, 7); const used = cfg.budget_month === month ? Number(cfg.cycles_used || 0) : 0; const max = Number(cfg.policy?.max_cycles || 0), now = new Date(); return { used, max, exhausted: !!(max && used >= max), resumes: new Date(now.getFullYear(), now.getMonth() + 1, 1) }; };
+    const usage = () => { const cfg = overview?.config; if (!cfg) return null; const month = new Date().toISOString().slice(0, 7); const used = cfg.budget_month === month ? Number(cfg.cycles_used || 0) : 0; const policyMax = Number(cfg.policy?.max_cycles || 0), planMax = Number(overview?.plan_limits?.cycles || 0), max = planMax && policyMax ? Math.min(policyMax, planMax) : (policyMax || planMax), now = new Date(); return { used, max, exhausted: !!(max && used >= max), resumes: new Date(now.getFullYear(), now.getMonth() + 1, 1) }; };
     const longDate = d => d.toLocaleDateString(ar ? 'ar-EG' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
     async function retryCycle() {
       overview = await req(base + '/sites/' + wid());
