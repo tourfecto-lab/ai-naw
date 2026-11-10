@@ -224,7 +224,7 @@ final class TourfectoScheduler
         $hbAge = $hb ? (time() - strtotime($hb)) : null;
         echo 'التوقيت: ' . $this->tz->getName() . ' | آخر دورة للمنظّم: ' . ($hb ?: 'ولا مرة')
             . ($hbAge !== null && $hbAge > 180 ? '  ⚠️ المنظّم مش شغّال! راجع سطر الـ Cron' : '') . "\n\n";
-        $groups = ['core' => 'الأساس', 'reviews' => 'التقييمات', 'seo' => 'الموقع والـ SEO', 'ads' => 'الإعلانات', 'competitors' => 'المنافسين', 'growth' => 'المتابعة والإيرادات'];
+        $groups = ['core' => 'الأساس', 'reviews' => 'التقييمات', 'seo' => 'الموقع والـ SEO', 'ads' => 'الإعلانات', 'competitors' => 'المنافسين', 'growth' => 'المتابعة والإيرادات', 'whatsapp' => 'واتساب', 'ota' => 'OTA'];
         foreach ($groups as $g => $gName) {
             echo "== {$gName}\n";
             foreach ($this->jobs as $key => $job) {

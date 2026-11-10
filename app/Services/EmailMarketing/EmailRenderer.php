@@ -43,9 +43,25 @@ class EmailRenderer
             $first = mb_substr($first, 0, mb_strpos($first . ' ', ' '));
         }
 
+        // fallback داخل القالب: {{first_name|صديقنا}} يظهر لو الاسم فاضي
+        $lang = (string) ($data['lang'] ?? 'ar');
+        $default = $lang === 'en' ? 'there' : 'عزيزي العميل';
+        $values = ['first_name' => $first, 'name' => trim((string) ($data['name'] ?? ''))];
+        $content = preg_replace_callback(
+            '/\{\{(first_name|name)\|([^}]{1,40})\}\}/u',
+            static function ($m) use ($values) {
+                $v = $values[$m[1]];
+                return htmlspecialchars($v !== '' ? $v : trim($m[2]), ENT_QUOTES, 'UTF-8');
+            },
+            $content
+        ) ?? $content;
+        if ($first === '') {
+            $first = $default; // مفيش اسم: ما نبعتش "أهلاً ،"
+        }
+
         $replace = [
             '{{first_name}}' => $first,
-            '{{name}}' => (string) ($data['name'] ?? ''),
+            '{{name}}' => trim((string) ($data['name'] ?? '')) !== '' ? (string) $data['name'] : $default,
             '{{email}}' => (string) ($data['email'] ?? ''),
             '{{company_name}}' => (string) ($data['company_name'] ?? ''),
             '{{campaign_name}}' => (string) ($data['campaign_name'] ?? ''),
@@ -73,14 +89,14 @@ class EmailRenderer
      * الروابط التابعة للموقع نفسه (إلغاء اشتراك/تتبع) تُستثنى حتى لا
      * تُلفّ في حلقات لا نهائية.
      */
-    public function rewriteLinks(string $html, string $clickToken, string $trackingBaseUrl): string
+    public function rewriteLinks(string $html, string $clickToken, string $trackingBaseUrl, array $utm = []): string
     {
         $protected = ['/api/email-marketing/'];
         $trackingBaseUrl = rtrim($trackingBaseUrl, '/');
 
         return preg_replace_callback(
             '/<a\s+[^>]*href\s*=\s*(["\'])(.*?)\1[^>]*>/i',
-            function ($m) use ($clickToken, $trackingBaseUrl, $protected) {
+            function ($m) use ($clickToken, $trackingBaseUrl, $protected, $utm) {
                 $href = html_entity_decode($m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8');
                 $trimmed = trim($href);
                 if ($trimmed === '') {
@@ -95,7 +111,7 @@ class EmailRenderer
                         return $m[0];
                     }
                 }
-                $target = rtrim(base64_encode($trimmed), '=');
+                $target = rtrim(base64_encode(self::withUtm($trimmed, $utm)), '=');
                 $trackUrl = $trackingBaseUrl . '/api/email-marketing/track/click/' . rawurlencode($clickToken) . '?u=' . rawurlencode($target);
                 return preg_replace(
                     '/href\s*=\s*(["\']).*?\1/i',
@@ -105,6 +121,31 @@ class EmailRenderer
             },
             $html
         ) ?? $html;
+    }
+
+    /**
+     * يضيف UTM للرابط الخارجي عشان Google Analytics يعرف إن الزيارة جاية من الحملة.
+     * لو الرابط فيه utm_source بالفعل (العميل ظبطه بإيده) بنسيبه زي ما هو.
+     */
+    public static function withUtm(string $url, array $utm): string
+    {
+        $utm = array_filter($utm, static fn($v) => $v !== null && $v !== '');
+        if (!$utm || stripos($url, 'utm_source=') !== false) {
+            return $url;
+        }
+        $fragment = '';
+        if (($pos = strpos($url, '#')) !== false) {
+            $fragment = substr($url, $pos);
+            $url = substr($url, 0, $pos);
+        }
+        return $url . (strpos($url, '?') === false ? '?' : '&') . http_build_query($utm, '', '&', PHP_QUERY_RFC3986) . $fragment;
+    }
+
+    /** اسم الحملة كـ slug صالح لـ utm_campaign. */
+    public static function utmSlug(string $name, int $id): string
+    {
+        $slug = trim((string) preg_replace('/[^\p{L}\p{N}]+/u', '-', mb_strtolower($name)), '-');
+        return mb_substr($slug !== '' ? $slug : 'campaign', 0, 60) . '-' . $id;
     }
 
     /** وسم HTML لبكسل تتبع الفتح (1x1 شفاف). */
@@ -129,17 +170,24 @@ class EmailRenderer
         string $openToken,
         string $clickToken,
         string $trackingBaseUrl,
-        string $unsubscribeUrl
+        string $unsubscribeUrl,
+        array $options = []
     ): string {
+        $lang = (string) ($options['lang'] ?? 'ar');
         $recipientData['unsubscribe_url'] = $unsubscribeUrl;
+        $recipientData['lang'] = $lang;
         $htmlBody = $this->personalize($htmlBody, $recipientData);
-        $htmlBody = $this->rewriteLinks($htmlBody, $clickToken, $trackingBaseUrl);
+        $htmlBody = $this->rewriteLinks($htmlBody, $clickToken, $trackingBaseUrl, (array) ($options['utm'] ?? []));
         $tracking = "\n" . $this->pixelHtml($openToken, $trackingBaseUrl);
 
+        $en = $lang === 'en';
+        $address = trim((string) ($options['address'] ?? ''));
         $unsubBlock = '<div style="text-align:center;font-size:11px;color:#9ca3af;padding:16px 0;">'
-            . 'لم تعد ترغب في استلام هذه الرسائل؟ '
+            . ($en ? 'No longer want to receive these emails? ' : 'لم تعد ترغب في استلام هذه الرسائل؟ ')
             . '<a href="' . htmlspecialchars($unsubscribeUrl, ENT_QUOTES, 'UTF-8') . '" '
-            . 'style="color:#6b7280;">إلغاء الاشتراك</a></div>';
+            . 'style="color:#6b7280;">' . ($en ? 'Unsubscribe' : 'إلغاء الاشتراك') . '</a>'
+            . ($address !== '' ? '<br>' . htmlspecialchars($address, ENT_QUOTES, 'UTF-8') : '')
+            . '</div>';
         $htmlBody = $this->appendInsideBody($htmlBody, $tracking . "\n" . $unsubBlock);
 
         if (stripos($htmlBody, '<html') === false) {

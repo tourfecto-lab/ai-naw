@@ -115,4 +115,49 @@ final class EmailRendererTest extends TestCase
         $this->assertArrayHasKey('{{email}}', $vars);
         $this->assertArrayHasKey('{{unsubscribe_url}}', $vars);
     }
+
+    public function testFirstNameUsesFirstWordOfFullName(): void
+    {
+        $out = $this->renderer->personalize('أهلاً {{first_name}}', ['name' => 'أحمد محمد علي']);
+        $this->assertSame('أهلاً أحمد', $out);
+    }
+
+    public function testEmptyNameFallsBackInsteadOfBlankGreeting(): void
+    {
+        $this->assertSame('أهلاً عزيزي العميل', $this->renderer->personalize('أهلاً {{first_name}}', []));
+        $this->assertSame('Hi there', $this->renderer->personalize('Hi {{first_name}}', ['lang' => 'en']));
+        $this->assertSame('أهلاً صديقنا', $this->renderer->personalize('أهلاً {{first_name|صديقنا}}', []));
+        $this->assertSame('أهلاً سارة', $this->renderer->personalize('أهلاً {{first_name|صديقنا}}', ['name' => 'سارة محمد']));
+    }
+
+    public function testUtmIsAppendedOncePreservingQueryAndFragment(): void
+    {
+        $utm = ['utm_source' => 'tourfecto', 'utm_medium' => 'email', 'utm_campaign' => 'summer-7'];
+        $this->assertSame('https://x.com/p?utm_source=tourfecto&utm_medium=email&utm_campaign=summer-7', EmailRenderer::withUtm('https://x.com/p', $utm));
+        $this->assertSame('https://x.com/p?a=1&utm_source=tourfecto&utm_medium=email&utm_campaign=summer-7#top', EmailRenderer::withUtm('https://x.com/p?a=1#top', $utm));
+        $own = 'https://x.com/p?utm_source=mine';
+        $this->assertSame($own, EmailRenderer::withUtm($own, $utm));
+        $this->assertSame('https://x.com', EmailRenderer::withUtm('https://x.com', []));
+    }
+
+    public function testRewriteLinksEncodesUtmInsideTrackedTarget(): void
+    {
+        $out = $this->renderer->rewriteLinks('<a href="https://x.com/book">حجز</a>', 'ck', 'https://app.t.com', ['utm_source' => 'tourfecto']);
+        preg_match('/[?&]u=([^"&]+)/', html_entity_decode($out), $m);
+        $this->assertSame('https://x.com/book?utm_source=tourfecto', base64_decode(rawurldecode($m[1])));
+    }
+
+    public function testUtmSlugIsSafeAndStable(): void
+    {
+        $this->assertSame('summer-sale-12', EmailRenderer::utmSlug('Summer Sale!!', 12));
+        $this->assertSame('campaign-5', EmailRenderer::utmSlug('!!!', 5));
+    }
+
+    public function testEnglishFooterAndAddress(): void
+    {
+        $out = $this->renderer->finalize('<p>Hi</p>', [], 'o', 'c', 'https://a.com', 'https://a.com/api/email-marketing/unsubscribe/t', ['lang' => 'en', 'address' => 'Cairo, Egypt']);
+        $this->assertStringContainsString('Unsubscribe', $out);
+        $this->assertStringContainsString('Cairo, Egypt', $out);
+        $this->assertStringNotContainsString('إلغاء الاشتراك', $out);
+    }
 }

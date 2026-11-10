@@ -18,7 +18,6 @@
  */
 
 return [
-    'crm_sequences'=>['file'=>'process_crm_sequences.php','when'=>'* * * * *','group'=>'crm','title'=>'خطوات تسلسلات المبيعات المستحقة','enabled'=>true,'max_minutes'=>5],
     // ===== الأساس: لازم يشتغلوا =====
     'queue' => [
         'file' => 'process_queue.php', 'when' => '* * * * *', 'group' => 'core',

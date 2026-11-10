@@ -468,7 +468,6 @@ class EmailCampaignService
             try {
             $recipientData = [
                 'name' => $row['name'],
-                'first_name' => $row['name'],
                 'email' => $row['email'],
                 'company_name' => $companyName,
                 'campaign_name' => $campaign->getAttribute('name'),
@@ -501,7 +500,15 @@ class EmailCampaignService
                 (string) $row['open_token'],
                 (string) $row['click_token'],
                 $baseUrl,
-                $unsubscribeUrl
+                $unsubscribeUrl,
+                [
+                    'lang' => (string) ($campaign->getAttribute('language') ?: 'ar'),
+                    'utm' => [
+                        'utm_source' => 'tourfecto',
+                        'utm_medium' => 'email',
+                        'utm_campaign' => EmailRenderer::utmSlug((string) $campaign->getAttribute('name'), $campaignId),
+                    ],
+                ]
             );
 
             $result = ExternalExecution::run('email:'.$campaignId.':'.$row['id'],$userId,fn()=>$provider['send']($row['email'], (string) ($row['name'] ?? ''), $subject, $html, $fromEmail, $fromName, $extraHeaders));
