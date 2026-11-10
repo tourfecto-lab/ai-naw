@@ -423,9 +423,14 @@ class SeoExpertService
         $ar=($snapshot['brief']['language']??'en')==='ar';$taken=[];
         foreach($changes as $c)$taken[($c['page_index']??-1).':'.($c['field']??'')]=true;
         $n=0;
-        foreach($pages as $i=>$p){
+        // صفحات الرحلات الأول (هي اللي بتجيب الحجز)، والصفحات القانونية (privacy/terms/cookies/cancellation) مالهاش لازمة هنا؛ الحد 10 ما ياكلوش على الصفحات المهمة
+        $legal='~/(?:page/)?(?:privacy|terms|cookies?|cancellation|refund|legal|disclaimer)(?:-[a-z]+)*/?$~i';
+        $order=array_keys($pages);
+        usort($order,static function($a,$b)use($pages){$ta=preg_match('~^/tour/~i',(string)($pages[$a]['page_path']??''))?0:1;$tb=preg_match('~^/tour/~i',(string)($pages[$b]['page_path']??''))?0:1;return $ta<=>$tb?:$a<=>$b;});
+        foreach($order as $i){
+            $p=$pages[$i];
             if($n>=10)break;
-            if(!SeoPagePolicy::classify($p)['eligible'])continue;
+            if(preg_match($legal,(string)($p['page_path']??''))||!SeoPagePolicy::classify($p)['eligible'])continue;
             foreach(['title'=>[25,65],'description'=>[110,165]] as $field=>[$min,$max]){
                 if($n>=10)break;
                 $values=$p['values'][$field]??[];$v=trim((string)($values[0]??($p[$field]??'')));

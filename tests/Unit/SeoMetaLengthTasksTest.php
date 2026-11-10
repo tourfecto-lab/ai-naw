@@ -96,4 +96,19 @@ final class SeoMetaLengthTasksTest extends TestCase
         }
         $this->assertCount(10, $this->run1($pages));
     }
+
+    public function testTourPagesComeFirstAndLegalPagesAreSkipped(): void
+    {
+        $pages = [$this->page('/page/privacy', 'Privacy policy page title ok', 'short')];
+        for ($i = 0; $i < 12; $i++) {
+            $pages[] = $this->page('/tours/c' . $i, str_repeat('A', 80), self::GOOD_DESC);
+        }
+        $pages[] = $this->page('/tour/abu-simbel', self::GOOD_TITLE, 'Short desc');
+        $rows = $this->run1($pages);
+        $this->assertCount(10, $rows);
+        $this->assertStringContainsString('too short (10 characters)', $rows[0][7], 'single tour page first');
+        foreach ($rows as $row) {
+            $this->assertStringNotContainsString('privacy', (string) json_encode($row));
+        }
+    }
 }
