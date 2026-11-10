@@ -2984,7 +2984,8 @@ class PlatformOutreachService
     private static function followupSql(): string
     {
         // موعد مخصّص (desk_followup_at) بيغلب القاعدة التلقائية لما يكون متسجّل: مستحق لما وقته يوصل، أيًا كان النتيجة المسجّلة
-        return "((desk_followup_at IS NOT NULL AND desk_followup_at <= NOW()) OR (desk_followup_at IS NULL AND (desk_action='call_back' OR (desk_action='contacted' AND desk_at <= NOW() - INTERVAL " . (int) self::FOLLOWUP_AFTER_DAYS . ' DAY))))';
+        // + شركة فتحت التقرير بعد ما اتبعتلها (ولسه ماتابعناش بعد الفتح): مستحقة متابعة فورًا حتى قبل مرور يومين
+        return "((desk_followup_at IS NOT NULL AND desk_followup_at <= NOW()) OR (desk_followup_at IS NULL AND (desk_action='call_back' OR (desk_action='contacted' AND (desk_at <= NOW() - INTERVAL " . (int) self::FOLLOWUP_AFTER_DAYS . ' DAY OR (COALESCE(report_views,0)>0 AND report_last_at > desk_at))))))';
     }
 
     /** رقم الواتساب بالصيغة الدولية (أرقام بس) من الرقم المتخزّن: +20 / 0020 / أو محلي بيبدأ بصفر. '' لو مش واضح */
