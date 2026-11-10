@@ -91,3 +91,8 @@
 [dir="rtl"] .sp-switch input:checked + span::before { transform: translateX(-22px); }
 .sp-switch input:disabled + span { opacity: .5; cursor: default; }
 @media (max-width: 640px) { .sp-grid, .sp-grid.c3 { grid-template-columns: 1fr; } .sp-mets.c4 { grid-template-columns: repeat(2, 1fr); } .sp-auto { flex-direction: column; align-items: flex-start; } .sp-url { flex-direction: column; align-items: stretch; } }
+.sp-start { flex-direction: column; align-items: stretch; }
+.sp-start > .p-btn.primary { padding: 14px 18px; font-size: 16px; }
+.sp-adv { border-top: 1px solid rgba(128,128,128,.25); padding-top: 10px; }
+.sp-adv summary { cursor: pointer; font-weight: 600; margin-bottom: 10px; }
+.sp-adv label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
