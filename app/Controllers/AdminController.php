@@ -1767,7 +1767,17 @@ class AdminController extends Controller
                     "SELECT step, COUNT(*) AS c FROM onboarding_drafts WHERE user_id IN ({$cohort}) GROUP BY step ORDER BY step ASC"
                 );
                 if ($completed > 0) {
-                    $stepRows[] = ['step' => 7, 'c' => $completed];
+                    $merged = false;
+                    foreach ($stepRows as &$sr) {
+                        if ((int) $sr['step'] === 7) {
+                            $sr['c'] = (int) $sr['c'] + $completed; // ندمج مع صف الخطوة 7 بدل ما نكرره (التكرار كان بيعدّ مرتين)
+                            $merged = true;
+                        }
+                    }
+                    unset($sr);
+                    if (!$merged) {
+                        $stepRows[] = ['step' => 7, 'c' => $completed];
+                    }
                 }
             } catch (Throwable $e) {
                 $stepRows = [];
