@@ -45,7 +45,7 @@ class MonthlyReportController extends Controller
                 <a class="p-btn outline" id="mrPrint" href="/monthly-report/print" target="_blank" rel="noopener">🖨️ طباعة / PDF</a>
             </div>
         </div>
-        <div class="p-card"><iframe title="monthly report" sandbox srcdoc="{$srcdoc}" style="width:100%;height:760px;border:0;border-radius:12px;background:#eef1f6;"></iframe></div>
+        <div class="p-card"><iframe title="التقرير الشهري" sandbox srcdoc="{$srcdoc}" style="width:100%;height:760px;border:0;border-radius:12px;background:#eef1f6;"></iframe></div>
 HTML;
         $script = <<<'JS'
 (function () {

@@ -4,15 +4,33 @@
     var root = document.getElementById('root');
     var msgEl = document.getElementById('msg');
     var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+    // اللغة من <html lang> (السيرفر بيحدّدها): الإنجليزي بيترجم النصوص الثابتة من القاموس تحت، والباقي (بيانات الحساب) زي ما هو
+    var EN = String(document.documentElement.lang || 'ar').toLowerCase().indexOf('ar') !== 0;
+    var DICT = {
+        'فتح': 'Open', 'تجربة مجانية': 'Free trial', 'نشط': 'Active', 'محتاج تجديد': 'Needs renewal', 'ملغي': 'Cancelled', 'منتهي': 'Expired',
+        'مفيش اشتراك': 'No subscription', 'إيه اللي أعمله النهاردة': 'What to do today', 'حجوزات النهاردة': 'Today\'s bookings',
+        'مستنية تأكيد': 'awaiting confirmation', 'عملاء جداد': 'New leads', 'محتاجين متابعة': 'need follow-up', 'جدول النهاردة': 'Today\'s schedule',
+        'فرد': 'pax', 'مؤكد': 'confirmed', 'مستني': 'pending', 'آخر العملاء المحتملين': 'Latest leads', 'غير مقروء': 'Unread', 'محادثة': 'chats',
+        'إشعار': 'notifications', 'الاشتراك': 'Subscription', 'لحد': 'until', 'إعدادات الإشعارات': 'Notification settings',
+        'تفعيل إشعارات الجهاز ده': 'Turn on notifications for this device', 'إيقاف إشعارات الجهاز ده': 'Turn off notifications for this device',
+        'حجز جديد': 'New booking', 'عميل محتمل جديد': 'New lead', 'ساعات هدوء (من غير إشعارات)': 'Quiet hours (no notifications)',
+        'من': 'From', 'إلى': 'To', 'حفظ': 'Save', 'اتحفظت': 'Saved', 'تعذر الحفظ': 'Could not save',
+        'المتصفح ده مش بيدعم إشعارات الجهاز.': 'This browser does not support device notifications.',
+        'إشعارات الجهاز مش متاحة دلوقتي.': 'Device notifications are not available right now.',
+        'اتوقفت': 'Turned off', 'لازم تسمح بالإشعارات من إعدادات المتصفح': 'You need to allow notifications in the browser settings',
+        'اتفعّلت': 'Turned on', 'تعذر التفعيل': 'Could not turn on', 'تعذر تغيير الإشعارات': 'Could not change notifications',
+        'تعذر التحميل': 'Could not load', 'تعذر التحميل - اتأكد من الاتصال': 'Could not load - check your connection'
+    };
+    function T(s) { return EN && Object.prototype.hasOwnProperty.call(DICT, s) ? DICT[s] : s; }
 
     function el(tag, cls, text) {
         var n = document.createElement(tag);
         if (cls) { n.className = cls; }
-        if (text != null) { n.textContent = text; }
+        if (text != null) { n.textContent = T(text); }
         return n;
     }
     function toast(t) {
-        msgEl.textContent = t; msgEl.style.display = 'block';
+        msgEl.textContent = T(t); msgEl.style.display = 'block';
         setTimeout(function () { msgEl.style.display = 'none'; }, 3500);
     }
     function api(path, body) {
@@ -44,12 +62,12 @@
             root.appendChild(tc);
         }
         var g = el('div', 'grid');
-        var b = card('حجوزات النهاردة', d.bookings_today.url); big(b, d.bookings_today.count, d.bookings_today.pending_total + ' مستنية تأكيد'); g.appendChild(b);
+        var b = card('حجوزات النهاردة', d.bookings_today.url); big(b, d.bookings_today.count, d.bookings_today.pending_total + ' ' + T('مستنية تأكيد')); g.appendChild(b);
         var l = card('عملاء جداد', d.new_leads.url); big(l, d.new_leads.count, 'محتاجين متابعة'); g.appendChild(l);
         root.appendChild(g);
         if (d.bookings_today.items.length) {
             var bl = card('جدول النهاردة', d.bookings_today.url);
-            d.bookings_today.items.forEach(function (i) { line(bl, (i.time ? i.time + ' · ' : '') + i.customer, i.pax + ' فرد · ' + (i.status === 'confirmed' ? 'مؤكد' : 'مستني')); });
+            d.bookings_today.items.forEach(function (i) { line(bl, (i.time ? i.time + ' · ' : '') + i.customer, i.pax + ' ' + T('فرد') + ' · ' + T(i.status === 'confirmed' ? 'مؤكد' : 'مستني')); });
             root.appendChild(bl);
         }
         if (d.new_leads.items.length) {
@@ -57,10 +75,10 @@
             d.new_leads.items.forEach(function (i) { line(ll, i.name, i.source); });
             root.appendChild(ll);
         }
-        var u = card('غير مقروء', d.unread.chat_url); big(u, d.unread.total, d.unread.chats + ' محادثة · ' + d.unread.notifications + ' إشعار'); root.appendChild(u);
+        var u = card('غير مقروء', d.unread.chat_url); big(u, d.unread.total, d.unread.chats + ' ' + T('محادثة') + ' · ' + d.unread.notifications + ' ' + T('إشعار')); root.appendChild(u);
         var s = card('الاشتراك', d.subscription.url);
         s.appendChild(el('div', 'num', SUB[d.subscription.status] || d.subscription.status));
-        s.appendChild(el('div', 'mu', (d.subscription.plan || '') + (d.subscription.ends_at ? ' · لحد ' + String(d.subscription.ends_at).slice(0, 10) : '')));
+        s.appendChild(el('div', 'mu', (d.subscription.plan || '') + (d.subscription.ends_at ? ' · ' + T('لحد') + ' ' + String(d.subscription.ends_at).slice(0, 10) : '')));
         root.appendChild(s);
         root.appendChild(settingsCard());
     }
@@ -96,13 +114,13 @@
             }).then(function (r) { toast(r.success ? 'اتحفظت' : (r.error || 'تعذر الحفظ')); });
         };
 
-        if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { pushBtn.hidden = true; note.textContent = 'المتصفح ده مش بيدعم إشعارات الجهاز.'; return c; }
+        if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { pushBtn.hidden = true; note.textContent = T('المتصفح ده مش بيدعم إشعارات الجهاز.'); return c; }
         api('/api/app/push/config').then(function (r) {
             var cfg = r.data || {};
-            if (!cfg.enabled) { pushBtn.hidden = true; note.textContent = 'إشعارات الجهاز مش متاحة دلوقتي.'; return; }
+            if (!cfg.enabled) { pushBtn.hidden = true; note.textContent = T('إشعارات الجهاز مش متاحة دلوقتي.'); return; }
             navigator.serviceWorker.ready.then(function (reg) {
                 reg.pushManager.getSubscription().then(function (sub) {
-                    function paint(on) { pushBtn.textContent = on ? 'إيقاف إشعارات الجهاز ده' : 'تفعيل إشعارات الجهاز ده'; pushBtn.dataset.on = on ? '1' : ''; }
+                    function paint(on) { pushBtn.textContent = T(on ? 'إيقاف إشعارات الجهاز ده' : 'تفعيل إشعارات الجهاز ده'); pushBtn.dataset.on = on ? '1' : ''; }
                     paint(!!sub);
                     pushBtn.onclick = function () {
                         reg.pushManager.getSubscription().then(function (cur) {
