@@ -1019,6 +1019,12 @@ $router->get('/api/email-marketing/stats', 'EmailMarketingController', 'stats', 
 $router->get('/api/email-marketing/stats/timeseries', 'EmailMarketingController', 'statsTimeseries', ['AuthMiddleware']);
 $router->get('/api/email-marketing/platform-integration', 'EmailMarketingController', 'platformIntegration', ['AuthMiddleware']);
 $router->post('/api/email-marketing/platform-integration', 'EmailMarketingController', 'savePlatformIntegration', ['AuthMiddleware']);
+$router->post('/api/email-marketing/audience/preview', 'EmailMarketingController', 'audiencePreview', ['AuthMiddleware']);
+$router->get('/api/email-marketing/drip', 'EmailMarketingController', 'dripSettings', ['AuthMiddleware']);
+$router->post('/api/email-marketing/drip', 'EmailMarketingController', 'saveDripSettings', ['AuthMiddleware']);
+$router->get('/api/email-marketing/drip/preview', 'EmailMarketingController', 'dripPreview', ['AuthMiddleware']);
+$router->get('/api/email-marketing/revenue', 'EmailMarketingController', 'campaignRevenue', ['AuthMiddleware']);
+$router->get('/api/email-marketing/list-health', 'EmailMarketingController', 'listHealth', ['AuthMiddleware']);
 // Lists
 $router->get('/api/email-marketing/lists', 'EmailMarketingController', 'lists', ['AuthMiddleware']);
 $router->post('/api/email-marketing/lists', 'EmailMarketingController', 'createList', ['AuthMiddleware']);

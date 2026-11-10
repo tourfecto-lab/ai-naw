@@ -27,6 +27,10 @@ return [
         'file' => 'process_email_automations.php', 'when' => '*/5 * * * *', 'group' => 'core',
         'title' => 'الإيميلات التلقائية', 'enabled' => true, 'max_minutes' => 10,
     ],
+    'email_booking_drip' => [
+        'file' => 'process_booking_drip.php', 'when' => '*/15 * * * *', 'group' => 'core',
+        'title' => 'إيميلات ما بعد الحجز (شكر/نصايح/تقييم/رحلة جاية) + حظر الارتداد', 'enabled' => true, 'max_minutes' => 10,
+    ],
     'automations' => [
         'file' => 'run_automations.php', 'when' => '*/10 * * * *', 'group' => 'core',
         'title' => 'مركز الأتمتة: الرد على التقييمات وتنفيذ الموافقات', 'enabled' => true, 'max_minutes' => 20,

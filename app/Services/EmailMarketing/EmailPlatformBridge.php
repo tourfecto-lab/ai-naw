@@ -47,6 +47,8 @@ class EmailPlatformBridge
     ];
 
     public const ATTRIBUTION_PARAM = 'tf_em';
+    /** نافذة إسناد آخر كليك (estimated, last click): الحجز لازم يحصل خلال 7 أيام من كليك الرابط الموسوم */
+    public const ATTRIBUTION_MAX_DAYS = 7;
 
     private const DEFAULT_SETTINGS = [
         'sync_booking_customers' => 0,
@@ -54,7 +56,7 @@ class EmailPlatformBridge
         'sync_crm_contacts' => 0,
         'crm_list_id' => null,
         'revenue_attribution' => 1,
-        'attribution_window_days' => 30,
+        'attribution_window_days' => self::ATTRIBUTION_MAX_DAYS,
     ];
 
     /** @var Database */
@@ -161,7 +163,7 @@ class EmailPlatformBridge
             $next[$listKey] = $listId > 0 ? $listId : null;
         }
         if (array_key_exists('attribution_window_days', $in)) {
-            $next['attribution_window_days'] = max(1, min(90, (int) $in['attribution_window_days']));
+            $next['attribution_window_days'] = max(1, min(self::ATTRIBUTION_MAX_DAYS, (int) $in['attribution_window_days']));
         }
         try {
             $this->db->query(
@@ -683,7 +685,7 @@ class EmailPlatformBridge
             if (!$settings['revenue_attribution']) {
                 return;
             }
-            $since = date('Y-m-d H:i:s', time() - (int) $settings['attribution_window_days'] * 86400);
+            $since = date('Y-m-d H:i:s', time() - max(1, min(self::ATTRIBUTION_MAX_DAYS, (int) $settings['attribution_window_days'])) * 86400);
             $source = $this->db->query(
                 "SELECT r.campaign_id, NULL AS automation_id, r.subscriber_id FROM email_campaign_recipients r
                  JOIN email_campaigns c ON c.id = r.campaign_id
