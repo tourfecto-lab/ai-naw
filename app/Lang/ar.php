@@ -460,6 +460,7 @@ return [
     'onboarding.optional' => 'اختياري',
     'onboarding.nav.skip_step' => 'تخطّي الخطوة دي →',
     'onboarding.nav.skip_all' => 'ابدأ التحليل دلوقتي، وهكمّل الباقي بعدين',
+    'onboarding.running.later' => 'التحليل بياخد وقت؟ كمّل للوحة التحكم، وهو بيكمل في الخلفية',
     'onboarding.lang.label' => 'اللغة',
     'onboarding.trust_count' => 'انضم لـ {n} منشأة سياحية بتنمو فعلًا مع Tourfecto',
     'onboarding.draft.saved' => 'اتحفظت في حسابك - تقدر تكمل من أي جهاز',

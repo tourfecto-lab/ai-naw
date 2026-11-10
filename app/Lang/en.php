@@ -471,6 +471,7 @@ return [
     'onboarding.optional' => 'Optional',
     'onboarding.nav.skip_step' => 'Skip this step →',
     'onboarding.nav.skip_all' => 'Start the analysis now, I will finish the rest later',
+    'onboarding.running.later' => 'Taking a while? Continue to your dashboard while the analysis finishes in the background',
     'onboarding.lang.label' => 'Language',
     'onboarding.trust_count' => 'Join {n} travel businesses already growing with Tourfecto',
     'onboarding.draft.saved' => 'Saved to your account - you can continue on any device',

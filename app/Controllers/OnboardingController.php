@@ -1201,6 +1201,7 @@ class OnboardingController extends Controller
                     <div class="ob-running-stage" data-stage="5"><span class="ob-dot"></span><span>{$t('onboarding.running.stage.finalize')}</span></div>
                 </div>
                 <p class="ob-sub" id="obRunningStatus" style="margin-top:18px;">{$t('onboarding.running.sub')}</p>
+                <p class="ob-sub" id="obRunningLater" style="display:none;margin-top:14px;"><a href="/dashboard" style="color:var(--ob-gold);">{$t('onboarding.running.later')}</a></p>
             </div>
 
             <!-- Step 9: Result -->
@@ -1642,6 +1643,11 @@ class OnboardingController extends Controller
             const elapsed = Date.now() - startedAt;
             const stageIdx = Math.floor(elapsed / 4500) % 5;
             statusEl.textContent = obL('onboarding.running.stage.detail_' + (stageIdx + 1));
+            // التحليل بياخد وقت: بعد 15 ثانية نديه مخرج للوحة بدل انتظار فاضي (الشغل بيكمل في الخلفية)
+            if (elapsed > 15000) {
+                const later = document.getElementById('obRunningLater');
+                if (later) later.style.display = 'block';
+            }
 
             if (elapsed >= maxWait) {
                 clearInterval(stageTimer);
@@ -1869,6 +1875,8 @@ class OnboardingController extends Controller
     document.getElementById('obCompetitorRows').addEventListener('input', obSaveDraft);
 
     obRestoreDraft();
+    // الاسم اتكتب في التسجيل ومتعبّى: متسألش عليه تاني، ابدأ من الموقع
+    if (obCurrentStep === 1 && document.getElementById('obBusinessName').value.trim().length >= 2) obCurrentStep = 2;
     if (!document.querySelector('#obCompetitorRows .ob-competitor-row')) obAddCompetitor();
     obShowStep(obCurrentStep);
     </script>
