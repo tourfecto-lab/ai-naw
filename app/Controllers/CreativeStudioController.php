@@ -48,6 +48,7 @@ class CreativeStudioController extends Controller
             <button class="p-btn" onclick="document.getElementById('mediaModal').classList.add('open')">🎨 توليد صورة</button>
             <button class="p-btn" onclick="document.getElementById('genVideoModal').classList.add('open')">🎥 توليد فيديو قصير</button>
             <button class="p-btn outline" onclick="document.getElementById('videoModal').classList.add('open')">📝 سكربت فيديو</button>
+            <a class="p-btn outline" href="/creative-studio/kit">🎯 الهوية والقوالب والتكلفة</a>
         </div>
 
         <div class="p-tabs" id="csTabs" style="margin-bottom:16px;">
@@ -807,6 +808,9 @@ JS;
             if (strpos($m, 'انتظر اكتمال') === 0) {
                 return [429, 'busy', 'عندك طلبات توليد شغّالة دلوقتي. استنى لما تخلص (هتلاقيها في المكتبة) وبعدين ابعت طلب جديد.'];
             }
+            if ($m === CreativeCostLog::MESSAGE_CAP) {
+                return [422, 'monthly_cap', 'وصلت للحد الشهري للتوليد على حسابك. هيتجدد مع بداية الشهر الجاي، أو كلّم الدعم لرفع الحد.'];
+            }
             if ($m === 'Quote changed or insufficient funds') {
                 return [422, 'quote_changed', 'السعر أو رصيدك اتغيّر من وقت ما حسبنا التكلفة. اضغط "تحديث التكلفة" وأكّد الطلب من جديد.'];
             }
@@ -1386,4 +1390,282 @@ PROMPT;
         }catch(Throwable $e){return $this->error('تعذر جدولة الاستعادة؛ حاول بعد مراجعة الطلب',503);}finally{GenerationLifecycle::unlock($id);}
     }
 
+    // =====================================================================================================
+    // Roadmap 13: brand kit, ready templates, batch variations, cost log, missing files
+    // =====================================================================================================
+
+    /** GET /creative-studio/kit - brand kit, templates, batch, costs, missing files (one page, tabs) */
+    public function kitPage(array $params = []): array
+    {
+        $css = asset_v('/assets/css/creative-studio-pro.css');
+        $js = asset_v('/assets/js/creative-kit.js');
+        $body = <<<HTML
+        <link rel="stylesheet" href="{$css}">
+        <div class="p-toolbar"><a class="p-btn outline" href="/creative-studio">← Creative Studio</a></div>
+        <div class="p-tabs" id="ckTabs" style="margin-bottom:16px;">
+            <button class="p-tab active" data-tab="kit">🎯 هوية العلامة</button>
+            <button class="p-tab" data-tab="templates">🧩 قوالب جاهزة</button>
+            <button class="p-tab" data-tab="batch">🗂️ دفعة صور</button>
+            <button class="p-tab" data-tab="costs">💳 سجل التكلفة</button>
+            <button class="p-tab" data-tab="missing">🧹 ملفات ناقصة</button>
+        </div>
+        <div id="ckPanel"></div>
+        <script src="{$js}"></script>
+HTML;
+        header('Content-Type: text/html; charset=utf-8');
+        echo $this->renderPanelPage('creative_studio', 'هوية العلامة والقوالب', 'هوية موحدة لكل تصميم، قوالب جاهزة، توليد دفعة، وسجل تكلفة واضح', $body);
+        exit;
+    }
+
+    /** common guard for the roadmap-13 endpoints; $write=true adds CSRF */
+    private function kitGuard(bool $write, string $scope = 'creative_kit', int $max = 30): ?array
+    {
+        if (!$this->isAuthenticated()) {
+            return $this->error('Unauthorized', 401);
+        }
+        if ($write && ($e = $this->verifyCsrf())) {
+            return $e;
+        }
+        return $this->rateLimitGuard('user', $scope, $max, 60);
+    }
+
+    /** GET /api/creative-studio/brand-kit */
+    public function brandKit(array $params = []): array
+    {
+        if ($e = $this->kitGuard(false)) {
+            return $e;
+        }
+        return $this->success(['kit' => CreativeBrandKit::publicData((int) $this->user['id'])]);
+    }
+
+    /** POST /api/creative-studio/brand-kit { primary_color, secondary_color, font_key, tone_words, default_cta } */
+    public function saveBrandKit(array $params = []): array
+    {
+        if ($e = $this->kitGuard(true)) {
+            return $e;
+        }
+        $in = [];
+        foreach (['primary_color', 'secondary_color', 'font_key', 'tone_words', 'default_cta'] as $k) {
+            $v = $this->get($k, null);
+            if ($v !== null) {
+                if (!is_scalar($v)) {
+                    return $this->error('بيانات غير صالحة', 422);
+                }
+                $in[$k] = (string) $v;
+            }
+        }
+        $r = CreativeBrandKit::save((int) $this->user['id'], $in);
+        return $r['ok'] ? $this->success(['kit' => CreativeBrandKit::publicData((int) $this->user['id'])], 'تم حفظ هوية العلامة') : $this->error($r['error'], 422);
+    }
+
+    /** POST /api/creative-studio/brand-kit/logo (multipart field "logo") */
+    public function uploadBrandLogo(array $params = []): array
+    {
+        if ($e = $this->kitGuard(true, 'creative_upload', 10)) {
+            return $e;
+        }
+        $f = $_FILES['logo'] ?? null;
+        if (!is_array($f) || ($f['error'] ?? -1) !== UPLOAD_ERR_OK || !is_string($f['tmp_name'] ?? null) || !is_uploaded_file($f['tmp_name']) || filesize($f['tmp_name']) > CreativeBrandKit::LOGO_MAX_BYTES) {
+            return $this->error('ارفع صورة PNG أو JPG أو WebP أقل من 2 ميجا.', 422);
+        }
+        $bytes = file_get_contents($f['tmp_name']);
+        $r = $bytes === false ? ['ok' => false, 'error' => 'تعذر قراءة الملف.'] : CreativeBrandKit::saveLogo((int) $this->user['id'], $bytes);
+        return $r['ok'] ? $this->success(['kit' => CreativeBrandKit::publicData((int) $this->user['id'])], 'تم حفظ اللوجو') : $this->error($r['error'], 422);
+    }
+
+    /** POST /api/creative-studio/brand-kit/logo/delete */
+    public function deleteBrandLogo(array $params = []): array
+    {
+        if ($e = $this->kitGuard(true)) {
+            return $e;
+        }
+        CreativeBrandKit::removeLogo((int) $this->user['id']);
+        return $this->success(['kit' => CreativeBrandKit::publicData((int) $this->user['id'])], 'تم حذف اللوجو');
+    }
+
+    /** GET /api/creative-studio/brand-kit/logo - the re-encoded logo, owner only */
+    public function brandLogo(array $params = []): array
+    {
+        if (!$this->isAuthenticated()) {
+            return $this->error('Unauthorized', 401);
+        }
+        $file = CreativeBrandKit::logoFile((int) $this->user['id']);
+        if ($file === null) {
+            return $this->error('مفيش لوجو', 404);
+        }
+        header('Content-Type: image/png');
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: private, no-store');
+        header('Content-Length: ' . filesize($file));
+        readfile($file);
+        exit;
+    }
+
+    /** GET /api/creative-studio/templates */
+    public function listTemplates(array $params = []): array
+    {
+        if ($e = $this->kitGuard(false)) {
+            return $e;
+        }
+        return $this->success(['templates' => CreativeTemplates::catalog(), 'available' => CreativeTemplates::available(), 'message' => CreativeTemplates::available() ? null : CreativeTemplates::unavailableMessage()]);
+    }
+
+    /** POST /api/creative-studio/templates/render { template, headline, subline, cta, badge, author, stars, background_media_id?, save? } */
+    public function renderTemplate(array $params = []): array
+    {
+        if ($e = $this->kitGuard(true, 'creative_template', 20)) {
+            return $e;
+        }
+        if (!CreativeTemplates::available()) {
+            return $this->error(CreativeTemplates::unavailableMessage(), 422, ['reason' => 'gd_unavailable']);
+        }
+        $uid = (int) $this->user['id'];
+        try {
+            $template = (string) $this->get('template', '');
+            if (!isset(CreativeTemplates::TEMPLATES[$template])) {
+                return $this->error('القالب غير موجود', 422);
+            }
+            $kit = CreativeBrandKit::forUser($uid);
+            $text = CreativeTemplates::cleanInput($this->all(), $kit);
+            $bg = null;
+            $bgId = $this->get('background_media_id', 0);
+            if ($bgId !== 0 && $bgId !== '' && $bgId !== null) {
+                if (!is_scalar($bgId) || !ctype_digit((string) $bgId)) {
+                    return $this->error('الصورة الخلفية غير صالحة', 422);
+                }
+                $row = PrivateMedia::owned($uid, (int) $bgId);       // ownership check
+                if ($row['status'] !== 'completed' || $row['type'] === 'short_video' || !PrivateMedia::valid((string) $row['file_path'])) {
+                    return $this->error('الصورة الخلفية غير متاحة', 422);
+                }
+                $bg = PrivateMedia::resolve((string) $row['file_path']);
+            }
+            $png = CreativeTemplates::render($template, $text, $kit, $bg, CreativeBrandKit::logoFile($uid));
+            $data = ['image' => 'data:image/png;base64,' . base64_encode($png), 'width' => CreativeTemplates::TEMPLATES[$template]['w'], 'height' => CreativeTemplates::TEMPLATES[$template]['h']];
+            $save = $this->get('save', false);
+            if ($save && $save !== '0' && $save !== 'false') {
+                $item = CreativeTemplates::saveToLibrary($uid, $template, $png, $text);
+                $data['item'] = GenerationOptions::publicItem($item->toArray());
+            }
+            return $this->success($data);
+        } catch (InvalidArgumentException $e) {
+            return $this->error('الصورة الخلفية غير متاحة', 422);
+        } catch (Throwable $e) {
+            Logger::error('Creative template render failed', ['message' => $e->getMessage()]);
+            return $this->error('تعذر تجهيز القالب الآن.', 503);
+        }
+    }
+
+    private function batchInput(): array
+    {
+        $count = $this->get('count', 0);
+        if (!is_scalar($count) || !ctype_digit((string) $count)) {
+            throw new InvalidArgumentException('Invalid count');
+        }
+        return [
+            'prompt' => $this->get('prompt', ''), 'style' => $this->get('style', 'photo'), 'type' => $this->get('type', 'social_image'),
+            'options' => $this->generationInputOptions(), 'count' => (int) $count,
+        ];
+    }
+
+    /** POST /api/creative-studio/batch/quote { count, options } - cost estimate before anything starts */
+    public function batchQuote(array $params = []): array
+    {
+        if ($e = $this->kitGuard(true, 'creative_quote', 60)) {
+            return $e;
+        }
+        try {
+            $d = $this->batchInput();
+            return $this->success(CreativeBatch::quote((int) $this->user['id'], $d['options'], $d['count']));
+        } catch (InvalidArgumentException $e) {
+            if ($e->getMessage() === 'Invalid batch size' || $e->getMessage() === 'Invalid count') {
+                return $this->error('عدد النسخ غير مسموح (من 1 لحد ' . CreativeBatch::max() . ').', 422, ['reason' => 'batch_size']);
+            }
+            [$s, $r, $m] = self::generationFailureInfo($e, 'image');
+            return $this->error($m, $s, ['reason' => $r]);
+        } catch (Throwable $e) {
+            Logger::error('Creative batch quote failed', ['message' => $e->getMessage()]);
+            return $this->error('تعذر حساب التكلفة الآن.', 503);
+        }
+    }
+
+    /** POST /api/creative-studio/batch { prompt, style, type, count, options, brand_id?, request_key, quote_hash } */
+    public function requestBatch(array $params = []): array
+    {
+        if ($e = $this->kitGuard(true, 'ai', 10)) {
+            return $e;
+        }
+        try {
+            $d = $this->batchInput();
+            $brand = $this->generationBrand();
+            $items = CreativeBatch::request($this->mediaService, (int) $this->user['id'], $d, $brand, GenerationOptions::text($this->get('request_key', ''), 'request key', 64), GenerationOptions::text($this->get('quote_hash', ''), 'quote', 64));
+            return $this->success(['items' => array_map(fn ($m) => GenerationOptions::publicItem($m->toArray()), $items)], 'تم استلام الدفعة وهتظهر في المكتبة', 201);
+        } catch (Throwable $e) {
+            return $this->generationRequestFailure($e, 'image');
+        }
+    }
+
+    /** GET /api/creative-studio/costs?month=YYYY-MM */
+    public function costLog(array $params = []): array
+    {
+        if ($e = $this->kitGuard(false)) {
+            return $e;
+        }
+        $month = $this->get('month', null);
+        $month = is_string($month) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/D', $month) ? $month : null;
+        $uid = (int) $this->user['id'];
+        return $this->success(['summary' => CreativeCostLog::summary($uid, $month), 'items' => CreativeCostLog::entries($uid, $month, 200)['items']]);
+    }
+
+    /** GET /api/creative-studio/missing-files */
+    public function missingFiles(array $params = []): array
+    {
+        if ($e = $this->kitGuard(false, 'creative_missing', 10)) {
+            return $e;
+        }
+        return $this->success(['items' => CreativeMissingFiles::listFor((int) $this->user['id']), 'storage' => CreativeStorage::mode()]);
+    }
+
+    /** POST /api/creative-studio/missing-files/{id}/quote */
+    public function missingFileQuote(array $params = []): array
+    {
+        if ($e = $this->kitGuard(true, 'creative_quote', 60)) {
+            return $e;
+        }
+        try {
+            return $this->success(CreativeMissingFiles::quote((int) $this->user['id'], (int) ($params['id'] ?? 0)));
+        } catch (InvalidArgumentException $e) {
+            return $this->error('الملف ده مش ناقص أو مينفعش إعادة توليده.', 422);
+        } catch (Throwable $e) {
+            Logger::error('Creative missing quote failed', ['message' => $e->getMessage()]);
+            return $this->error('تعذر حساب التكلفة الآن.', 503);
+        }
+    }
+
+    /** POST /api/creative-studio/missing-files/{id}/regenerate { request_key, quote_hash } */
+    public function missingFileRegenerate(array $params = []): array
+    {
+        if ($e = $this->kitGuard(true, 'ai', 10)) {
+            return $e;
+        }
+        try {
+            $item = CreativeMissingFiles::regenerate($this->mediaService, (int) $this->user['id'], (int) ($params['id'] ?? 0), GenerationOptions::text($this->get('request_key', ''), 'request key', 64), GenerationOptions::text($this->get('quote_hash', ''), 'quote', 64));
+            return $this->success(['item' => GenerationOptions::publicItem($item->toArray())], 'تم إرسال طلب إعادة التوليد', 201);
+        } catch (Throwable $e) {
+            return $this->generationRequestFailure($e, 'image');
+        }
+    }
+
+    /** POST /api/creative-studio/missing-files/{id}/remove - moves to the library trash (reversible) */
+    public function missingFileRemove(array $params = []): array
+    {
+        if ($e = $this->kitGuard(true)) {
+            return $e;
+        }
+        try {
+            CreativeMissingFiles::remove((int) $this->user['id'], (int) ($params['id'] ?? 0));
+            return $this->success([], 'اتنقل لسلة المحذوفات');
+        } catch (Throwable $e) {
+            return $this->error('تعذر الحذف. تأكد إن الملف فعلًا ناقص ومش مستخدم في نشر جاري.', 422);
+        }
+    }
 }

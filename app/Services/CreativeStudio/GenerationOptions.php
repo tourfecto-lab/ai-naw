@@ -53,7 +53,9 @@ class GenerationOptions
     public const VARIANT_DIRECTIONS=[
         1=>'',
         2=>'Alternative take for this variant: clearly different from the most obvious version of this brief. Use a different camera position and focal length (for example closer and lower if a wide view is natural, or wider with more environment if a close-up is natural), rearrange the subject placement and choose a different moment of action, while keeping the same place, brief, lighting intent and brand.',
-    ];
+            3=>'Alternative take for this variant: a third distinct interpretation. Change the time of day or light quality, the color emphasis and the framing (for example a symmetrical centered composition if the others are off-center), while keeping the same subject, brand look and realism.',
+        4=>'Alternative take for this variant: a fourth distinct interpretation. Use a high or elevated vantage point or an unexpected detail-focused crop, with a different foreground element, while keeping the same subject, brand look and realism.',
+];
     public static function variantDirection(int $variant): string
     {
         return self::VARIANT_DIRECTIONS[$variant]??'';

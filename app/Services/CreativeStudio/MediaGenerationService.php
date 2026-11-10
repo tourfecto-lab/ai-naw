@@ -54,7 +54,7 @@ class MediaGenerationService
      * توليد صورة تسويقية احترافية.
      * @param string $style مفتاح من STYLE_PRESETS (اختياري)
      */
-    public function requestGeneration(int $userId, string $type, string $prompt, string $style = 'photo', ?BrandProfile $brand = null, string $headline = '', array $options = [], string $requestKey = '', array $billing = [], int $variant = 0): MediaItem
+    public function requestGeneration(int $userId, string $type, string $prompt, string $style = 'photo', ?BrandProfile $brand = null, string $headline = '', array $options = [], string $requestKey = '', array $billing = [], int $variant = 0, int $maxActive = self::MAX_ACTIVE): MediaItem
     {
         if (!in_array($type, self::SUPPORTED_TYPES, true) || $type === 'short_video') {
             throw new InvalidArgumentException("نوع وسائط غير مدعوم: {$type}");
@@ -71,13 +71,14 @@ class MediaGenerationService
             : $this->buildImagePrompt($prompt, $style);
         $finalPrompt.=' '.GenerationOptions::direction($options).' Compose for a '.$aspectRatio.' output. Keep the essential subject inside the central safe area; edges may be cropped to the selected ratio. Preserve requested faces and hands in the frame.';
         $variantLine=GenerationOptions::variantDirection($variant);if($variantLine!=='')$finalPrompt.=' '.$variantLine;
+        $kitBrief=CreativeBrandKit::briefFor($userId);if($kitBrief!=='')$finalPrompt.=' '.$kitBrief;
 
         return $this->enqueue($userId, [
             'type'=>$type,'prompt'=>$prompt,'aspect_ratio'=>$aspectRatio,
             'brand_profile_id'=>$brand?(int)$brand->getAttribute('id'):null,
             'final_prompt'=>$finalPrompt,'headline'=>$headline?:null,
             'generation_meta'=>json_encode(array_filter(['style'=>$style,'options'=>$options,'billing'=>$billing?:null,'variant'=>$variant?:null]),JSON_THROW_ON_ERROR),
-        ],GenerateMediaJob::class,$requestKey);
+        ],GenerateMediaJob::class,$requestKey,$maxActive);
     }
 
     /**
@@ -100,6 +101,7 @@ class MediaGenerationService
         $display=isset($storyboard['label'])&&is_string($storyboard['label'])&&trim($storyboard['label'])!==''?trim($storyboard['label']):$prompt;unset($storyboard['label']);
         $finalPrompt=$this->buildVideoPrompt($prompt,$style).' '.GenerationOptions::direction($options,true);
         $finalPrompt.=' '.BrandPromptBuilder::videoBrief($brand);
+        $kitBrief=CreativeBrandKit::briefFor($userId);if($kitBrief!=='')$finalPrompt.=' '.$kitBrief;
         return $this->enqueue($userId,[
             'type'=>'short_video','prompt'=>$display,'aspect_ratio'=>$aspectRatio,'duration_seconds'=>$durationSeconds,
             'brand_profile_id'=>$brand?(int)$brand->getAttribute('id'):null,'final_prompt'=>$finalPrompt,
@@ -107,19 +109,19 @@ class MediaGenerationService
         ],GenerateVideoJob::class,$requestKey,$storyboard?self::MAX_ACTIVE+CreativePricing::STORYBOARD_MAX_SCENES:self::MAX_ACTIVE);
     }
 
-    public function requestBatch(int $userId,string $kind,array $data,?BrandProfile $brand,string $requestKey,string $quoteHash): array
+    public function requestBatch(int $userId,string $kind,array $data,?BrandProfile $brand,string $requestKey,string $quoteHash,int $maxCount=2): array
     {
         if(!preg_match('/^[a-zA-Z0-9_-]{16,70}$/D',$requestKey)||!preg_match('/^[a-f0-9]{64}$/D',$quoteHash))throw new InvalidArgumentException('Invalid confirmed request');
-        $count=$data['count']??1;if(!in_array($count,[1,2],true)||($kind==='video'&&$count!==1))throw new InvalidArgumentException('Invalid count');
-        return Database::getInstance()->transaction(function()use($userId,$kind,$data,$brand,$requestKey,$quoteHash,$count){
+        $count=$data['count']??1;if(!is_int($count)||$count<1||$count>max(2,$maxCount)||($kind==='video'&&$count!==1))throw new InvalidArgumentException('Invalid count');
+        return Database::getInstance()->transaction(function()use($userId,$kind,$data,$brand,$requestKey,$quoteHash,$count,$maxCount){
             $pdo=Database::getInstance()->getConnection();$lock=$pdo->getAttribute(PDO::ATTR_DRIVER_NAME)==='mysql'?' FOR UPDATE':'';$s=$pdo->prepare('SELECT id FROM users WHERE id=?'.$lock);$s->execute([$userId]);if(!$s->fetchColumn())throw new RuntimeException('User unavailable');
-            $s=$pdo->prepare('SELECT * FROM media_items WHERE user_id=? AND request_key IN (?,?) ORDER BY id');$s->execute([$userId,$requestKey.'_1',$requestKey.'_2']);$existing=$s->fetchAll(PDO::FETCH_ASSOC);if($existing)return array_map(fn($row)=>new MediaItem($row),$existing);
+            $rk=[];for($n=1;$n<=max(2,$maxCount);$n++)$rk[]=$requestKey.'_'.$n;$s=$pdo->prepare('SELECT * FROM media_items WHERE user_id=? AND request_key IN ('.implode(',',array_fill(0,count($rk),'?')).') ORDER BY id');$s->execute(array_merge([$userId],$rk));$existing=$s->fetchAll(PDO::FETCH_ASSOC);if($existing)return array_map(fn($row)=>new MediaItem($row),$existing);
             $options=GenerationOptions::normalize($data['options']??[],$kind==='video');$duration=$data['duration_seconds']??8;
-            $quote=CreativePricing::quote($userId,$kind,$options,$count,$duration);if(!$quote['ok']||!hash_equals($quote['hash'],$quoteHash))throw new InvalidArgumentException('Quote changed or insufficient funds');
+            $quote=CreativePricing::quote($userId,$kind,$options,$count,$duration,false,$maxCount);if(!$quote['ok']||!hash_equals($quote['hash'],$quoteHash))throw new InvalidArgumentException('Quote changed or insufficient funds');
             $items=[];for($i=0;$i<$count;$i++){
                 $prompt=GenerationOptions::text($data['prompt']??'','prompt',2000,true);$style=GenerationOptions::text($data['style']??($kind==='video'?'cinematic':'photo'),'style',30);
                 if($kind==='video')$items[]=$this->requestVideoGeneration($userId,$prompt,GenerationOptions::text($data['platform']??'instagram_reels','platform',30),$duration,$style,$brand,$options,$requestKey.'_'.($i+1),$quote['units'][$i]);
-                else $items[]=$this->requestGeneration($userId,GenerationOptions::text($data['type']??'social_image','type',40),$prompt,$style,$brand,'',$options,$requestKey.'_'.($i+1),$quote['units'][$i],$count>1?$i+1:0);
+                else $items[]=$this->requestGeneration($userId,GenerationOptions::text($data['type']??'social_image','type',40),$prompt,$style,$brand,'',$options,$requestKey.'_'.($i+1),$quote['units'][$i],$count>1?$i+1:0,$count>2?self::MAX_ACTIVE+$count:self::MAX_ACTIVE);
             }return $items;
         });
     }
@@ -174,6 +176,7 @@ class MediaGenerationService
             if($requestKey!==''){$stmt=$pdo->prepare('SELECT * FROM media_items WHERE user_id=? AND request_key=?');$stmt->execute([$userId,$requestKey]);$row=$stmt->fetch(PDO::FETCH_ASSOC);if($row)return new MediaItem($row);}
             // فيديو اتولّد ومستني إعادة التنزيل مش شغل جاري فعلًا: مايقفلش التوليد على العميل
             $stmt=$pdo->prepare("SELECT COUNT(*) FROM media_items WHERE user_id=? AND status='generating' AND (generation_stage IS NULL OR generation_stage<>'download_failed')");$stmt->execute([$userId]);if((int)$stmt->fetchColumn()>=$maxActive)throw new InvalidArgumentException('انتظر اكتمال أحد الطلبين الجاريين قبل إضافة طلب جديد.');
+            CreativeCostLog::assertWithinCap($userId,1);
             $queue=Container::getInstance()->make(QueueManager::class);if(!$queue->isReady())throw new RuntimeException('Generation queue unavailable');
             $key=defined('GEMINI_API_KEY')?GEMINI_API_KEY:'';if(class_exists('SystemSettingsService'))$key=(new SystemSettingsService())->get('gemini_api_key',$key);
             if(class_exists('AiServiceRouting'))$key=AiServiceRouting::apiKey('gemini');

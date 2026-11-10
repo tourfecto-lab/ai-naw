@@ -93,6 +93,7 @@ class GeneratedMediaFiles
         if(!is_dir($dir)&&!mkdir($dir,0755,true)&&!is_dir($dir))throw new RuntimeException('Media directory unavailable');
         $name='media_'.$id.'_'.bin2hex(random_bytes(12)).'.'.$extension;$tmp=$dir.'/'.$name.'.part';
         try{if(file_put_contents($tmp,$data,LOCK_EX)!==strlen($data)||!rename($tmp,$dir.'/'.$name))throw new RuntimeException('Media write failed');}finally{if(is_file($tmp))@unlink($tmp);}
+        CreativeStorage::mirror($name,$data);
         return '/uploads/media/'.$name;
     }
     public static function thumbnail(string $path,int $id): ?string
