@@ -51,6 +51,8 @@ final class ContentPlusTest extends TestCase
         $this->savedPost = $_POST;
         $this->savedServer = $_SERVER;
         $this->savedGet = $_GET;
+        // اختبارات تانية بتسيب CONTENT_TYPE=application/json فالمتحكم يقرا جسم فاضي بدل $_POST (ترتيب عشوائي)
+        $_SERVER['CONTENT_TYPE'] = 'application/x-www-form-urlencoded';
         $pdo = Database::getInstance()->getConnection();
         $this->assertSame(TOURFECTO_TEST_DB, (string) $pdo->query('SELECT DATABASE()')->fetchColumn());
         new ArticleWorkflowService();
