@@ -523,3 +523,6 @@ $router->post('/search-console/allow-sitemap-submit/{website_id}','SearchConsole
 $router->get('/international-seo','InternationalSeoController','index',['AuthMiddleware']);
 
 $router->get('/app', 'OwnerAppController', 'page', ['AuthMiddleware']);
+// قوالب المواقع الجاهزة
+$router->get("/website-templates", "SiteTemplatesController", "page", ["AuthMiddleware"]);
+$router->get("/website-templates/kit/{id}", "SiteTemplatesController", "kitPage", ["AuthMiddleware"]);

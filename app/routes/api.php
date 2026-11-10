@@ -2252,3 +2252,7 @@ $router->post('/api/app/push/subscribe', 'OwnerAppController', 'subscribe', ['Au
 $router->post('/api/app/push/unsubscribe', 'OwnerAppController', 'unsubscribe', ['AuthMiddleware']);
 $router->get('/api/app/notification-prefs', 'OwnerAppController', 'prefs', ['AuthMiddleware']);
 $router->post('/api/app/notification-prefs', 'OwnerAppController', 'savePrefs', ['AuthMiddleware']);
+// قوالب المواقع الجاهزة
+$router->get("/api/site-templates", "SiteTemplatesController", "listTemplates", ["AuthMiddleware"]);
+$router->post("/api/site-templates/create", "SiteTemplatesController", "create", ["AuthMiddleware"]);
+$router->get("/api/site-templates/{key}", "SiteTemplatesController", "preview", ["AuthMiddleware"]);

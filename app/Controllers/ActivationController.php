@@ -49,7 +49,7 @@ class ActivationController extends Controller
             . '.bt:hover,.bt[aria-pressed=true]{border-color:#2563eb}.bt .ic{font-size:28px;display:block}.bt b{display:block;margin:6px 0 2px}.bt small{color:#64748b}a{color:#64748b}'
             . '</style></head><body><div class="w"><h1>' . ($ar ? 'إيه نوع نشاطك؟' : 'What is your business?') . '</h1><p>'
             . ($ar ? 'هنظبطلك الخطوات والافتراضيات على حسب نشاطك. تقدر تغيّره بعدين.' : 'We will tailor your steps and defaults. You can change this later.')
-            . '</p><div class="g">' . $cards . '</div><p id="err" style="color:#b91c1c" hidden></p><a href="' . htmlspecialchars($next, ENT_QUOTES, 'UTF-8') . '">' . ($ar ? 'تخطي دلوقتي' : 'Skip for now') . '</a></div>'
+            . '</p><div class="g">' . $cards . '</div><p id="err" style="color:#b91c1c" hidden></p><a href="/website-templates" style="margin-inline-end:16px">' . ($ar ? 'ابدأ بموقع جاهز من قالب' : 'Start from a ready-made site template') . '</a><a href="' . htmlspecialchars($next, ENT_QUOTES, 'UTF-8') . '">' . ($ar ? 'تخطي دلوقتي' : 'Skip for now') . '</a></div>'
             . '<script>var NEXT=' . $nextJs . ',CSRF="' . $csrf . '";document.querySelectorAll(".bt").forEach(function(b){b.addEventListener("click",function(){'
             . 'fetch("/api/activation/business-type",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","X-CSRF-Token":CSRF},body:JSON.stringify({type:b.dataset.type,csrf_token:CSRF})})'
             . '.then(function(r){return r.json()}).then(function(j){if(j&&j.success){location.href=NEXT}else{var e=document.getElementById("err");e.hidden=false;e.textContent=(j&&j.error)||"Error"}})'
