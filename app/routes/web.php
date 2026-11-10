@@ -533,3 +533,5 @@ $router->get('/app', 'OwnerAppController', 'page', ['AuthMiddleware']);
 // قوالب المواقع الجاهزة
 $router->get("/website-templates", "SiteTemplatesController", "page", ["AuthMiddleware"]);
 $router->get("/website-templates/kit/{id}", "SiteTemplatesController", "kitPage", ["AuthMiddleware"]);
+// أسعار المنافسين + اقتراحات الأسعار + المقارنة
+$router->get('/pricing-intel', 'PricingIntelController', 'page', ['AuthMiddleware']);

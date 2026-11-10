@@ -2275,3 +2275,7 @@ $router->post('/api/app/notification-prefs', 'OwnerAppController', 'savePrefs', 
 $router->get("/api/site-templates", "SiteTemplatesController", "listTemplates", ["AuthMiddleware"]);
 $router->post("/api/site-templates/create", "SiteTemplatesController", "create", ["AuthMiddleware"]);
 $router->get("/api/site-templates/{key}", "SiteTemplatesController", "preview", ["AuthMiddleware"]);
+$router->get('/api/pricing-intel/suggestions', 'PricingIntelController', 'suggestions', ['AuthMiddleware']);
+$router->get('/api/pricing-intel/compare', 'PricingIntelController', 'compare', ['AuthMiddleware']);
+$router->post('/api/pricing-intel/apply', 'PricingIntelController', 'apply', ['AuthMiddleware']);
+$router->post('/api/pricing-intel/digest', 'PricingIntelController', 'digest', ['AuthMiddleware']);

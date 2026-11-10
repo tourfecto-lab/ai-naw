@@ -91,6 +91,10 @@ return [
         'file' => 'send_monthly_report.php', 'when' => '20 9,15 1-3 * *', 'group' => 'core',
         'title' => 'التقرير الشهري للعملاء بالإيميل (يوم 1-3 من الشهر، مرة واحدة لكل عميل)', 'enabled' => true, 'max_minutes' => 20,
     ],
+    'competitor_digest' => [
+        'file' => 'send_competitor_digest.php', 'when' => '15 9 * * 1,2', 'group' => 'core',
+        'title' => 'ملخص المنافسين الأسبوعي بالإيميل (تحركات أسعار ورحلات جديدة، مرة في الأسبوع، يتخطى لو مفيش تغيير)', 'enabled' => true, 'max_minutes' => 15,
+    ],
     'billing' => [
         'file' => 'run_billing_lifecycle.php', 'when' => '0 2 * * *', 'group' => 'core',
         'title' => 'الاشتراكات: التجديد والانتهاء', 'enabled' => true, 'max_minutes' => 30,
