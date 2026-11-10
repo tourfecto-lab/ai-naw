@@ -442,7 +442,7 @@ class MonthlyReportService
     /**
      * HTML كامل بستايل inline (يشتغل في الإيميل وفي صفحة الطباعة). $print = زرار طباعة + قواعد @media print.
      */
-    public function renderHtml(array $r, bool $print = false, string $baseUrl = ''): string
+    public function renderHtml(array $r, bool $print = false, string $baseUrl = '', ?array $brand = null): string
     {
         $lang = $r['lang'] === 'en' ? 'en' : 'ar';
         $T = fn (string $ar, string $en) => $lang === 'en' ? $en : $ar;
@@ -450,6 +450,18 @@ class MonthlyReportService
         $dir = $lang === 'en' ? 'ltr' : 'rtl';
         $align = $lang === 'en' ? 'left' : 'right';
         $title = $T('تقريرك الشهري - ', 'Your monthly report - ') . $r['period']['label'];
+        // Agency white-label: ['name'=>string,'logo_url'=>?string(https),'color'=>?string(#rrggbb),'title'=>?string]
+        $brandName = $brand ? trim((string) ($brand['name'] ?? '')) : '';
+        $brandLogo = ($brand && preg_match('#^https://[^\s"\'<>]{1,480}$#',(string) ($brand['logo_url'] ?? ''))) ? (string) $brand['logo_url'] : '';
+        $brandColor = ($brand && preg_match('/^#[0-9a-fA-F]{6}$/', (string) ($brand['color'] ?? ''))) ? (string) $brand['color'] : '#1d4ed8';
+        $heading = ($brand && !empty($brand['title'])) ? (string) $brand['title'] : $T('📊 تقريرك الشهري', '📊 Your monthly report');
+        if ($brand && !empty($brand['title'])) {
+            $title = $heading . ' - ' . $r['period']['label'];
+        }
+        $brandBlock = $brand
+            ? ($brandLogo !== '' ? '<img src="' . $e($brandLogo) . '" alt="' . $e($brandName) . '" style="max-height:48px;max-width:220px;display:block;margin-bottom:6px;">' : '')
+                . '<div style="font-size:13px;font-weight:700;color:' . $brandColor . ';">' . $e($brandName) . '</div>'
+            : '<div style="font-size:12px;color:#667085;">Tourfecto</div>';
 
         $body = '';
         if (!$r['has_data']) {
@@ -494,7 +506,7 @@ class MonthlyReportService
                     'Numbers come from your Tourfecto account data. "Alongside" links two figures that moved in the same period; it does not prove one caused the other.'))
                 . '</p>';
         }
-        $btn = $baseUrl !== '' ? '<p style="text-align:center;margin:22px 0 0;"><a href="' . $e(rtrim($baseUrl, '/') . '/monthly-report') . '" style="display:inline-block;background:#1d4ed8;color:#fff;text-decoration:none;padding:11px 22px;border-radius:10px;font-weight:700;">'
+        $btn = $baseUrl !== '' ? '<p style="text-align:center;margin:22px 0 0;"><a href="' . $e(rtrim($baseUrl, '/') . '/monthly-report') . '" style="display:inline-block;background:' . ($brand ? $brandColor : '#1d4ed8') . ';color:#fff;text-decoration:none;padding:11px 22px;border-radius:10px;font-weight:700;">'
             . $e($T('افتح التقرير في لوحتك', 'Open the report in your dashboard')) . '</a></p>' : '';
 
         $printBar = $print
@@ -507,8 +519,8 @@ class MonthlyReportService
             . '<body style="font-family:Tahoma,Arial,sans-serif;color:#1d2433;">'
             . '<div dir="' . $dir . '" style="max-width:680px;margin:0 auto;padding:18px;">' . $printBar
             . '<div style="background:#fff;border-radius:16px;padding:26px;border:1px solid #e5e9f0;">'
-            . '<div style="font-size:12px;color:#667085;">Tourfecto</div>'
-            . '<h2 style="margin:4px 0 4px;font-size:22px;">' . $e($T('📊 تقريرك الشهري', '📊 Your monthly report')) . '</h2>'
+            . $brandBlock
+            . '<h2 style="margin:4px 0 4px;font-size:22px;">' . $e($heading) . '</h2>'
             . '<div style="color:#667085;margin-bottom:18px;font-size:14px;">' . $e($r['period']['label']) . ' ' . $e($T('مقارنة بـ', 'vs')) . ' ' . $e($r['period']['prev_label']) . '</div>'
             . $body . $btn
             . '</div></div></body></html>';

@@ -1124,4 +1124,7 @@ return [
     'RankTrackerReport' => dirname(__DIR__,2).'/app/Services/SeoGrowth/RankTrackerReport.php',
     'AiAnswerMonthlyCheck' => dirname(__DIR__,2).'/app/Services/SeoGrowth/AiAnswerMonthlyCheck.php',
     'InternalLinkSuggester' => dirname(__DIR__,2).'/app/Services/SeoGrowth/InternalLinkSuggester.php',
+    'AgencyHubService' => dirname(__DIR__,2).'/app/Services/WhiteLabel/AgencyHubService.php',
+    'AgencyHubController' => dirname(__DIR__,2).'/app/Controllers/AgencyHubController.php',
+    'AgencyBulkReportJob' => dirname(__DIR__,2).'/app/Jobs/AgencyBulkReportJob.php',
 ];
