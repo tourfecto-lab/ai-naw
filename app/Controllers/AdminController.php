@@ -1734,20 +1734,25 @@ class AdminController extends Controller
             $stepRows = [];
             $trendRows = [];
 
-            // أحداث الفونيل من activity_logs (لو موجود)
+            // الفونيل بالمستخدمين الفريدين داخل فترة محددة، واللي سجّلوا في الفترة دي بس (cohort)،
+            // من غير حسابات الأدمن والفريق. قبل كده كانت الأرقام أحداث (كل تحميل صفحة) طول الوقت،
+            // والإكمال عدد كل المواقع طول الوقت: نسب مختلطة ومش حقيقية.
+            $days = max(1, min(365, (int) $this->get('days', 30)));
+            $signups = 0;
+            $cohort = "SELECT id FROM users WHERE created_at >= NOW() - INTERVAL {$days} DAY AND role = 'user'";
             try {
-                $views = (int) ($this->db->query("SELECT COUNT(*) AS c FROM activity_logs WHERE module = 'onboarding' AND action = 'onboarding.viewed'")[0]['c'] ?? 0);
-                $submitted = (int) ($this->db->query("SELECT COUNT(*) AS c FROM activity_logs WHERE module = 'onboarding' AND action = 'onboarding.submitted'")[0]['c'] ?? 0);
+                $signups = (int) ($this->db->query("SELECT COUNT(*) AS c FROM ({$cohort}) c")[0]['c'] ?? 0);
+                $views = (int) ($this->db->query("SELECT COUNT(DISTINCT user_id) AS c FROM activity_logs WHERE module = 'onboarding' AND action = 'onboarding.viewed' AND user_id IN ({$cohort})")[0]['c'] ?? 0);
+                $submitted = (int) ($this->db->query("SELECT COUNT(DISTINCT user_id) AS c FROM activity_logs WHERE module = 'onboarding' AND action = 'onboarding.submitted' AND user_id IN ({$cohort})")[0]['c'] ?? 0);
             } catch (Throwable $e) {
                 // جدول activity_logs لسه مش متعمل
             }
 
-            // الاكتمال الفعلي من مواقع خلصت الـOnboarding
             try {
-                $completed = (int) ($this->db->query("SELECT COUNT(*) AS c FROM websites WHERE onboarding_completed_at IS NOT NULL")[0]['c'] ?? 0);
+                $completed = (int) ($this->db->query("SELECT COUNT(DISTINCT user_id) AS c FROM websites WHERE onboarding_completed_at IS NOT NULL AND user_id IN ({$cohort})")[0]['c'] ?? 0);
                 $avgRow = $this->db->query(
                     "SELECT AVG(TIMESTAMPDIFF(MINUTE, created_at, onboarding_completed_at)) AS a
-                     FROM websites WHERE onboarding_completed_at IS NOT NULL AND created_at IS NOT NULL AND created_at <> onboarding_completed_at"
+                     FROM websites WHERE onboarding_completed_at IS NOT NULL AND created_at IS NOT NULL AND created_at <> onboarding_completed_at AND user_id IN ({$cohort})"
                 );
                 if (!empty($avgRow) && $avgRow[0]['a'] !== null) {
                     $avgMinutes = (int) round((float) $avgRow[0]['a']);
@@ -1756,24 +1761,27 @@ class AdminController extends Controller
                 // الجدول/الأعمدة مش موجودة لسه
             }
 
-            // توزيع "أقصى خطوة" لكل مستخدم من المسودات (لو الجدول موجود)
+            // أقصى خطوة لكل مستخدم من المسودات. المسودة بتتمسح لما الإعداد يكتمل، فمن أكمل بنحسبه وصل كل الخطوات.
             try {
                 $stepRows = $this->db->query(
-                    "SELECT step, COUNT(*) AS c FROM onboarding_drafts GROUP BY step ORDER BY step ASC"
+                    "SELECT step, COUNT(*) AS c FROM onboarding_drafts WHERE user_id IN ({$cohort}) GROUP BY step ORDER BY step ASC"
                 );
+                if ($completed > 0) {
+                    $stepRows[] = ['step' => 7, 'c' => $completed];
+                }
             } catch (Throwable $e) {
                 $stepRows = [];
             }
 
-            // اتجاه 14 يوم (views vs submitted) - لو النشاط مسجّل
+            // اتجاه يومي (مستخدمين فريدين) داخل الفترة
             try {
                 $trendRows = $this->db->query(
                     "SELECT DATE(created_at) AS d,
-                            SUM(action = 'onboarding.viewed') AS views,
-                            SUM(action = 'onboarding.submitted') AS submitted
+                            COUNT(DISTINCT CASE WHEN action = 'onboarding.viewed' THEN user_id END) AS views,
+                            COUNT(DISTINCT CASE WHEN action = 'onboarding.submitted' THEN user_id END) AS submitted
                      FROM activity_logs
                      WHERE module = 'onboarding' AND action IN ('onboarding.viewed','onboarding.submitted')
-                       AND created_at >= NOW() - INTERVAL 14 DAY
+                       AND created_at >= NOW() - INTERVAL 14 DAY AND user_id IN ({$cohort})
                      GROUP BY DATE(created_at)
                      ORDER BY d ASC"
                 );
@@ -1802,6 +1810,8 @@ class AdminController extends Controller
             return $this->success([
                 'funnel' => [
                     'total_views' => $views,
+                    'signups' => $signups,
+                    'window_days' => $days,
                     'started' => $totalDrafted,
                     'submitted' => $submitted,
                     'completed' => $completed,
