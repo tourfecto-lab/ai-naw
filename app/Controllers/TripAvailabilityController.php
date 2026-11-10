@@ -64,7 +64,7 @@ class TripAvailabilityController extends Controller
         if (!$this->isAuthenticated()) {
             return $this->error('غير مسجل دخول', 401);
         }
-        $rows = $this->db->query('SELECT id, name, website_id, tour_slug FROM crm_products WHERE user_id = ? AND is_active = 1 ORDER BY name LIMIT 300', [$this->ownerId()]);
+        $rows = $this->db->query('SELECT p.id, p.name, p.website_id, p.tour_slug, w.slug AS site_slug FROM crm_products p LEFT JOIN generated_websites w ON w.id = p.website_id AND w.user_id = p.user_id WHERE p.user_id = ? AND p.is_active = 1 ORDER BY p.name LIMIT 300', [$this->ownerId()]);
         return $this->success(['products' => $rows]);
     }
 
@@ -279,11 +279,8 @@ HTML;
     function snippet() {
         const p = products.find(x => String(x.id) === pid());
         const el = document.getElementById('avSnippet');
-        if (!p || !p.website_id || !p.tour_slug) { el.textContent = 'الرحلة دي مش مربوطة بموقعك المبني على المنصة.'; return; }
-        P.fetchJSON('/api/website-builder/' + p.website_id).then(r => {
-            const slug = r && r.data && (r.data.slug || (r.data.website && r.data.website.slug));
-            el.textContent = slug ? '<script src="' + base + '/assets/js/tf-booking-widget.js" data-site="' + slug + '" data-tour="' + p.tour_slug + '" async><\/script>' : 'تعذر تحديد اسم موقعك.';
-        }).catch(() => { el.textContent = 'تعذر تجهيز الكود.'; });
+        if (!p || !p.site_slug || !p.tour_slug) { el.textContent = 'الرحلة دي مش مربوطة بموقعك المبني على المنصة.'; return; }
+        el.textContent = '<script src="' + base + '/assets/js/tf-booking-widget.js" data-site="' + p.site_slug + '" data-tour="' + p.tour_slug + '" async><\/script>';
     }
 
     async function init() {

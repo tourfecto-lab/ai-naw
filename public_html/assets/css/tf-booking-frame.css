@@ -1,0 +1,12 @@
+body{margin:0;padding:12px;font:15px/1.6 system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;color:#1b2430;background:#fff}
+h1{font-size:17px;margin:0 0 8px}
+.tf-dates{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px;margin:8px 0}
+.tf-d{border:1px solid #cfd6df;border-radius:10px;padding:6px;background:#fff;cursor:pointer;font:inherit;text-align:center}
+.tf-d small{display:block;color:#5b6676;font-size:11.5px}
+.tf-d.sel{border-color:#0a7;background:#e8f8f1}
+.tf-d[disabled]{opacity:.5;cursor:not-allowed;text-decoration:line-through}
+label{display:block;margin:8px 0;font-size:13px}
+input{width:100%;box-sizing:border-box;padding:8px;border:1px solid #cfd6df;border-radius:8px;font:inherit}
+button.tf-go{width:100%;padding:11px;border:0;border-radius:10px;background:#0a7;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+button.tf-go[disabled]{opacity:.6}
+.tf-msg{margin-top:8px;font-size:13px}.tf-err{color:#b00020}

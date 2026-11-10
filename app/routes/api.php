@@ -1930,6 +1930,16 @@ $router->post('/api/webhook/stripe', 'WebhookController', 'walletStripeWebhook')
 $router->get('/api/inventory/{productId}/calendar', 'BookingController', 'calendar', ['AuthMiddleware']);
 $router->post('/api/inventory/{productId}/bulk', 'BookingController', 'bulkInventory', ['AuthMiddleware']);
 $router->post('/api/inventory/{productId}', 'BookingController', 'setInventory', ['AuthMiddleware']);
+// توفر الرحلات (جدول أسبوعي / آخر ميعاد / ويدجت) + رحلات النهارده
+$router->get('/api/availability/products', 'TripAvailabilityController', 'products', ['AuthMiddleware']);
+$router->get('/api/availability/widget', 'TripAvailabilityController', 'widget', ['AuthMiddleware']);
+$router->post('/api/availability/widget', 'TripAvailabilityController', 'saveWidget', ['AuthMiddleware']);
+$router->get('/api/availability/{productId}', 'TripAvailabilityController', 'show', ['AuthMiddleware']);
+$router->post('/api/availability/{productId}/settings', 'TripAvailabilityController', 'saveSettings', ['AuthMiddleware']);
+$router->post('/api/availability/{productId}/weekly', 'TripAvailabilityController', 'saveWeekly', ['AuthMiddleware']);
+$router->post('/api/availability/{productId}/day', 'TripAvailabilityController', 'saveDay', ['AuthMiddleware']);
+$router->get('/api/trips/today', 'TripAvailabilityController', 'today', ['AuthMiddleware']);
+$router->get('/api/trips/today/export', 'TripAvailabilityController', 'export', ['AuthMiddleware']);
 
 // ============================================
 // التكاملات الخارجية (Integrations Center)

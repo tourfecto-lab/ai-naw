@@ -462,6 +462,10 @@ $router->get('/ticket/{token}', 'BookingTicketController', 'show');
 $router->post('/ticket/{token}/check-in', 'BookingTicketController', 'checkIn');
 $router->get('/sites/{slug}/tours/{tourSlug}/quote', 'WebsiteBuilderController', 'quoteSiteTour');
 $router->get('/sites/{slug}/rooms/{roomSlug}/quote', 'WebsiteBuilderController', 'quoteSiteRoom');
+$router->get('/sites/{slug}/tours/{tourSlug}/availability', 'EmbedBookingController', 'availability');
+$router->get('/embed/{slug}/tours/{tourSlug}', 'EmbedBookingController', 'frame');
+$router->get('/availability', 'TripAvailabilityController', 'page', ['AuthMiddleware']);
+$router->get('/trips-today', 'TripAvailabilityController', 'todayPage', ['AuthMiddleware']);
 
 $router->get('/admin/creative-studio', 'CreativeAdminController', 'index', ['AuthMiddleware','AdminMiddleware']);
 

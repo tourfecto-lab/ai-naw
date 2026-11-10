@@ -52,6 +52,10 @@ return [
         'file' => 'verify_operator_payments.php', 'when' => '*/10 * * * *', 'group' => 'core',
         'title' => 'تأكيد حجوزات اتدفعت على حساب Stripe بتاع العميل', 'enabled' => true, 'max_minutes' => 9,
     ],
+    'release_expired_holds' => [
+        'file' => 'release_expired_holds.php', 'when' => '*/5 * * * *', 'group' => 'core',
+        'title' => 'تحرير مقاعد الحجوزات المؤقتة اللي ماتدفعتش (مهلة الرحلة)', 'enabled' => true, 'max_minutes' => 5,
+    ],
     'expire_unpaid_bookings' => [
         'file' => 'expire_unpaid_bookings.php', 'when' => '*/15 * * * *', 'group' => 'core',
         'title' => 'إلغاء الحجوزات اللي ماتدفعتش ورجوع أماكنها للتوفر', 'enabled' => true, 'max_minutes' => 10,

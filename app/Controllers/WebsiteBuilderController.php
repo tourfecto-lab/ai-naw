@@ -2860,6 +2860,7 @@ HTML;
     <label class="ws-bf-label">✉️ {$this->siteUi('الإيميل')}
         <input type="email" name="customer_email" placeholder="{$this->siteUi('بريدك الإلكتروني')}" class="ws-bf-input">
     </label>
+    <div id="wsDatePicker" class="ws-date-picker"></div><script src="/assets/js/tf-site-dates.js" defer></script>
     <p id="wsBookingQuote" role="status">{$this->siteUi('اختار التاريخ والأفراد لعرض السعر الإجمالي')}.</p>
     <button type="submit" class="ws-btn" style="width:100%;">{$this->siteUi('تأكيد الحجز')}</button>
     <div id="wsBookingMsg" class="ws-booking-msg" role="status"></div>
