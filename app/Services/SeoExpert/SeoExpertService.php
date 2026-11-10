@@ -484,7 +484,8 @@ Target {$range} characters. ".($long?'Google cuts the extra text in search resul
         $notIndexed=[];foreach($snapshot['tech']['index']??[] as $ix)if(!empty($ix['ok'])&&empty($ix['indexed'])&&!empty($ix['url']))$notIndexed[$ix['url']]=true;
         $inbound=$snapshot['inbound']??[];$priority=[];$bag=[];
         foreach($items as $i=>$p){$bag[$i]=$words($p);$priority[$i]=isset($notIndexed[$p['url']])||($inbound&&($inbound[$p['page_path']]??0)<=1);}
-        $label=static fn(array $p)=>mb_substr(trim(preg_replace('/\s*[|\-–—].*$/u','',(string)($p['h1']?:$p['title']))),0,90);
+        // نقص اسم الموقع بعد الفاصل بس (" | Site" أو " - Site")؛ الشرطة جوه الكلمة (4-Day, Pick-up) متتقصش
+        $label=static function(array $p):string{$raw=trim((string)($p['h1']?:$p['title']));$cut=trim((string)preg_replace('/^(.*\S)\s+[|\x{2013}\x{2014}-]\s+[^|\x{2013}\x{2014}]*$|^(.*?)\s*\|.*$/u','$1$2',$raw));if($cut===''||mb_strlen($cut)<4)$cut=$raw;return mb_substr($cut,0,90);};
         $score=static function(int $i,int $j)use($bag,$items,$priority){$common=count(array_intersect($bag[$i],$bag[$j]));if(!$common)return 0.0;$union=count(array_unique(array_merge($bag[$i],$bag[$j])))?:1;return $common/$union+($priority[$j]?0.5:0)+($items[$j]['is_tour']?0.1:0);};
         $picks=[];
         foreach($items as $i=>$p){$scores=[];foreach($items as $j=>$q)if($j!==$i&&($sc=$score($i,$j))>0)$scores[$j]=$sc;arsort($scores);$picks[$i]=[];foreach($scores as $j=>$sc){if(count($picks[$i])>=4)break;if($label($items[$j])!=='')$picks[$i][]=$j;}}
