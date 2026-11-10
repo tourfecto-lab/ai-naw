@@ -470,6 +470,13 @@ Target {$range} characters. ".($long?'Google cuts the extra text in search resul
             else foreach($sm['sitemaps'] as $x)if(($x['errors']??0)>0){$this->task($r,'manual','seo',$home,($ar?'أخطاء في الـ sitemap: ':'Sitemap errors: ').$x['path'],$ar?'جوجل لقى '.$x['errors'].' خطأ في الملف ده. افتحه من Search Console > Sitemaps وصلّح الروابط اللي فيه (صفحات محذوفة أو بتحوّل).':'Google found '.$x['errors'].' errors. Open it in Search Console > Sitemaps and fix the listed URLs (deleted or redirecting pages).',null,null,'needs_client');break;}
         }
     }
+    /** نص رابط الصفحات المشابهة: العنوان من غير اسم الموقع بعد الفاصل (" | Site" أو " - Site")، والشرطة جوه الكلمة تفضل زي ما هي. */
+    public static function relatedLabel(array $p): string{
+        $raw=trim((string)($p['h1']?:($p['title']??'')));
+        $cut=trim((string)preg_replace('/^(.*\S)\s+[|\x{2013}\x{2014}-]\s+[^|\x{2013}\x{2014}]*$|^(.*?)\s*\|.*$/u','$1$2',$raw));
+        if($cut===''||mb_strlen($cut)<4)$cut=$raw;
+        return mb_substr($cut,0,90);
+    }
     /**
      * روابط داخلية أوتوماتيك: كل صفحة رحلة أو مقال بتربط بأقرب صفحات ليها في نفس الموقع (لحد 4).
      * الصفحات اللي جوجل مايعرفهاش أو مفيش روابط كفاية بتشاور عليها ليها أولوية، وكل واحدة منهم بتاخد رابط واحد على الأقل.
@@ -484,8 +491,8 @@ Target {$range} characters. ".($long?'Google cuts the extra text in search resul
         $notIndexed=[];foreach($snapshot['tech']['index']??[] as $ix)if(!empty($ix['ok'])&&empty($ix['indexed'])&&!empty($ix['url']))$notIndexed[$ix['url']]=true;
         $inbound=$snapshot['inbound']??[];$priority=[];$bag=[];
         foreach($items as $i=>$p){$bag[$i]=$words($p);$priority[$i]=isset($notIndexed[$p['url']])||($inbound&&($inbound[$p['page_path']]??0)<=1);}
-        // نقص اسم الموقع بعد الفاصل بس (" | Site" أو " - Site")؛ الشرطة جوه الكلمة (4-Day, Pick-up) متتقصش
-        $label=static function(array $p):string{$raw=trim((string)($p['h1']?:$p['title']));$cut=trim((string)preg_replace('/^(.*\S)\s+[|\x{2013}\x{2014}-]\s+[^|\x{2013}\x{2014}]*$|^(.*?)\s*\|.*$/u','$1$2',$raw));if($cut===''||mb_strlen($cut)<4)$cut=$raw;return mb_substr($cut,0,90);};
+        // نقص اسم الموقع بعد الفاصل بس؛ الشرطة جوه الكلمة (4-Day, Pick-up) متتقصش
+        $label=static fn(array $p):string=>self::relatedLabel($p);
         $score=static function(int $i,int $j)use($bag,$items,$priority){$common=count(array_intersect($bag[$i],$bag[$j]));if(!$common)return 0.0;$union=count(array_unique(array_merge($bag[$i],$bag[$j])))?:1;return $common/$union+($priority[$j]?0.5:0)+($items[$j]['is_tour']?0.1:0);};
         $picks=[];
         foreach($items as $i=>$p){$scores=[];foreach($items as $j=>$q)if($j!==$i&&($sc=$score($i,$j))>0)$scores[$j]=$sc;arsort($scores);$picks[$i]=[];foreach($scores as $j=>$sc){if(count($picks[$i])>=4)break;if($label($items[$j])!=='')$picks[$i][]=$j;}}

@@ -347,10 +347,17 @@ function tf_edge_fix_links( $html, $fixes ) {
 }
 }
 if ( ! function_exists( 'tf_edge_related_html' ) ) {
-function tf_edge_related_html( $links ) {
+function tf_edge_related_html( $links, $existing = '' ) {
     $h = '';
+    // الروابط اللي الصفحة فيها أصلاً (قسم "You may also like" بتاع الموقع نفسه) مانكررهاش
+    $have = array();
+    if ( is_string( $existing ) && $existing !== '' && preg_match_all( '/<a\b[^>]*\bhref\s*=\s*["\x27]([^"\x27#]+)/i', $existing, $hm ) ) {
+        foreach ( $hm[1] as $hu ) { $hp = parse_url( html_entity_decode( $hu ), PHP_URL_PATH ); if ( is_string( $hp ) ) { $have[ rtrim( $hp, '/' ) ] = true; } }
+    }
     foreach ( array_slice( (array) $links, 0, 4 ) as $l ) {
         if ( ! is_array( $l ) || empty( $l['url'] ) || empty( $l['title'] ) ) { continue; }
+        $lp = parse_url( (string) $l['url'], PHP_URL_PATH );
+        if ( is_string( $lp ) && isset( $have[ rtrim( $lp, '/' ) ] ) ) { continue; }
         $h .= '<li><a href="' . htmlspecialchars( (string) $l['url'], ENT_QUOTES, 'UTF-8' ) . '">' . htmlspecialchars( (string) $l['title'], ENT_QUOTES, 'UTF-8' ) . '</a></li>';
     }
     if ( $h === '' ) { return ''; }
@@ -382,7 +389,7 @@ add_filter( 'the_content', function ( $content ) {
     if ( ! empty( $page['link_fix'] ) && is_array( $page['link_fix'] ) ) { $content = tf_edge_fix_links( $content, $page['link_fix'] ); }
     if ( ! empty( $page['related_links'] ) && is_array( $page['related_links'] ) && strpos( $content, 'data-tf-related' ) === false ) {
         $GLOBALS['tf_edge_lang'] = get_bloginfo( 'language' );
-        $content .= tf_edge_related_html( $page['related_links'] );
+        $content .= tf_edge_related_html( $page['related_links'], $content );
     }
     return $content;
 }, 99 );
@@ -872,8 +879,10 @@ function tf_edge_buffer($html, $override = null)
             $rest = tf_edge_fix_links($rest, $r['link_fix']);
         }
         if (!empty($r['related_links']) && is_array($r['related_links']) && strpos($rest,'data-tf-related')===false) {
-            $block = tf_edge_related_html($r['related_links']);
-            if (preg_match('#</main>#i', $rest)) {
+            $block = tf_edge_related_html($r['related_links'], $rest);
+            if ($block === '') {
+                // الصفحة فيها كل الروابط دي أصلاً
+            } elseif (preg_match('#</main>#i', $rest)) {
                 $rest = preg_replace('#</main>#i', $block . '</main>', $rest, 1);
             } elseif (preg_match('#<footer\b#i', $rest)) {
                 $rest = preg_replace('#<footer\b#i', $block . '<footer', $rest, 1);
