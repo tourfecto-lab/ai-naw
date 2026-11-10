@@ -4,10 +4,10 @@ class CreativePricing
 {
     public const STORYBOARD_MAX_SCENES=6;
     /** @param bool $storyboard سكربت → فيديو: عدة لقطات فيديو بنفس الإعدادات في طلب واحد */
-    public static function quote(int $userId,string $kind,array $options,int $count=1,int $duration=8,bool $storyboard=false): array
+    public static function quote(int $userId,string $kind,array $options,int $count=1,int $duration=8,bool $storyboard=false,int $maxCount=2): array
     {
         if($storyboard){if($kind!=='video'||$count<1||$count>self::STORYBOARD_MAX_SCENES)throw new InvalidArgumentException('Invalid scene count');}
-        elseif(!in_array($kind,['image','video'],true)||!in_array($count,[1,2],true)||($kind==='video'&&$count!==1))throw new InvalidArgumentException('Invalid quantity');
+        elseif(!in_array($kind,['image','video'],true)||$count<1||$count>max(2,$maxCount)||($kind==='video'&&$count!==1))throw new InvalidArgumentException('Invalid quantity');
         $o=GenerationOptions::normalize($options,$kind==='video');
         if($o['reference_id'])ReferenceMedia::load($userId,$o['reference_id']);
         $premium=$kind==='video'&&$o['resolution']!=='720p';

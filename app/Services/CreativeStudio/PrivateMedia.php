@@ -5,6 +5,7 @@ class PrivateMedia
     public static function valid(string $path): bool{return (bool)preg_match('#^/uploads/media/[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp|mp4)$#D',$path);}
     public static function directory(): string
     {
+        $shared=CreativeStorage::sharedDirectory();if($shared!==null)return $shared;
         $dir=ROOT_PATH.'/storage/private/creative-media';
         foreach([ROOT_PATH.'/storage',ROOT_PATH.'/storage/private',$dir] as $p){if(is_link($p))throw new RuntimeException('Unsafe private storage');if(!is_dir($p)&&!mkdir($p,0700,true)&&!is_dir($p))throw new RuntimeException('Private storage unavailable');}
         return $dir;
@@ -12,7 +13,9 @@ class PrivateMedia
     public static function resolve(string $path): string
     {
         if(!self::valid($path))throw new InvalidArgumentException('Invalid asset path');$name=basename($path);
-        foreach([self::directory(),ROOT_PATH.'/public_html/uploads/media'] as $dir){$full=$dir.'/'.$name;$base=realpath($dir);$actual=realpath($full);if($base&&$actual&&dirname($actual)===$base&&is_file($actual)&&!is_link($dir)&&!is_link($full))return $actual;}
+        $dirs=array_merge([self::directory()],CreativeStorage::readDirectories(),[ROOT_PATH.'/public_html/uploads/media']);
+        foreach(array_unique($dirs) as $dir){$full=$dir.'/'.$name;$base=realpath($dir);$actual=realpath($full);if($base&&$actual&&dirname($actual)===$base&&is_file($actual)&&!is_link($dir)&&!is_link($full))return $actual;}
+        $restored=CreativeStorage::hydrate($name);if($restored!==null)return $restored;
         throw new RuntimeException('Asset unavailable');
     }
     /** هل الملف موجود فعلًا على قرص السيرفر ده؟ (الصف في الداتابيز لوحده مايكفيش: المخزن الخاص مرتبط بمجلد الموقع) */

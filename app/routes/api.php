@@ -2285,3 +2285,18 @@ $router->get('/api/pricing-intel/suggestions', 'PricingIntelController', 'sugges
 $router->get('/api/pricing-intel/compare', 'PricingIntelController', 'compare', ['AuthMiddleware']);
 $router->post('/api/pricing-intel/apply', 'PricingIntelController', 'apply', ['AuthMiddleware']);
 $router->post('/api/pricing-intel/digest', 'PricingIntelController', 'digest', ['AuthMiddleware']);
+// Creative Studio roadmap 13: brand kit, templates, batch, cost log, missing files
+$router->get('/api/creative-studio/brand-kit', 'CreativeStudioController', 'brandKit', ['AuthMiddleware']);
+$router->post('/api/creative-studio/brand-kit', 'CreativeStudioController', 'saveBrandKit', ['AuthMiddleware']);
+$router->post('/api/creative-studio/brand-kit/logo', 'CreativeStudioController', 'uploadBrandLogo', ['AuthMiddleware']);
+$router->post('/api/creative-studio/brand-kit/logo/delete', 'CreativeStudioController', 'deleteBrandLogo', ['AuthMiddleware']);
+$router->get('/api/creative-studio/brand-kit/logo', 'CreativeStudioController', 'brandLogo', ['AuthMiddleware']);
+$router->get('/api/creative-studio/templates', 'CreativeStudioController', 'listTemplates', ['AuthMiddleware']);
+$router->post('/api/creative-studio/templates/render', 'CreativeStudioController', 'renderTemplate', ['AuthMiddleware']);
+$router->post('/api/creative-studio/batch/quote', 'CreativeStudioController', 'batchQuote', ['AuthMiddleware']);
+$router->post('/api/creative-studio/batch', 'CreativeStudioController', 'requestBatch', ['AuthMiddleware']);
+$router->get('/api/creative-studio/costs', 'CreativeStudioController', 'costLog', ['AuthMiddleware']);
+$router->get('/api/creative-studio/missing-files', 'CreativeStudioController', 'missingFiles', ['AuthMiddleware']);
+$router->post('/api/creative-studio/missing-files/{id}/quote', 'CreativeStudioController', 'missingFileQuote', ['AuthMiddleware']);
+$router->post('/api/creative-studio/missing-files/{id}/regenerate', 'CreativeStudioController', 'missingFileRegenerate', ['AuthMiddleware']);
+$router->post('/api/creative-studio/missing-files/{id}/remove', 'CreativeStudioController', 'missingFileRemove', ['AuthMiddleware']);

@@ -536,3 +536,4 @@ $router->get("/website-templates", "SiteTemplatesController", "page", ["AuthMidd
 $router->get("/website-templates/kit/{id}", "SiteTemplatesController", "kitPage", ["AuthMiddleware"]);
 // أسعار المنافسين + اقتراحات الأسعار + المقارنة
 $router->get('/pricing-intel', 'PricingIntelController', 'page', ['AuthMiddleware']);
+$router->get('/creative-studio/kit', 'CreativeStudioController', 'kitPage', ['AuthMiddleware']);

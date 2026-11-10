@@ -1135,4 +1135,11 @@ return [
     'AgencyHubService' => dirname(__DIR__,2).'/app/Services/WhiteLabel/AgencyHubService.php',
     'AgencyHubController' => dirname(__DIR__,2).'/app/Controllers/AgencyHubController.php',
     'AgencyBulkReportJob' => dirname(__DIR__,2).'/app/Jobs/AgencyBulkReportJob.php',
+    'CreativeObjectStore' => dirname(__DIR__,2).'/app/Services/CreativeStudio/CreativeObjectStore.php',
+    'CreativeStorage' => dirname(__DIR__,2).'/app/Services/CreativeStudio/CreativeStorage.php',
+    'CreativeBrandKit' => dirname(__DIR__,2).'/app/Services/CreativeStudio/CreativeBrandKit.php',
+    'CreativeTemplates' => dirname(__DIR__,2).'/app/Services/CreativeStudio/CreativeTemplates.php',
+    'CreativeCostLog' => dirname(__DIR__,2).'/app/Services/CreativeStudio/CreativeCostLog.php',
+    'CreativeBatch' => dirname(__DIR__,2).'/app/Services/CreativeStudio/CreativeBatch.php',
+    'CreativeMissingFiles' => dirname(__DIR__,2).'/app/Services/CreativeStudio/CreativeMissingFiles.php',
 ];
