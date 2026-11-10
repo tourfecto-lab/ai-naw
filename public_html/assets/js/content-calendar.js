@@ -33,6 +33,9 @@
         planned: ['', t('مجدول', 'Scheduled')],
         writing: ['blue', t('بيتكتب دلوقتي', 'Being written')],
         written: ['blue', t('اتكتب — جاهز للمعاينة', 'Written — ready to preview')],
+        approved: ['green', t('اتوافق عليه — جاهز للجدولة', 'Approved — ready to schedule')],
+        needs_reapproval: ['red', t('اتعدّل بعد الموافقة — محتاج موافقة تاني', 'Edited after approval — needs re-approval')],
+        scheduled: ['blue', t('مجدول للنشر', 'Scheduled to publish')],
         published: ['green', t('اتنشر ✓', 'Published ✓')],
         failed: ['red', t('ماتكتبش', 'Not written')],
     };
@@ -92,6 +95,7 @@
                     : (i.state === 'failed' ? `<button type="button" class="p-btn primary xs" data-retry>🔁 ${t('جرّب تاني', 'Try again')}</button>` : '')
                       + (i.article_id ? `<button type="button" class="p-btn primary xs" data-preview>👁 ${t('معاينة', 'Preview')}</button>` : '')
                       + (i.url ? `<a class="p-btn outline xs" href="${esc(i.url)}" target="_blank" rel="noopener">${t('افتح المقال', 'Open article')} ↗</a>` : '')
+                      + (i.article_id && !i.url && ['written', 'approved', 'needs_reapproval', 'scheduled'].includes(i.state) ? `<a class="p-btn primary xs" href="/content-plus?article=${i.article_id}">✅ ${t('وافق وجدول', 'Approve and schedule')}</a>` : '')
                       + (i.article_id && !i.url ? `<a class="p-btn outline xs" href="/ai/articles">${t('عدّل في المقالات', 'Edit in Articles')}</a>` : '')}</div>
             </div></article>`;
     }

@@ -1689,6 +1689,16 @@ $router->post('/webhooks/email/delivery-status/{user_id}', 'WebhookController', 
 // عمدًا (نموذج عام). حماية الإساءة: RateLimitMiddleware العام + تحقق بريد.
 $router->post('/webhooks/email/subscribe', 'EmailMarketingController', 'publicSubscribe', []);
 $router->get('/webhooks/email/confirm/{token}', 'EmailMarketingController', 'publicConfirmOptin', []);
+// Content+ (roadmap 5): public blog newsletter signup (honeypot + rate limit + double opt-in), approval, repurpose, translate, decay
+$router->post('/webhooks/blog-subscribe', 'ContentPlusController', 'publicSubscribe', []);
+$router->get('/api/content-plus/articles/{site}', 'ContentPlusController', 'articles', ['AuthMiddleware']);
+$router->get('/api/content-plus/decay/{site}', 'ContentPlusController', 'decay', ['AuthMiddleware']);
+$router->get('/api/content-plus/article/{id}', 'ContentPlusController', 'show', ['AuthMiddleware']);
+$router->get('/api/content-plus/article/{id}/preview', 'ContentPlusController', 'preview', ['AuthMiddleware']);
+$router->post('/api/content-plus/article/{id}/approve', 'ContentPlusController', 'approve', ['AuthMiddleware']);
+$router->post('/api/content-plus/article/{id}/revoke', 'ContentPlusController', 'revoke', ['AuthMiddleware']);
+$router->post('/api/content-plus/article/{id}/repurpose', 'ContentPlusController', 'repurpose', ['AuthMiddleware']);
+$router->post('/api/content-plus/article/{id}/translate', 'ContentPlusController', 'translate', ['AuthMiddleware']);
 
 // ============================================
 // AI Chat Platform - Knowledge Base (بند 4 + 13 Brand Voice)

@@ -116,6 +116,7 @@ $router->get('/website-optimizer', 'WebsiteOptimizerController', 'index', ['Auth
 $router->get('/auto-seo', 'AutoSeoController', 'index', ['AuthMiddleware']);
 $router->get('/seo-content', 'SeoContentController', 'index', ['AuthMiddleware']);
 $router->get('/content-calendar', 'ContentCalendarController', 'index', ['AuthMiddleware']);
+$router->get('/content-plus', 'ContentPlusController', 'index', ['AuthMiddleware']);
 $router->get('/competitor-monitoring', 'CompetitorMonitoringController', 'index', ['AuthMiddleware']);
 
 // ============================================

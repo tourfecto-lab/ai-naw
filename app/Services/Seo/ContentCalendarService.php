@@ -66,7 +66,7 @@ class ContentCalendarService
     public function items(int $websiteId): array
     {
         $rows = $this->db->query(
-            "SELECT c.*, i.status AS item_status, i.error_message AS item_error, i.article_id, a.status AS article_status, a.published_url, " . (self::imageCols() ? 'a.featured_image_path' : 'NULL AS featured_image_path') . "
+            "SELECT c.*, i.status AS item_status, i.error_message AS item_error, i.article_id, a.status AS article_status, a.scheduled_at AS article_scheduled_at, a.published_url, " . (self::imageCols() ? 'a.featured_image_path' : 'NULL AS featured_image_path') . "
                FROM content_calendar c
                LEFT JOIN seo_content_items i ON i.id = c.seo_item_id
                LEFT JOIN ai_articles a ON a.id = i.article_id
@@ -81,7 +81,8 @@ class ContentCalendarService
                 $state = match (true) {
                     ($r['article_status'] ?? '') === 'published' || in_array($r['item_status'], ['indexed', 'published'], true) => 'published',
                     $r['item_status'] === 'failed' => 'failed',
-                    $r['item_status'] === 'generated' => 'written',
+                    ($r['article_status'] ?? '') === 'scheduled' => 'scheduled',
+                    $r['item_status'] === 'generated' => $this->writtenState((int) ($r['article_id'] ?? 0)),
                     default => 'writing',
                 };
             }
@@ -98,6 +99,23 @@ class ContentCalendarService
             ];
         }
         return $out;
+    }
+
+    /** مقال اتكتب: مسودة / موافق عليه / اتعدّل بعد الموافقة (محتاج موافقة تاني). لو جدول الموافقات مش موجود يفضل «written» زي الأول. */
+    private function writtenState(int $articleId): string
+    {
+        if ($articleId <= 0 || !class_exists('ArticleWorkflowService')) return 'written';
+        try {
+            $row = $this->db->query('SELECT * FROM ai_articles WHERE id = ? LIMIT 1', [$articleId])[0] ?? null;
+            if (!$row) return 'written';
+            return match ((new ArticleWorkflowService($this->db))->state($row)['state']) {
+                'approved' => 'approved',
+                'needs_reapproval' => 'needs_reapproval',
+                default => 'written',
+            };
+        } catch (Throwable $e) {
+            return 'written';
+        }
     }
 
     /** أعمدة صورة المقال موجودة على السيرفر ده؟ (لو مش موجودة الـSELECT كله كان هيرجع فاضي بصمت) */

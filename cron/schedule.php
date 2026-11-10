@@ -136,6 +136,10 @@ return [
         'file' => 'seo_content_engine.php', 'when' => '*/15 * * * *', 'group' => 'seo',
         'title' => 'كتابة المقالات ونشرها', 'enabled' => true, 'max_minutes' => 30,
     ],
+    'publish_due_articles' => [
+        'file' => 'publish_due_articles.php', 'when' => '*/5 * * * *', 'group' => 'seo',
+        'title' => 'نشر المقالات المجدولة المستحقة (احتياطي للطابور؛ بيحترم الموافقة ومابينشرش مقال اتعدّل بعد الموافقة)', 'enabled' => true, 'max_minutes' => 5,
+    ],
     'gbp_background_sync' => ['file'=>'gbp_enqueue_background_sync.php','when'=>'0 */6 * * *','group'=>'reputation','title'=>'GBP background sync','enabled'=>true,'max_minutes'=>5],
     'seo_sitemap_sync' => ['file'=>'seo_sitemap_sync.php','when'=>'40 * * * *','group'=>'seo','title'=>'Opted-in Search Console sitemap sync','enabled'=>true,'max_minutes'=>15],
     'seo_auto_impact' => ['file'=>'seo_auto_impact.php','when'=>'*/10 * * * *','group'=>'seo','title'=>'Automatic SEO task impact monitors','enabled'=>true,'max_minutes'=>5],

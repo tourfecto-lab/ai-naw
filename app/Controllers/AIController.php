@@ -3274,6 +3274,11 @@ JS;
             return $this->error('المقال لازم يكون جاهز (مش قيد التوليد أو منشور بالفعل) عشان تجدوله', 422);
         }
 
+        // الموافقة قبل الجدولة: مقال ماوافقتش عليه (أو اتعدّل بعد الموافقة) مايتجدولش. المعاينة والموافقة من /content-plus
+        if (class_exists('ArticleWorkflowService') && !(new ArticleWorkflowService())->isApprovalCurrent((int) $article->getAttribute('id'))) {
+            return $this->error('عاين المقال ووافق عليه الأول (لو اتعدّل بعد الموافقة لازم توافق تاني) وبعدين جدوله', 409, ['needs_approval' => true]);
+        }
+
         $scheduledAtRaw = (string) $this->get('scheduled_at', '');
         $timestamp = $scheduledAtRaw ? strtotime($scheduledAtRaw) : false;
         if (!$timestamp) {

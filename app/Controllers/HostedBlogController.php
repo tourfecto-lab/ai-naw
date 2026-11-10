@@ -157,11 +157,27 @@ class HostedBlogController extends Controller
             + ($p['image_url'] ? ['image' => $p['image_url']] : []);
         $head = '<script type="application/ld+json">' . json_encode($ld, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) . '</script>'
             . '<meta property="og:type" content="article">' . ($p['image_url'] ? '<meta property="og:image" content="' . self::e($p['image_url']) . '">' : '');
+        // hreflang between this article and its published translations (only when at least two variants are live)
+        $signup = '';
+        try {
+            if (!empty($p['article_id']) && class_exists('ArticleTranslationService')) {
+                $base = HostedBlogService::baseUrl($blog);
+                $head .= ArticleTranslationService::hreflangTags((new ArticleTranslationService())->hreflangFor((int) $p['article_id'], function (int $aid) use ($svc, $site, $base): ?string {
+                    $row = \Database::getInstance()->query('SELECT slug FROM hosted_blog_posts WHERE website_id = ? AND article_id = ? LIMIT 1', [(int) $site['id'], $aid])[0] ?? null;
+                    return $row ? $base . '/' . rawurlencode($row['slug']) : null;
+                }));
+            }
+            if (class_exists('BlogSignupService')) {
+                $signup = BlogSignupService::boxHtml((string) $blog['handle'], $lang === 'ar' ? 'ar' : 'en', rtrim(defined('APP_URL') ? (string) APP_URL : '', '/') . '/webhooks/blog-subscribe');
+            }
+        } catch (Throwable $e) {
+            error_log('[HostedBlogController] hreflang/signup skipped: ' . $e->getMessage());
+        }
         $body = '<article class="hb-art"><a class="hb-back" href="' . self::e($local ?: '/') . '">' . self::arrow($lang, 'back') . ' ' . $T['home'] . '</a>'
             . '<h1 dir="auto">' . self::e($p['title']) . '</h1><div class="hb-meta">' . self::e(self::date($p['published_at'], $lang)) . ' · ' . self::minutes(strlen($p['html'])) . ' ' . $T['min'] . '</div>'
             . ($p['image_url'] ? '<img class="hb-cover" src="' . self::e($p['image_url']) . '" alt="' . self::e($p['title']) . '" width="1200" height="675" fetchpriority="high" decoding="async">' : '')
             . '<div class="hb-body" dir="auto">' . self::lazyImages((string) $p['html']) . '</div>'
-            . '<aside class="hb-cta"><div><b>' . $T['cta_t'] . '</b><p>' . $T['cta_b'] . '</p></div><a href="' . self::e(self::utm((string) $site['main_url'], 'article_cta')) . '">' . $T['cta'] . ' →</a></aside></article>';
+            . '<aside class="hb-cta"><div><b>' . $T['cta_t'] . '</b><p>' . $T['cta_b'] . '</p></div><a href="' . self::e(self::utm((string) $site['main_url'], 'article_cta')) . '">' . $T['cta'] . ' →</a></aside>' . $signup . '</article>';
         if ($more) $body .= '<h2 class="hb-h">' . $T['more'] . '</h2><div class="hb-grid">' . implode('', array_map(fn ($x) => $this->card($x, $local, $lang), array_slice($more, 0, 3))) . '</div>';
         $this->page($blog, $site, $lang, $p['title'] . ' | ' . $site['name'], $desc, $canon, $body, $head);
     }
