@@ -42,6 +42,18 @@
         return false;
     };
     const run = async (btn, fn) => { if (btn) btn.disabled = true; try { await fn(); } catch (e) { toast(e.message, true); } finally { if (btn) btn.disabled = false; } };
+    const COMPLIANCE_REASON_TXT = {
+        no_email: 'من غير إيميل', objected: 'اعترضت أو طلبت التوقف', no_postal_address: 'عنوان الشركة ناقص في الإعدادات',
+        casl_needs_opt_in: 'كندا: محتاجة موافقة مسجّلة', country_needs_opt_in: 'ألمانيا/النمسا: محتاجة موافقة مسجّلة',
+        region_basis_not_confirmed: 'الأساس القانوني لمنطقتها لسه مش مؤكد', personal_email_needs_opt_in: 'إيميل شخص مش إيميل عام للشركة (محتاج موافقة برّه أمريكا)',
+    };
+    // لما الموافقة الجماعية ترجع صفر: نوري السبب بدل ما نسيب الأدمن يفتكر إنها اتعلقت من غير سبب
+    const blockedToast = (r, label) => {
+        const b = r.blocked || {};
+        const keys = Object.keys(b).sort((x, y) => b[y] - b[x]).slice(0, 3);
+        if (!keys.length) return `اتوافق على 0 ${label} - مفيش ${label} جاهزة دلوقتي.`;
+        return `اتوافق على 0 ${label} - كلها ممنوعة بالبوابة القانونية: ` + keys.map(k => `${COMPLIANCE_REASON_TXT[k] || k} (${b[k]})`).join('، ') + '. راجعي AI CEO ← العملاء المحتملين والمبيعات.';
+    };
     const v = id => root.querySelector('#' + id);
     const tested = () => { try { return !!localStorage.getItem('gr-tested'); } catch (e) { return false; } };
 
@@ -407,12 +419,12 @@ ${cs.length ? `<div class="gr-scroll"><table class="gr-table"><thead><tr><th>ا�
                 toast(`اتفحص ${r.scanned} شركة واتحدد احتياجها. ${data.stats.unscanned ? 'لسه ' + data.stats.unscanned + '، اضغط تاني أو سيبها للتشغيل التلقائي.' : ''}`);
             });
             if (t.dataset.approveTours !== undefined) return run(t, async () => {
-                if (!confirm(`توافق على أول رسالة لـ ${data.stats.awaiting_tours} شركة رحلات؟ هتتبعت بالحد اليومي وفي مواعيد العمل، والسبا والملاهي والمطاعم والنقل هيفضلوا مستنيين.`)) return;
-                const r = await api('/api/admin/growth/approve', { all: true, tours_only: true }); await reload(); toast(`اتوافق على ${r.approved} شركة رحلات ✅`);
+                if (!armTwice(t, `اضغط تاني: توافق على أول رسالة لـ ${data.stats.awaiting_tours} شركة رحلات`)) return;
+                const r = await api('/api/admin/growth/approve', { all: true, tours_only: true }); await reload(); toast(r.approved ? `اتوافق على ${r.approved} شركة رحلات ✅` : blockedToast(r, 'شركة رحلات'));
             });
             if (t.dataset.approveAll !== undefined) return run(t, async () => {
-                if (!confirm(`توافق على أول رسالة لـ ${data.stats.awaiting_approval} شركة؟ هتتبعت بالحد اليومي وفي مواعيد العمل. الأحسن تعمل معاينة لكام واحدة الأول.`)) return;
-                const r = await api('/api/admin/growth/approve', { all: true }); await reload(); toast(`اتوافق على ${r.approved} شركة ✅`);
+                if (!armTwice(t, `اضغط تاني: توافق على أول رسالة لـ ${data.stats.awaiting_approval} شركة`)) return;
+                const r = await api('/api/admin/growth/approve', { all: true }); await reload(); toast(r.approved ? `اتوافق على ${r.approved} شركة ✅` : blockedToast(r, 'شركة'));
             });
             if (t.dataset.senderAdd !== undefined) return run(t, async () => {
                 const g = id => (document.getElementById(id)?.value || '').trim();

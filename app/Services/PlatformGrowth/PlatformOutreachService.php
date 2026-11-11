@@ -2780,8 +2780,12 @@ class PlatformOutreachService
     /** تصنيفات TripAdvisor/Google اللي معناها شركة رحلات (مش سبا ولا ملاهي ولا مطعم ولا نقل) */
     public const TOUR_CATEGORY_SQL = "(LOWER(COALESCE(category,'')) LIKE '%tour%' OR LOWER(COALESCE(category,'')) LIKE '%travel agen%' OR LOWER(COALESCE(category,'')) LIKE '%excursion%' OR LOWER(COALESCE(category,'')) LIKE '%safari%' OR LOWER(COALESCE(category,'')) LIKE '%cruise%')";
 
-    public function approve(array $ids, bool $allScanned = false, string $country = '', bool $toursOnly = false): int
+    /**
+     * @param array<string,int>|null $blocked خرج: لو اتبعت، بيتملى بتلخيص أسباب رفض البوابة القانونية لغير اللي اتوافق عليهم (reason => عدد)
+     */
+    public function approve(array $ids, bool $allScanned = false, string $country = '', bool $toursOnly = false, ?array &$blocked = null): int
     {
+        $blocked = [];
         if ($allScanned) {
             $pending = "approved=0 AND step=0 AND status='new' AND track IS NOT NULL AND email IS NOT NULL" . ($toursOnly ? ' AND ' . self::TOUR_CATEGORY_SQL : '');
             $ids = preg_match('/^[A-Z]{2}$/', $country)
@@ -2806,7 +2810,9 @@ class PlatformOutreachService
         // AI CEO: البوابة القانونية لكل سوق (SalesCompliance). أي خطأ = مفيش موافقة (نقفل مش نفتح)
         if ($ids && class_exists('SalesEngine')) {
             try {
-                $ids = (new SalesEngine())->compliantIds($ids);
+                $b = (new SalesEngine())->complianceBreakdown($ids);
+                $ids = $b['ok'];
+                $blocked = $b['blocked'];
             } catch (Throwable $e) {
                 Logger::warning('Outreach approval blocked: compliance check failed', ['error' => $e->getMessage()]);
                 return 0;

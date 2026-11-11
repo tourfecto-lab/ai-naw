@@ -70,8 +70,10 @@ final class SalesEngineIntegrationTest extends TestCase
         // من غير تأكيد المنطقة: ولا واحدة
         $this->assertSame(0, (new PlatformOutreachService())->approve([$us, $fr]));
         $eng->saveSettings(['basis_us' => true, 'basis_eu' => true]);
-        // أمريكا تعدّي؛ فرنسا إيميل شخصي فلأ
-        $this->assertSame(1, (new PlatformOutreachService())->approve([$us, $fr]));
+        // أمريكا تعدّي؛ فرنسا إيميل شخصي فلأ - وبيرجّع كمان ليه (عشان الأدمن يفهم السبب لما العدد يطلع 0 أو أقل من المتوقع)
+        $blocked = null;
+        $this->assertSame(1, (new PlatformOutreachService())->approve([$us, $fr], false, '', false, $blocked));
+        $this->assertSame(['personal_email_needs_opt_in' => 1], $blocked);
         $this->assertSame(1, $this->approved($us));
         $this->assertSame(0, $this->approved($fr));
         $q = $eng->approvalQueue(100);

@@ -892,6 +892,14 @@ class PlatformOutreachController extends Controller
         return $this->success(['scanned' => $this->service()->scan(20, 80)]);
     }
 
+    /** أسباب رفض البوابة القانونية (SalesCompliance) بالعربي، لإظهارها للأدمن لما الموافقة الجماعية ترجع صفر */
+    private const COMPLIANCE_REASON_TEXT_AR = [
+        'no_email' => 'من غير إيميل', 'objected' => 'اعترضت أو طلبت التوقف', 'no_postal_address' => 'عنوان الشركة البريدي ناقص في إعدادات الإيميل',
+        'casl_needs_opt_in' => 'كندا: محتاجة موافقة مسجّلة (CASL)', 'country_needs_opt_in' => 'ألمانيا/النمسا: محتاجة موافقة مسجّلة',
+        'region_basis_not_confirmed' => 'الأساس القانوني لمنطقتها لسه مش مؤكد (AI CEO ← العملاء المحتملين والمبيعات)',
+        'personal_email_needs_opt_in' => 'إيميل شخص مش إيميل عام للشركة (برّه أمريكا محتاج موافقة مسجّلة)',
+    ];
+
     /** POST /api/admin/growth/approve - {ids:[..]} أو {all:true} */
     public function approve(array $params = []): array
     {
@@ -899,8 +907,18 @@ class PlatformOutreachController extends Controller
             return $e;
         }
         $ids = $this->get('ids', []);
-        $n = $this->service()->approve(is_array($ids) ? $ids : [], (bool) $this->get('all', false), strtoupper((string) $this->get('country', '')), (bool) $this->get('tours_only', false));
-        return $this->success(['approved' => $n], 'اتوافق على ' . $n . ' شركة');
+        $blocked = [];
+        $n = $this->service()->approve(is_array($ids) ? $ids : [], (bool) $this->get('all', false), strtoupper((string) $this->get('country', '')), (bool) $this->get('tours_only', false), $blocked);
+        $msg = 'اتوافق على ' . $n . ' شركة';
+        if ($n === 0 && $blocked) {
+            arsort($blocked);
+            $texts = [];
+            foreach (array_slice($blocked, 0, 3, true) as $reason => $count) {
+                $texts[] = (self::COMPLIANCE_REASON_TEXT_AR[$reason] ?? $reason) . ' (' . $count . ')';
+            }
+            $msg = 'اتوافق على 0 شركة - كلها ممنوعة بالبوابة القانونية: ' . implode('، ', $texts) . '.';
+        }
+        return $this->success(['approved' => $n, 'blocked' => $blocked], $msg);
     }
 
     /** GET /api/admin/growth/leads/{id}/preview - الرسالة الجاية للشركة دي بالظبط */

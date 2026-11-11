@@ -95,14 +95,32 @@ final class SalesEngine
     /** للموافقة في تسويق المنصة: يرجّع بس الشركات اللي مسموح نبعتلها أول رسالة */
     public function compliantIds(array $ids): array
     {
+        return $this->complianceBreakdown($ids)['ok'];
+    }
+
+    /**
+     * زي compliantIds بس بيرجّع كمان تلخيص أسباب رفض غير المسموح بيهم (reason => عدد) - عشان لو رجعوا صفر
+     * نقدر نوري ليه، مش بس نقول "اتوافق على 0 شركة" من غير سبب.
+     * @return array{ok:list<int>, blocked:array<string,int>}
+     */
+    public function complianceBreakdown(array $ids): array
+    {
         $ids = array_values(array_filter(array_map('intval', $ids)));
-        if (!$ids) return [];
+        if (!$ids) return ['ok' => [], 'blocked' => []];
         $s = $this->settings();
         $rows = $this->db->query('SELECT id, email, country, status FROM platform_leads WHERE id IN (' . implode(',', $ids) . ')') ?: [];
         $consent = $this->consentFor($ids);
         $ok = [];
-        foreach ($rows as $r) if (SalesCompliance::evaluate($r, $s['basis'], $consent[(int) $r['id']] ?? [], $s['has_address'])['ok']) $ok[] = (int) $r['id'];
-        return $ok;
+        $blocked = [];
+        foreach ($rows as $r) {
+            $ev = SalesCompliance::evaluate($r, $s['basis'], $consent[(int) $r['id']] ?? [], $s['has_address']);
+            if ($ev['ok']) {
+                $ok[] = (int) $r['id'];
+            } else {
+                foreach ($ev['reasons'] as $reason) $blocked[$reason] = ($blocked[$reason] ?? 0) + 1;
+            }
+        }
+        return ['ok' => $ok, 'blocked' => $blocked];
     }
 
     /** الشركات المستنية موافقة قبل أول رسالة، مع حكم البوابة وملاءمتها للعميل المثالي */
