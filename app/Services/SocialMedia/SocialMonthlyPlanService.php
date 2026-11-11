@@ -314,7 +314,10 @@ class SocialMonthlyPlanService
     }
     /** صفحات فيسبوك/إنستجرام المربوطة والشغالة للموقع */
     public function connectedPageIds(int $uid,int $wid): array {
-        return array_map('intval',$this->q("SELECT c.id FROM platform_connections c JOIN websites w ON w.id=c.website_id WHERE w.user_id=? AND c.website_id=? AND c.platform IN ('facebook','instagram') AND c.status='connected' AND c.access_token IS NOT NULL AND c.access_token<>'' ORDER BY c.id LIMIT 4",[$uid,$wid])->fetchAll(PDO::FETCH_COLUMN));
+        $ids=array_map('intval',$this->q("SELECT c.id FROM platform_connections c JOIN websites w ON w.id=c.website_id WHERE w.user_id=? AND c.website_id=? AND c.platform IN ('facebook','instagram') AND c.status='connected' AND c.access_token IS NOT NULL AND c.access_token<>'' ORDER BY c.id",[$uid,$wid])->fetchAll(PDO::FETCH_COLUMN));
+        // الصفحات اللي العميل أوقفها من تبويب «الحسابات» ماتتختارش (كانت بتتختار وبعدين الخطة تفشل بـ «حساب موقوف»)
+        $off=class_exists('SocialAccounts')?SocialAccounts::inactiveIds($uid):[];
+        return array_slice(array_values(array_diff($ids,$off)),0,4);
     }
     /** الشهر اللي العميل غالبًا هيخطط له: الحالي لحد يوم 19، وبعدها الشهر الجاي */
     public static function planningMonth(?DateTimeImmutable $now=null): string {
