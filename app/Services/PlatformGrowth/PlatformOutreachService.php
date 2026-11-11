@@ -2000,8 +2000,15 @@ class PlatformOutreachService
         }
         $res = ['sent' => 0, 'failed' => 0, 'reason' => null, 'enriched' => 0];
         if ($set['enabled'] !== '1' && !$force) {
-            $res['reason'] = 'disabled';
-            return $res;
+            // اتوقف قبل كدة بسبب الارتداد بس دلوقتي النسبة بقت آمنة (القائمة اتنضفت/الوقت عدّى): رجّعه لوحده من غير تدخل بشري
+            if ($this->settings->get('outreach_paused_reason', '') === 'bounces' && !$this->tooManyBounces()) {
+                $this->settings->set('outreach_enabled', '1');
+                $this->settings->set('outreach_paused_reason', '');
+                $set['enabled'] = '1';
+            } else {
+                $res['reason'] = 'disabled';
+                return $res;
+            }
         }
         if (!$force && !$this->inWindow($set)) {
             $res['reason'] = 'outside_hours';

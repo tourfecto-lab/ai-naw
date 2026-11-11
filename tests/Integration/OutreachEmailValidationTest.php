@@ -41,6 +41,7 @@ final class OutreachEmailValidationTest extends TestCase
 
     private function clean(): void
     {
+        $this->db->query("DELETE FROM platform_lead_messages WHERE lead_id IN (SELECT id FROM platform_leads WHERE domain LIKE '%.evtest.example')");
         $this->db->query("DELETE FROM platform_leads WHERE domain LIKE '%.evtest.example'");
         $this->db->query("DELETE FROM platform_email_suppression WHERE email LIKE '%@%.evtest.example'");
         $this->db->query("DELETE FROM platform_mx_cache WHERE domain LIKE '%.evtest.example'");
@@ -277,5 +278,38 @@ final class OutreachEmailValidationTest extends TestCase
         $bp = $this->svc()->bounceProtection();
         foreach (['sent', 'bounced', 'rate', 'limit', 'tripped', 'suppressed'] as $k) $this->assertArrayHasKey($k, $bp);
         $this->assertSame(8.0, $bp['limit']);
+    }
+
+    /**
+     * قبل الإصلاح: لما وقاطع الارتداد يوقف الإرسال، run() كانت بترجع 'disabled' من أول سطر من غير ما تتأكد تاني
+     * إن النسبة بقت آمنة، فالإرسال يفضل واقف لحد ما مشرف يدوس "شغّل الإرسال" بإيده - وده اللي كان بيحصل فعليًا
+     * في الإنتاج بعد ما القائمة بتتنضف. دلوقتي run() لازم ترجّعه لوحدها لو النسبة بقت آمنة.
+     */
+    public function testRunAutoResumesAfterBouncePauseOnceTheRateIsSafeAgain(): void
+    {
+        $this->settings->set('outreach_enabled', '0');
+        $this->settings->set('outreach_paused_reason', 'bounces');
+        $svc = $this->svc();
+        // جدول الاختبار فاضي من ارتدادات حقيقية فالنسبة آمنة أصلًا (sent < 30 يعني tooManyBounces() ترجع false دايمًا)
+        $svc->run();
+        $this->assertSame('1', $this->settings->get('outreach_enabled'));
+        $this->assertSame('', $this->settings->get('outreach_paused_reason'));
+    }
+
+    public function testRunStaysPausedWhenBounceRateIsStillUnsafe(): void
+    {
+        $this->settings->set('outreach_enabled', '0');
+        $this->settings->set('outreach_paused_reason', 'bounces');
+        $id = $this->lead('Bulk Sender', 'EG', 'info@bulksender.evtest.example');
+        for ($i = 0; $i < 30; $i++) {
+            $this->db->query("INSERT INTO platform_lead_messages(lead_id,step,subject,status,sent_at) VALUES(?,1,'t','sent',NOW())", [$id]);
+        }
+        for ($i = 0; $i < 3; $i++) {
+            $this->lead('Bounced ' . $i, 'EG', 'info@bounced' . $i . '.evtest.example', 'bounced');
+        }
+        $svc = $this->svc();
+        $res = $svc->run();
+        $this->assertSame('0', $this->settings->get('outreach_enabled'));
+        $this->assertSame('disabled', $res['reason']);
     }
 }
