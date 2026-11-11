@@ -69,7 +69,7 @@ final class OutreachDeskTest extends TestCase
         $ids = fn (array $r) => array_column($r, 'id');
         $sara = $this->svc->reportOpenAlerts(['user_id' => 7001, 'name' => 'Sara']);
         $this->assertContains($mine, $ids($sara));
-        $this->assertContains($free, $ids($sara), 'a company nobody has claimed is visible to every employee');
+        $this->assertNotContains($free, $ids($sara), 'a company nobody has claimed is not shown to ordinary employees');
         $this->assertNotContains($other, $ids($sara), 'another employee\'s company is not shown');
         $this->assertNotContains($old, $ids($sara), 'opens older than 24 hours are not alerts');
         $item = $sara[array_search($mine, $ids($sara), true)];
@@ -79,6 +79,7 @@ final class OutreachDeskTest extends TestCase
 
         $team = $this->svc->reportOpenAlerts(['user_id' => 7001, 'all' => true]);
         $this->assertContains($other, $ids($team), 'a team manager sees everyone');
+        $this->assertContains($free, $ids($team), 'a team manager also sees unclaimed companies');
     }
 
     public function testPhoneIsNormalisedForWhatsApp(): void

@@ -2602,7 +2602,8 @@ class PlatformOutreachService
         $hours = max(1, min(72, $hours));
         $limit = max(1, min(50, $limit));
         $me = (int) ($staff['user_id'] ?? 0);
-        $scope = $me > 0 && empty($staff['all']) ? ' AND (desk_user_id=' . $me . ' OR desk_user_id IS NULL)' : '';
+        // التنبيه للموظف اللي بعت للشركة بس. الشركة اللي ماحدش عليها (فتحت من إيميل أو لسه ماتسجّلش إرسالها) بتظهر لمسؤول الفريق بس، مش لكل الموظفين
+        $scope = $me > 0 && empty($staff['all']) ? ' AND desk_user_id=' . $me : '';
         $rows = $this->q("SELECT id, company, phone, country, language, report_views, report_last_at, desk_by, desk_action, status
             FROM platform_leads WHERE report_last_at >= DATE_SUB(NOW(), INTERVAL {$hours} HOUR) AND status NOT IN ('unsubscribed','signed_up'){$scope}
             ORDER BY report_last_at DESC LIMIT {$limit}")->fetchAll(PDO::FETCH_ASSOC);
