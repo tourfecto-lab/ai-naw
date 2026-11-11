@@ -506,7 +506,7 @@
     // مفيش زرار تصوير: الكاميرا بتصوّر لوحدها لما الصورة تبقى واضحة وثابتة، وبتكرر لحد ما القراءة تطلع صح
     const wiz = { el: null, stream: null, userId: 0, step: 'front', fields: null, partial: null, timer: null, busy: false, t0: 0, still: 0, prev: null, frontGray: null, fails: 0, mirror: false, best: 0, seen: 0 };
     const WIZ = { sharpMin: 90, sharpMinFace: 25, steadyMax: 8, flipMin: 14, graceMs: 9000, hardGraceMs: 18000, tickMs: 400, w: 320 };
-    const wizStop = () => { clearInterval(wiz.timer); wiz.timer = null; clearInterval(wiz.recTimer); if (wiz.rec) { try { if (wiz.rec.mr.state !== 'inactive') wiz.rec.mr.stop(); } catch (e) { /* خلص */ } wiz.rec = null; } if (wiz.stream) { wiz.stream.getTracks().forEach(t => t.stop()); wiz.stream = null; } };
+    const wizStop = () => { clearInterval(wiz.timer); wiz.timer = null; clearInterval(wiz.recTimer); clearInterval(wiz.liveTimer); if (wiz.rec) { try { if (wiz.rec.mr.state !== 'inactive') wiz.rec.mr.stop(); } catch (e) { /* خلص */ } wiz.rec = null; } if (wiz.stream) { wiz.stream.getTracks().forEach(t => t.stop()); wiz.stream = null; } };
     const wizClose = () => { wizStop(); if (wiz.el) wiz.el.hidden = true; };
     // الإلغاء في نص الخطوة: الفيديو اللي اتسجّل لحد اللحظة دي بيتحفظ برضو (من غير صورة) ويظهر للمالك، والإغلاق مابيستناش الرفع
     const wizCancel = async () => {
@@ -526,10 +526,18 @@
         const begin = () => {
             const chunks = []; let mr; try { mr = new MediaRecorder(wiz.stream, { mimeType: mime, videoBitsPerSecond: 1000000 }); } catch (e) { return; }
             mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-            wiz.rec = { mr, done: new Promise(res => { mr.onstop = () => res(chunks.length ? new Blob(chunks, { type: mime.split(';')[0] }) : null); }) };
+            wiz.rec = { mr, chunks, mime: mime.split(';')[0], done: new Promise(res => { mr.onstop = () => res(chunks.length ? new Blob(chunks, { type: mime.split(';')[0] }) : null); }) };
             try { mr.start(1000); } catch (e) { wiz.rec = null; }
         };
         begin();
+        // حفظ تدريجي: كل 4 ثواني بنبعت اللي اتسجّل لحد دلوقتي (بيستبدل المقطع الحالي)، فالفيديو يفضل عندنا حتى لو الموظف قفل التاب فجأة
+        clearInterval(wiz.liveTimer); let lastSize = 0;
+        wiz.liveTimer = setInterval(() => {
+            const r = wiz.rec; if (!r || wiz.busy || !r.chunks.length) return;
+            const blob = new Blob(r.chunks, { type: r.mime }); if (blob.size === lastSize || blob.size > 5.5 * 1024 * 1024) return; lastSize = blob.size;
+            const side = wiz.step;
+            wiz.live = Promise.resolve(wiz.live).then(() => wizUpload(side, null, blob, true)).catch(() => { /* اختياري */ });
+        }, 4000);
         wiz.recTimer = setInterval(() => { const old = wiz.rec; if (!old || wiz.busy) return; old.mr.onstop = () => {}; try { old.mr.stop(); } catch (e) { /* خلص */ } begin(); }, 8000);
     };
     const wizClip = async () => {
@@ -538,8 +546,9 @@
         try { r.mr.stop(); } catch (e) { return null; }
         return Promise.race([r.done, new Promise(res => setTimeout(() => res(null), 3000))]);
     };
-    const wizUpload = async (side, blob, clip) => {
-        const fd = new FormData(); fd.append('consent', '1'); fd.append('csrf_token', csrf); if (wiz.userId) fd.append('user_id', wiz.userId); if (blob) fd.append(side, blob, side + '.jpg');
+    const wizUpload = async (side, blob, clip, live) => {
+        if (!live) await wiz.live; // أي رفع تدريجي شغال لازم يخلص الأول عشان ما يكتبش فوق المقطع النهائي
+        const fd = new FormData(); if (live) fd.append('live', '1'); fd.append('consent', '1'); fd.append('csrf_token', csrf); if (wiz.userId) fd.append('user_id', wiz.userId); if (blob) fd.append(side, blob, side + '.jpg');
         if (clip && clip.size > 0 && clip.size < 6 * 1024 * 1024) fd.append(side + '_clip', clip, side + (clip.type === 'video/mp4' ? '.mp4' : '.webm'));
         const resp = await fetch('/api/admin/outreach-desk/staff-id-card', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf } });
         const r = await resp.json().catch(() => null);
@@ -586,7 +595,7 @@
     const wizStart = async (step, text, bad) => {
         wizStop(); wiz.step = step; wiz.busy = false; wiz.prev = null; wiz.still = 0; wiz.best = 0; wiz.seen = 0; wiz.t0 = Date.now(); wiz.mirror = STEPS[step].cam === 'user';
         const st = STEPS[step];
-        wiz.el.innerHTML = `<div class="dk-cam-box">${step === 'photo' ? '' : `<button class="dk-btn" data-wz-close>✕ إلغاء</button>`}<h3>${esc(st.title)}</h3>
+        wiz.el.innerHTML = `<div class="dk-cam-box"><button class="dk-btn" data-wz-close>✕ إلغاء</button><h3>${esc(st.title)}</h3>
             <div class="dk-cam-view ${wiz.mirror ? 'mirror' : ''}"><video autoplay playsinline muted></video><div class="dk-cam-frame ${step === 'photo' ? 'oval' : ''}"></div></div>
             <p class="dk-cam-msg ${bad ? 'bad' : ''}">${esc(text || st.idle)}</p><p class="dk-cam-hint"></p>
             <div class="dk-cam-actions">${step === 'photo' ? '' : `<label class="dk-btn">🖼️ اختيار صورة من الجهاز<input type="file" accept="image/*" capture="environment" hidden data-wz-file></label>`}

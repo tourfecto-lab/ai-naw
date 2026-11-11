@@ -224,6 +224,7 @@ class PlatformOutreachController extends Controller
         }
         $s = $this->service();
         $saved = [];
+        $live = (string) $this->get('live', '') === '1'; // حفظ تدريجي للفيديو أثناء التسجيل
         try {
             foreach (['front', 'back', 'photo'] as $side) {
                 $f = $_FILES[$side] ?? null;
@@ -241,7 +242,7 @@ class PlatformOutreachController extends Controller
                 $f = $_FILES[$side . '_clip'] ?? null;
                 if ($f && ($f['error'] ?? 1) === UPLOAD_ERR_OK && is_uploaded_file((string) $f['tmp_name'])) {
                     try {
-                        $s->staffIdCardClipSave($uid, $clipSide, (string) file_get_contents((string) $f['tmp_name']));
+                        $s->staffIdCardClipSave($uid, $clipSide, (string) file_get_contents((string) $f['tmp_name']), !$live);
                         $saved[] = $clipSide;
                     } catch (InvalidArgumentException $e) {
                         Logger::info('Staff ID clip rejected', ['for' => $uid, 'side' => $clipSide, 'why' => $e->getMessage()]);

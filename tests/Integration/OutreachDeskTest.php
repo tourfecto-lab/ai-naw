@@ -900,6 +900,19 @@ final class OutreachDeskTest extends TestCase
         $this->assertSame('', $this->svc->staffSignName(self::STAFF_ID), 'empty clears it');
     }
 
+    public function testLiveClipSavesReplaceTheCurrentClipWithoutFillingTheHistory(): void
+    {
+        $this->db->query("INSERT INTO users (id, email, password, company_name, created_at) VALUES (?, ?, 'x', 'Desk test', NOW()) ON DUPLICATE KEY UPDATE email = VALUES(email)", [self::STAFF_ID, 'desk-test-live@tourfecto.test']);
+        $this->db->query('DELETE FROM platform_staff_docs WHERE user_id=?', [self::STAFF_ID]);
+        $this->db->query('DELETE FROM platform_staff_docs_history WHERE user_id=?', [self::STAFF_ID]);
+        foreach ([100, 200, 300] as $n) {
+            $this->svc->staffIdCardClipSave(self::STAFF_ID, 'pclip', hex2bin('1a45dfa3') . str_repeat('v', $n), false);
+        }
+        $this->assertSame(304, strlen($this->svc->staffIdCardGet(self::STAFF_ID, 'pclip')[1]), 'آخر نسخة هي الحالية');
+        $this->assertCount(0, $this->svc->staffIdCardHistory(self::STAFF_ID), 'الحفظ التدريجي مابيأرشفش');
+        $this->db->query('DELETE FROM platform_staff_docs WHERE user_id=?', [self::STAFF_ID]);
+    }
+
     public function testShortIdClipsAreStoredEncryptedAsVideoOnlyAndShowInTheStatus(): void
     {
         $this->db->query("INSERT INTO users (id, email, password, company_name, created_at) VALUES (?, ?, 'x', 'Desk test', NOW()) ON DUPLICATE KEY UPDATE email = VALUES(email)", [self::STAFF_ID, 'desk-test-clip@tourfecto.test']);

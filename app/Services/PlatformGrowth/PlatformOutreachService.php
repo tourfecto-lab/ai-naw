@@ -3913,7 +3913,7 @@ class PlatformOutreachService
     }
 
     /** مقطع فيديو قصير (ثواني) بيتسجّل مع كل لقطة: وش البطاقة (fclip) وضهرها (bclip) والصورة الشخصية (pclip). WebM أو MP4 بس وبحد 6 ميجا */
-    public function staffIdCardClipSave(int $userId, string $side, string $binary): void
+    public function staffIdCardClipSave(int $userId, string $side, string $binary, bool $archive = true): void
     {
         if (!in_array($side, ['fclip', 'bclip', 'pclip'], true)) {
             throw new InvalidArgumentException('نوع المقطع غير معروف');
@@ -3925,7 +3925,10 @@ class PlatformOutreachService
         if ($mime === '') {
             throw new InvalidArgumentException('المقطع مش فيديو (WebM أو MP4)');
         }
-        $this->archiveDoc($userId, $side);
+        // الحفظ التدريجي (كل كام ثانية أثناء التسجيل، عشان الفيديو يفضل عندنا لو الموظف قفل التاب) بيستبدل المقطع الحالي من غير ما يأرشف كل نسخة جزئية
+        if ($archive) {
+            $this->archiveDoc($userId, $side);
+        }
         $this->q('REPLACE INTO platform_staff_docs(user_id,side,mime,data_enc) VALUES(?,?,?,?)', [$userId, $side, $mime, $this->encField(base64_encode($binary))]);
     }
 
