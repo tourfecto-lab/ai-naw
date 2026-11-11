@@ -9,6 +9,9 @@ class BillingPlanCatalog
     ];
 
     /** حدود خدمة السيو اللي الأدمن يقدر يعدلها: [أقل قيمة, أكبر قيمة] */
+    /** حصص الاستخدام في features_json (كل فترة اشتراك). -1 = غير محدود، 0 = مش مشمولة */
+    public const USAGE_QUOTAS = ['ai_assistant_messages','website_generations','website_items','whatsapp_marketing_messages','marketing_tools','media_images','media_videos','ai_tools'];
+
     public const SEO_LIMITS = ['seo_cycles'=>[1,4],'seo_max_pages'=>[100,500],'seo_markets'=>[1,12],'ai_visibility'=>[0,100000],'seo_data'=>[0,1000000],'articles'=>[0,10000]];
 
     /** الفحص بيشتغل على 100 أو 300 أو 500 صفحة بس: ده الرقم الفعلي لأي قيمة مخزّنة (مصدر واحد للفحص وصفحة الأسعار) */
@@ -30,7 +33,7 @@ class BillingPlanCatalog
         return $v;
     }
 
-    private const AUDIT_FIELDS = ['name','price_monthly','price_yearly','currency','is_active','ai_analysis','competitor_analysis','chat_credits','review_credits','multiple_websites','whatsapp_bot','auto_pilot','advanced_analytics','ai_assistant_messages','website_generations','website_items','whatsapp_marketing_messages','seo_cycles','seo_max_pages','seo_markets','ai_visibility','seo_data','articles'];
+    private const AUDIT_FIELDS = ['name','price_monthly','price_yearly','currency','is_active','ai_analysis','competitor_analysis','chat_credits','review_credits','multiple_websites','whatsapp_bot','auto_pilot','advanced_analytics','ai_assistant_messages','website_generations','website_items','whatsapp_marketing_messages','marketing_tools','media_images','media_videos','ai_tools','seo_cycles','seo_max_pages','seo_markets','ai_visibility','seo_data','articles'];
 
     /** الجدول بيتعمل قبل الترانزاكشن (DDL بيقفل أي ترانزاكشن مفتوحة في MySQL) */
     public static function ensureAuditTable(Database $db): void
@@ -285,7 +288,7 @@ class BillingPlanCatalog
                 if (!in_array($v,[0,1,'0','1',true,false],true)) throw new InvalidArgumentException('Invalid feature flag');
                 $f[$field]=$v===1||$v==='1'||$v===true;
             }
-            foreach (['ai_assistant_messages','website_generations','website_items','whatsapp_marketing_messages'] as $field) if (array_key_exists($field,$extra)) $f[$field]=self::featureQuota($extra[$field]);
+            foreach (self::USAGE_QUOTAS as $field) if (array_key_exists($field,$extra)) $f[$field]=self::featureQuota($extra[$field]);
             foreach (array_keys(self::SEO_LIMITS) as $field) if (array_key_exists($field,$extra)) $f[$field]=self::seoLimit($field,$extra[$field]);
             $active=$plan['is_active']??0;
             if (!in_array($active,[0,1,'0','1',true,false],true)) throw new InvalidArgumentException('Invalid active flag');

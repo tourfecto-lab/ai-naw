@@ -1351,7 +1351,7 @@ class AdminController extends Controller
             $fields=['name','price_monthly','price_yearly','currency','ai_analysis','competitor_analysis','chat_credits','review_credits','multiple_websites','whatsapp_bot','auto_pilot','advanced_analytics','is_active'];
             $patch=[];$extra=[];
             foreach($fields as $field)if($this->get($field)!==null)$patch[$field]=$this->get($field);
-            foreach(array_merge(['ai_assistant_messages','website_generations','website_items','whatsapp_marketing_messages'],array_keys(BillingPlanCatalog::SEO_LIMITS)) as $field)if($this->get($field)!==null&&$this->get($field)!=='')$extra[$field]=$this->get($field);
+            foreach(array_merge(BillingPlanCatalog::USAGE_QUOTAS,array_keys(BillingPlanCatalog::SEO_LIMITS)) as $field)if($this->get($field)!==null&&$this->get($field)!=='')$extra[$field]=$this->get($field);
             BillingPlanCatalog::ensureAuditTable($this->db);
             $actor=(int)($this->user['id']??0)?:null;
             $plan=$this->db->transaction(function()use($id,$fields,$patch,$extra,$actor){
@@ -3439,6 +3439,10 @@ class AdminController extends Controller
         document.getElementById('planAssistantMsgs').value = p.ai_assistant_messages ?? '';
         document.getElementById('planWebsiteGens').value = p.website_generations ?? '';
         document.getElementById('planWebsiteItems').value = p.website_items ?? '';
+        document.getElementById('planMarketingTools').value = p.marketing_tools ?? '';
+        document.getElementById('planMediaImages').value = p.media_images ?? '';
+        document.getElementById('planMediaVideos').value = p.media_videos ?? '';
+        document.getElementById('planAiTools').value = p.ai_tools ?? '';
         ['seo_cycles','seo_max_pages','seo_markets','ai_visibility','seo_data','articles'].forEach(k => { document.getElementById('plan_' + k).value = p[k] ?? ''; });
         // الفحص بيشتغل على 100/300/500 صفحة بس: القيم القديمة (80 / 200 / 400) كانت بتتقرّب في صمت، فبنعرض القيمة الفعلية
         if (p.seo_max_pages) { const n = Number(p.seo_max_pages); document.getElementById('plan_seo_max_pages').value = n >= 500 ? '500' : (n >= 300 ? '300' : '100'); }
@@ -3470,6 +3474,10 @@ class AdminController extends Controller
             ai_assistant_messages: document.getElementById('planAssistantMsgs').value,
             website_generations: document.getElementById('planWebsiteGens').value,
             website_items: document.getElementById('planWebsiteItems').value,
+            marketing_tools: document.getElementById('planMarketingTools').value,
+            media_images: document.getElementById('planMediaImages').value,
+            media_videos: document.getElementById('planMediaVideos').value,
+            ai_tools: document.getElementById('planAiTools').value,
             whatsapp_marketing_messages: document.getElementById('planWhatsAppMarketing').value,
         };
         ['seo_cycles','seo_max_pages','seo_markets','ai_visibility','seo_data','articles'].forEach(k => { payload[k] = document.getElementById('plan_' + k).value; });
@@ -4657,6 +4665,10 @@ HTML;
                                 <div><label for="planWebsiteGens" class="form-label">توليد موقع كامل (لكل فترة)</label><input type="number" min="-1" id="planWebsiteGens" class="form-control" style="margin-bottom:10px;"></div>
                                 <div><label for="planWebsiteItems" class="form-label">إضافة رحلة/غرفة لموقع (لكل فترة)</label><input type="number" min="-1" id="planWebsiteItems" class="form-control" style="margin-bottom:10px;"></div>
                                 <div><label for="planWhatsAppMarketing" class="form-label">WhatsApp marketing recipients per subscription period (0 disables, -1 unlimited)</label><input type="number" min="-1" id="planWhatsAppMarketing" class="form-control" style="margin-bottom:10px;"></div>
+                                <div><label for="planMarketingTools" class="form-label">أدوات المساعد التسويقي (لكل فترة)</label><input type="number" min="-1" id="planMarketingTools" class="form-control" style="margin-bottom:10px;"></div>
+                                <div><label for="planMediaImages" class="form-label">صور استوديو الإبداع (لكل فترة)</label><input type="number" min="-1" id="planMediaImages" class="form-control" style="margin-bottom:10px;"></div>
+                                <div><label for="planMediaVideos" class="form-label">فيديوهات استوديو الإبداع (لكل فترة)</label><input type="number" min="-1" id="planMediaVideos" class="form-control" style="margin-bottom:10px;"></div>
+                                <div><label for="planAiTools" class="form-label">أدوات AI الصغيرة: كابشن ونسخ إعلانات وردود (لكل فترة)</label><input type="number" min="-1" id="planAiTools" class="form-control" style="margin-bottom:10px;"></div>
                                 <div class="p-cell-muted" style="grid-column:1/-1;font-size:12px;margin:-4px 0 10px">-1 = غير محدود، 0 = مش مشمولة (بتتخصم من المحفظة). أي حاجة بعد ما الحصة تخلص بتتخصم من المحفظة.</div>
                                 <div class="p-cell-muted" style="grid-column:1/-1;font-weight:600">حدود خدمة السيو والظهور في الذكاء الاصطناعي</div>
                                 <div><label for="plan_seo_cycles" class="form-label">فحوصات وتحسين تلقائي في الشهر (1-4)</label><input type="number" min="1" max="4" id="plan_seo_cycles" class="form-control" style="margin-bottom:10px;"></div>
