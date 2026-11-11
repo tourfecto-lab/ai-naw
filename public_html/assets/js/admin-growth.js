@@ -13,6 +13,7 @@
     const pickBarHtml = () => `<div class="gr-pickbar" id="grPickBar"><b>${picked.size}</b> شركة متعلّمة <button class="p-btn xs" data-approve-picked ${picked.size ? '' : 'disabled'}>وافق على المتعلّم</button> <button class="p-btn outline xs" data-clear-picks ${picked.size ? '' : 'disabled'}>إلغاء التعليم</button> <button class="p-btn outline xs" data-pick-best title="شركات رحلات، موقعها شغّال، 100-499 تقييم، إيميل عام للشركة: أعلى نسبة رد عندنا">علّم الأنسب في الصفحة دي</button></div>`;
     const refreshPickBar = () => { const b = document.getElementById('grPickBar'); if (b) b.outerHTML = pickBarHtml(); };
     let P, root, data, tplLang = 'ar', tplStep = 1, filters ={ status: '', country: '', city: '', track: '', approval: '', q: '', page: 1 };
+    let editSenderId = null; // الصندوق اللي بيتعدّل دلوقتي (null = بنضيف صندوق جديد)
     const LANG = { ar: 'عربي', en: 'English', tr: 'Türkçe' };
     const COUNTRY = {
         TR: 'تركيا', EG: 'مصر', AE: 'الإمارات', SA: 'السعودية', JO: 'الأردن', MA: 'المغرب', TN: 'تونس', OM: 'عُمان', QA: 'قطر', KW: 'الكويت', BH: 'البحرين', LB: 'لبنان', IQ: 'العراق', SY: 'سوريا', PS: 'فلسطين', DZ: 'الجزائر', LY: 'ليبيا', SD: 'السودان', YE: 'اليمن',
@@ -178,17 +179,21 @@ ${f('sender_photo_url', 'صورة المرسل في التوقيع (رابط htt
 
 <section class="gr-box"><h2>📮 صناديق إرسال إضافية</h2>
 <p class="gr-muted">كل صندوق إضافي بيزوّد عدد اللي بيتبعتلهم يوميًا: الإجمالي = مجموع حدود الصناديق، وكل صندوق بيسخّن لوحده (يبدأ بـ 15 في اليوم ويزيد 10 كل يوم لحد الحد اللي تحطه). الشركة اللي بعتنا لها من صندوق بتكمّل متابعتها من نفس الصندوق. ممنوع تستخدم الصندوق الشخصي بتاعك.</p>
-${(data.senders || []).length ? `<table class="gr-table"><thead><tr><th>الصندوق</th><th>النهارده</th><th>الحد</th><th></th></tr></thead><tbody>${data.senders.map(x => `<tr><td dir="ltr"><b>${esc(x.name || '')}</b> ${esc(x.from_email)}<div class="gr-muted">${esc(x.smtp_host)}:${esc(x.smtp_port)}${x.enabled === '1' ? '' : ' · متوقف'}</div></td><td>${x.sent_today}/${x.cap_today}</td><td>${esc(x.daily_limit)}</td><td class="gr-nowrap"><button class="p-btn outline xs" data-sender-test="${esc(x.id)}">ابعت تجربة لإيميلي</button> <button class="p-btn outline xs" data-sender-toggle="${esc(x.id)}">${x.enabled === '1' ? 'وقّف' : 'شغّل'}</button> <button class="p-btn outline xs" data-sender-del="${esc(x.id)}">امسح</button></td></tr>`).join('')}</tbody></table>` : '<p class="gr-muted">لسه مفيش صناديق إضافية. الإرسال دلوقتي من الصندوق الأساسي بس.</p>'}
-<h3>إضافة صندوق</h3><div class="gr-grid">
-<label class="gr-f">الاسم اللي يظهر للشركة<input id="sn_name" class="p-select" placeholder="Sara"></label>
-<label class="gr-f">الإيميل<input id="sn_email" class="p-select" dir="ltr" placeholder="sara@yourdomain.com"></label>
-<label class="gr-f">خادم SMTP<input id="sn_host" class="p-select" dir="ltr" placeholder="smtp.hostinger.com أو smtp.gmail.com"></label>
-<label class="gr-f">البورت<input id="sn_port" class="p-select" dir="ltr" value="465"></label>
-<label class="gr-f">التشفير<select id="sn_enc" class="p-select"><option value="ssl">SSL (465)</option><option value="tls">TLS (587)</option></select></label>
-<label class="gr-f">اسم المستخدم (فاضي = الإيميل)<input id="sn_user" class="p-select" dir="ltr"></label>
-<label class="gr-f">الباسورد (للجيميل: App Password)<input id="sn_pass" type="password" class="p-select" dir="ltr" autocomplete="new-password"></label>
-<label class="gr-f">الحد اليومي الأقصى<input id="sn_limit" class="p-select" dir="ltr" value="40"></label></div>
-<button class="p-btn" data-sender-add>أضف الصندوق</button></section>
+${(data.senders || []).length ? `<table class="gr-table"><thead><tr><th>الصندوق</th><th>النهارده</th><th>الحد</th><th></th></tr></thead><tbody>${data.senders.map(x => `<tr${x.id === editSenderId ? ' class="gr-sel"' : ''}><td dir="ltr"><b>${esc(x.name || '')}</b> ${esc(x.from_email)}<div class="gr-muted">${esc(x.smtp_host)}:${esc(x.smtp_port)}${x.enabled === '1' ? '' : ' · متوقف'}</div></td><td>${x.sent_today}/${x.cap_today}</td><td>${esc(x.daily_limit)}</td><td class="gr-nowrap"><button class="p-btn outline xs" data-sender-test="${esc(x.id)}">ابعت تجربة لإيميلي</button> <button class="p-btn outline xs" data-sender-edit="${esc(x.id)}">تعديل</button> <button class="p-btn outline xs" data-sender-toggle="${esc(x.id)}">${x.enabled === '1' ? 'وقّف' : 'شغّل'}</button> <button class="p-btn outline xs" data-sender-del="${esc(x.id)}">امسح</button></td></tr>`).join('')}</tbody></table>` : '<p class="gr-muted">لسه مفيش صناديق إضافية. الإرسال دلوقتي من الصندوق الأساسي بس.</p>'}
+${(() => {
+    const ed = editSenderId ? (data.senders || []).find(x => x.id === editSenderId) : null;
+    const gv = (k, dft = '') => esc(String(ed ? (ed[k] ?? dft) : dft));
+    return `<h3 id="snFormHead">${ed ? 'تعديل صندوق: ' + esc(ed.from_email) : 'إضافة صندوق'}</h3><div class="gr-grid">
+<label class="gr-f">الاسم اللي يظهر للشركة<input id="sn_name" class="p-select" placeholder="Sara" value="${gv('name')}"></label>
+<label class="gr-f">الإيميل<input id="sn_email" class="p-select" dir="ltr" placeholder="sara@yourdomain.com" value="${gv('from_email')}" ${ed ? 'readonly' : ''}></label>
+<label class="gr-f">خادم SMTP<input id="sn_host" class="p-select" dir="ltr" placeholder="smtp.hostinger.com أو smtp.gmail.com" value="${gv('smtp_host')}"></label>
+<label class="gr-f">البورت<input id="sn_port" class="p-select" dir="ltr" value="${gv('smtp_port', '465')}"></label>
+<label class="gr-f">التشفير<select id="sn_enc" class="p-select"><option value="ssl" ${(!ed || ed.smtp_encryption === 'ssl') ? 'selected' : ''}>SSL (465)</option><option value="tls" ${ed && ed.smtp_encryption === 'tls' ? 'selected' : ''}>TLS (587)</option></select></label>
+<label class="gr-f">اسم المستخدم (فاضي = الإيميل)<input id="sn_user" class="p-select" dir="ltr" value="${ed && ed.smtp_username !== ed.from_email ? gv('smtp_username') : ''}"></label>
+<label class="gr-f">الباسورد ${ed ? '(سيبه فاضي يفضل القديم زي ما هو)' : '(للجيميل: App Password)'}<input id="sn_pass" type="password" class="p-select" dir="ltr" autocomplete="new-password" placeholder="${ed ? '•••••• (محفوظ)' : ''}"></label>
+<label class="gr-f">الحد اليومي الأقصى<input id="sn_limit" class="p-select" dir="ltr" value="${gv('daily_limit', '40')}"></label></div>
+<button class="p-btn" data-sender-add>${ed ? 'حفظ التعديل' : 'أضف الصندوق'}</button> ${ed ? '<button class="p-btn outline" data-sender-edit-cancel>إلغاء</button>' : ''}`;
+})()}</section>
 
 <section class="gr-box"><h2>4) الشركات</h2><div class="gr-row">
 <select id="grFStatus" class="p-select"><option value="">كل الحالات</option>${Object.entries(STATUS).filter(([k]) => k !== 'queued').map(([k, [l]]) => `<option value="${k}" ${filters.status === k ? 'selected' : ''}>${l} (${by[k] || 0})</option>`).join('')}</select>
@@ -411,9 +416,13 @@ ${cs.length ? `<div class="gr-scroll"><table class="gr-table"><thead><tr><th>ا�
             });
             if (t.dataset.senderAdd !== undefined) return run(t, async () => {
                 const g = id => (document.getElementById(id)?.value || '').trim();
-                const r = await api('/api/admin/growth/senders', { sender: { name: g('sn_name'), from_email: g('sn_email'), smtp_host: g('sn_host'), smtp_port: g('sn_port'), smtp_encryption: g('sn_enc'), smtp_username: g('sn_user'), smtp_password: document.getElementById('sn_pass')?.value || '', daily_limit: g('sn_limit'), enabled: '1' } });
-                data.senders = r.senders; render(); toast('الصندوق اتضاف ✅ ابعت تجربة لإيميلك الأول عشان تتأكد إنه شغال');
+                const editing = editSenderId;
+                const r = await api('/api/admin/growth/senders', { sender: { id: editing || undefined, name: g('sn_name'), from_email: g('sn_email'), smtp_host: g('sn_host'), smtp_port: g('sn_port'), smtp_encryption: g('sn_enc'), smtp_username: g('sn_user'), smtp_password: document.getElementById('sn_pass')?.value || '', daily_limit: g('sn_limit'), enabled: '1' } });
+                data.senders = r.senders; editSenderId = null; render();
+                toast(editing ? 'اتحفظ التعديل ✅ ابعت تجربة لإيميلك عشان تتأكد إنه شغال' : 'الصندوق اتضاف ✅ ابعت تجربة لإيميلك الأول عشان تتأكد إنه شغال');
             });
+            if (t.dataset.senderEdit) return run(t, async () => { editSenderId = t.dataset.senderEdit; render(); v('snFormHead')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); });
+            if (t.dataset.senderEditCancel !== undefined) return run(t, async () => { editSenderId = null; render(); });
             if (t.dataset.senderTest) return run(t, async () => { await api('/api/admin/growth/senders/' + encodeURIComponent(t.dataset.senderTest) + '/test', { email: data.admin_email || '' }); toast('اتبعتت لإيميلك ✅ شوف الـ Inbox (ولو في Spam يبقى الدومين محتاج SPF/DKIM)'); });
             if (t.dataset.senderDel) return run(t, async () => {
                 if (!armTwice(t, 'اضغط تاني للتأكيد')) return;

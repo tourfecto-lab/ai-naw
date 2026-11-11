@@ -114,7 +114,12 @@ class Mailer
 
             $this->command($socket, "AUTH LOGIN", '334');
             $this->command($socket, base64_encode($this->username), '334');
-            $this->command($socket, base64_encode($this->password), '235');
+            try {
+                $this->command($socket, base64_encode($this->password), '235');
+            } catch (Exception $e) {
+                // أشهر سبب لرفض تسجيل الدخول: باسورد لوحة التحكم بدل باسورد صندوق البريد نفسه، أو SMTP مش مفعّل للصندوق ده عند المزوّد
+                throw new Exception($e->getMessage() . ' — تأكد إن الباسورد ده باسورد صندوق البريد نفسه (مش باسورد لوحة الاستضافة)، وإن SMTP مفعّل لصندوق البريد ده.');
+            }
 
             $this->command($socket, "QUIT", '221');
             fclose($socket);
@@ -252,7 +257,12 @@ class Mailer
 
             $this->command($socket, "AUTH LOGIN", '334');
             $this->command($socket, base64_encode($this->username), '334');
-            $this->command($socket, base64_encode($this->password), '235');
+            try {
+                $this->command($socket, base64_encode($this->password), '235');
+            } catch (Exception $e) {
+                // أشهر سبب لرفض تسجيل الدخول: باسورد لوحة التحكم بدل باسورد صندوق البريد نفسه، أو SMTP مش مفعّل للصندوق ده عند المزوّد
+                throw new Exception($e->getMessage() . ' — تأكد إن الباسورد ده باسورد صندوق البريد نفسه (مش باسورد لوحة الاستضافة)، وإن SMTP مفعّل لصندوق البريد ده.');
+            }
 
             $this->command($socket, "MAIL FROM:<{$this->fromEmail}>", '250');
             $this->command($socket, "RCPT TO:<{$toEmail}>", '250');
