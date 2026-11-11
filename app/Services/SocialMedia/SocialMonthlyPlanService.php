@@ -328,11 +328,18 @@ class SocialMonthlyPlanService
     }
     /** يربط كل بوست بالصورة اللي الذكاء الصناعي اختارها، ويعمل التصميم بهوية الشركة لو مطلوب */
     private function attachMedia(int $uid,int $wid,array $posts,array $assets,SocialBrandStudio $studio): array {
-        $images=array_values(array_filter($assets,static fn($a)=>empty($a['video'])));$designs=0;
+        $images=array_values(array_filter($assets,static fn($a)=>empty($a['video'])));$designs=0;$used=[];$canDesign=SocialPostDesigner::available();
         foreach($posts as $i=>&$p){
             $pick=$p['asset']!==null&&isset($assets[$p['asset']])?$assets[$p['asset']]:null;
             if($pick&&empty($pick['video']))$p['media_id']=(int)$pick['id'];
             elseif($images)$p['media_id']=(int)$images[$i%count($images)]['id'];
+            // نفس الصورة ماتتكررش في الخطة: لو اتستخدمت ناخد أول صورة لسه ماتستخدمتش، ولو الصور خلصت البوست بيبقى بوستر نصي بهوية الشركة
+            if(isset($p['media_id'])&&isset($used[$p['media_id']])){
+                $free=null;foreach($images as $im)if(!isset($used[(int)$im['id']])){$free=(int)$im['id'];break;}
+                if($free!==null)$p['media_id']=$free;
+                elseif($canDesign){$p['format']='card';unset($p['media_id']);if(trim((string)($p['headline']??''))==='')$p['headline']=mb_substr((string)$p['theme'],0,40);}
+            }
+            if(isset($p['media_id'])&&$p['format']!=='card')$used[(int)$p['media_id']]=true;
             if($p['format']==='photo'||!SocialPostDesigner::available())continue;
             try{$p['media_id']=$studio->design($uid,$wid,$p['format'],$p['headline'],$p['subline'],$p['format']==='card'?null:($p['media_id']??null),$designs++);}
             catch(Throwable $e){Logger::warning('Branded design failed; using the real photo',['error'=>$e->getMessage()]);}

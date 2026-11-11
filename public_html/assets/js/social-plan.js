@@ -92,7 +92,7 @@
             const pages = (D.accounts || []).length;
             const checks = [[pages > 0, t('صفحة فيسبوك أو إنستجرام مربوطة', 'A connected Facebook or Instagram page'), '/social#accounts'],
                 [r.profile === true, t('بيانات الشركة متأكدة (عشان البوستات ماتقولش معلومة غلط)', 'Confirmed company profile (so posts never state a wrong fact)'), '/business-hub'],
-                [r.photos > 0, r.photos > 0 ? t('صور رحلاتك جاهزة', 'Your trip photos are ready') : t('صور رحلاتك — هنسحبها من موقعك تلقائي', 'Your trip photos — we’ll pull them from your site automatically'), null]];
+                [r.photos >= 6, r.photos >= 6 ? t('صور رحلاتك جاهزة', 'Your trip photos are ready') : r.photos > 0 ? t('عندك ' + num(r.photos) + ' صورة بس — الصور هتتكرر أو هتتحول لبوسترات نصية. ارفع صور حقيقية لرحلاتك (6 على الأقل) عشان الخطة تبان احترافية', 'You only have ' + num(r.photos) + ' photo(s) — images will repeat or become text posters. Upload at least 6 real trip photos for a professional-looking plan') : t('صور رحلاتك — هنسحبها من موقعك تلقائي', 'Your trip photos — we’ll pull them from your site automatically'), r.photos > 0 && r.photos < 6 ? '/social#plan' : null]];
             const ok = pages > 0 && r.profile === true;
             body = `${errBox}<div class="p-card"><ul class="sp-ready">${checks.map(c => `<li class="${c[0] ? 'ok' : (c[2] ? 'bad' : 'mid')}"><i>${c[0] ? '✓' : (c[2] ? '✕' : '•')}</i> ${esc(c[1])} ${!c[0] && c[2] ? `<a href="${c[2]}">${t('كمّل', 'Fix')} ←</a>` : ''}</li>`).join('')}</ul>
                 <div class="sp-start">
