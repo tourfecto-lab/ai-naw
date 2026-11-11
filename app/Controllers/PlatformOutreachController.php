@@ -1112,6 +1112,10 @@ class PlatformOutreachController extends Controller
         if ($what === 'bounces') {
             return $this->success($s->checkBounces());
         }
+        if ($what === 'clean_queue') {
+            @set_time_limit(150);
+            return $this->success($s->proactiveCleanQueue(25));
+        }
         $r = $s->run(null, null, true);
         (new SystemSettingsService())->set('outreach_last_run', date('Y-m-d H:i:s'));
         return $this->success($r);

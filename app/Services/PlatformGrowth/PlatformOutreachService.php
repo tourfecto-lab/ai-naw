@@ -1966,6 +1966,28 @@ class PlatformOutreachService
     }
 
     /**
+     * تنضيف استباقي: يفحص دفعة من طابور الانتظار (الرسايل اللي هتتبعت فعلاً - أول رسالة أو متابعة) بالفحص الكامل
+     * (بما فيه RCPT الحقيقي) ويركن اللي عنوانها مش موجود فعليًا كـ invalid من غير ما يبعتلها حاجة. الهدف: نقلل
+     * نسبة الارتداد في الـ7 أيام قبل ما تتبعت الرسالة، بدل ما نكتشف الارتداد بعد ما يحصل ويوقف الإرسال تاني.
+     * @return array{checked:int,rejected:int,remaining:int}
+     */
+    public function proactiveCleanQueue(int $limit = 25): array
+    {
+        $set = $this->getSettings();
+        $approval = ($set['require_approval'] ?? '1') !== '0' ? ' AND approved=1' : '';
+        $rows = $this->q("SELECT id,email FROM platform_leads WHERE email IS NOT NULL AND ((status='new' AND step=0 AND track IS NOT NULL{$approval}) OR (status='contacted' AND step BETWEEN 1 AND 4)) ORDER BY id LIMIT " . max(1, min(100, $limit)))->fetchAll(PDO::FETCH_ASSOC);
+        $rejected = 0;
+        foreach ($rows as $row) {
+            if ($why = $this->preSendCheck((string) $row['email'], true)) {
+                $this->q("UPDATE platform_leads SET status='invalid',next_send_at=NULL,notes=CONCAT(COALESCE(notes,''),?) WHERE id=?", [' [email ' . $why . ' - cleaned before sending]', $row['id']]);
+                $rejected++;
+            }
+        }
+        $remaining = (int) $this->q("SELECT COUNT(*) FROM platform_leads WHERE email IS NOT NULL AND ((status='new' AND step=0 AND track IS NOT NULL{$approval}) OR (status='contacted' AND step BETWEEN 1 AND 4))")->fetchColumn();
+        return ['checked' => count($rows), 'rejected' => $rejected, 'remaining' => $remaining];
+    }
+
+    /**
      * دورة إرسال (من الكرون كل 5 دقايق)
      * @param callable|null $send للاختبار: fn(email,name,subject,html,headers):array
      */

@@ -136,6 +136,23 @@ final class OutreachEmailValidationTest extends TestCase
         $this->assertSame(1, $probed);
     }
 
+    public function testProactiveCleanQueueMarksRcptRejectedAddressesInvalidWithoutTouchingGoodOnes(): void
+    {
+        $rcpt = fn (string $email) => str_contains($email, 'bad.') ? false : true;
+        $svc = $this->svc(fn () => true, $rcpt);
+        $good = $this->lead('Good Co', 'EG', 'info@good.evtest.example');
+        $bad = $this->lead('Bad Co', 'EG', 'info@bad.evtest.example');
+        $this->db->query('UPDATE platform_leads SET approved=1 WHERE id=?', [$good]);
+        $this->db->query('UPDATE platform_leads SET approved=1 WHERE id=?', [$bad]);
+        $r = $svc->proactiveCleanQueue(10);
+        $this->assertSame('new', $this->db->query('SELECT status FROM platform_leads WHERE id=?', [$good])[0]['status']);
+        $badRow = $this->db->query('SELECT status,notes FROM platform_leads WHERE id=?', [$bad])[0];
+        $this->assertSame('invalid', $badRow['status']);
+        $this->assertStringContainsString('no_mailbox', $badRow['notes']);
+        $this->assertSame(1, $r['rejected']);
+        $this->assertGreaterThanOrEqual(2, $r['checked']);
+    }
+
     public function testHardBounceSuppressesTheAddressForGood(): void
     {
         $svc = $this->svc();
