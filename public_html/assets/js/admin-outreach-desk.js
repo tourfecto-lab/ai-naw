@@ -586,7 +586,7 @@
     const wizStart = async (step, text, bad) => {
         wizStop(); wiz.step = step; wiz.busy = false; wiz.prev = null; wiz.still = 0; wiz.best = 0; wiz.seen = 0; wiz.t0 = Date.now(); wiz.mirror = STEPS[step].cam === 'user';
         const st = STEPS[step];
-        wiz.el.innerHTML = `<div class="dk-cam-box"><button class="dk-btn" data-wz-close>✕ إلغاء</button><h3>${esc(st.title)}</h3>
+        wiz.el.innerHTML = `<div class="dk-cam-box">${step === 'photo' ? '' : `<button class="dk-btn" data-wz-close>✕ إلغاء</button>`}<h3>${esc(st.title)}</h3>
             <div class="dk-cam-view ${wiz.mirror ? 'mirror' : ''}"><video autoplay playsinline muted></video><div class="dk-cam-frame ${step === 'photo' ? 'oval' : ''}"></div></div>
             <p class="dk-cam-msg ${bad ? 'bad' : ''}">${esc(text || st.idle)}</p><p class="dk-cam-hint"></p>
             <div class="dk-cam-actions">${step === 'photo' ? '' : `<label class="dk-btn">🖼️ اختيار صورة من الجهاز<input type="file" accept="image/*" capture="environment" hidden data-wz-file></label>`}
