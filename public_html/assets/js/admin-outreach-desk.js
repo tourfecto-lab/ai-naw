@@ -502,12 +502,22 @@
         img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('الصورة مش مقروءة')); };
         img.src = url;
     });
-    // تصوير تلقائي: وش البطاقة ← (لما البيانات تتقرا صح) قلب البطاقة ← ضهرها ← الصورة الشخصية ← صفحة مراجعة بالبيانات (تتعدّل وتتحفظ).
+    // تصوير تلقائي: الصورة الشخصية (سيلفي) ← وش البطاقة ← (لما البيانات تتقرا صح) قلب البطاقة ← ضهرها ← صفحة مراجعة بالبيانات (تتعدّل وتتحفظ).
     // مفيش زرار تصوير: الكاميرا بتصوّر لوحدها لما الصورة تبقى واضحة وثابتة، وبتكرر لحد ما القراءة تطلع صح
     const wiz = { el: null, stream: null, userId: 0, step: 'front', fields: null, partial: null, timer: null, busy: false, t0: 0, still: 0, prev: null, frontGray: null, fails: 0, mirror: false, best: 0, seen: 0 };
     const WIZ = { sharpMin: 90, sharpMinFace: 25, steadyMax: 8, flipMin: 14, graceMs: 9000, hardGraceMs: 18000, tickMs: 400, w: 320 };
     const wizStop = () => { clearInterval(wiz.timer); wiz.timer = null; clearInterval(wiz.recTimer); if (wiz.rec) { try { if (wiz.rec.mr.state !== 'inactive') wiz.rec.mr.stop(); } catch (e) { /* خلص */ } wiz.rec = null; } if (wiz.stream) { wiz.stream.getTracks().forEach(t => t.stop()); wiz.stream = null; } };
     const wizClose = () => { wizStop(); if (wiz.el) wiz.el.hidden = true; };
+    // الإلغاء في نص الخطوة: الفيديو اللي اتسجّل لحد اللحظة دي بيتحفظ برضو (من غير صورة) ويظهر للمالك، والإغلاق مابيستناش الرفع
+    const wizCancel = async () => {
+        const r = wiz.rec, side = wiz.step; let clip = null;
+        if (r && !wiz.busy && r.mr.state !== 'inactive') {
+            clearInterval(wiz.recTimer);
+            try { r.mr.stop(); clip = await Promise.race([r.done, new Promise(res => setTimeout(() => res(null), 3000))]); } catch (e) { clip = null; }
+        }
+        wizClose();
+        if (clip && clip.size > 0 && clip.size < 6 * 1024 * 1024) { try { await wizUpload(side, null, clip); } catch (e) { /* الفيديو اختياري: مابنزعجش الموظف */ } }
+    };
     // مقطع فيديو قصير لكل لقطة: بيتسجّل من أول الخطوة، وبيتجدّد كل 8 ثواني (بنحتفظ بآخر مقطع بس)، وبيكمّل ثانية وشوية بعد اللقطة الناجحة
     const wizRecStart = () => {
         clearInterval(wiz.recTimer); wiz.rec = null;
@@ -529,7 +539,7 @@
         return Promise.race([r.done, new Promise(res => setTimeout(() => res(null), 3000))]);
     };
     const wizUpload = async (side, blob, clip) => {
-        const fd = new FormData(); fd.append('consent', '1'); fd.append('csrf_token', csrf); if (wiz.userId) fd.append('user_id', wiz.userId); fd.append(side, blob, side + '.jpg');
+        const fd = new FormData(); fd.append('consent', '1'); fd.append('csrf_token', csrf); if (wiz.userId) fd.append('user_id', wiz.userId); if (blob) fd.append(side, blob, side + '.jpg');
         if (clip && clip.size > 0 && clip.size < 6 * 1024 * 1024) fd.append(side + '_clip', clip, side + (clip.type === 'video/mp4' ? '.mp4' : '.webm'));
         const resp = await fetch('/api/admin/outreach-desk/staff-id-card', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf } });
         const r = await resp.json().catch(() => null);
@@ -576,7 +586,7 @@
     const wizStart = async (step, text, bad) => {
         wizStop(); wiz.step = step; wiz.busy = false; wiz.prev = null; wiz.still = 0; wiz.best = 0; wiz.seen = 0; wiz.t0 = Date.now(); wiz.mirror = STEPS[step].cam === 'user';
         const st = STEPS[step];
-        wiz.el.innerHTML = `<div class="dk-cam-box">${step === 'photo' ? '' : `<button class="dk-btn" data-wz-close>✕ إغلاق</button>`}<h3>${esc(st.title)}</h3>
+        wiz.el.innerHTML = `<div class="dk-cam-box"><button class="dk-btn" data-wz-close>✕ إلغاء</button><h3>${esc(st.title)}</h3>
             <div class="dk-cam-view ${wiz.mirror ? 'mirror' : ''}"><video autoplay playsinline muted></video><div class="dk-cam-frame ${step === 'photo' ? 'oval' : ''}"></div></div>
             <p class="dk-cam-msg ${bad ? 'bad' : ''}">${esc(text || st.idle)}</p><p class="dk-cam-hint"></p>
             <div class="dk-cam-actions">${step === 'photo' ? '' : `<label class="dk-btn">🖼️ اختيار صورة من الجهاز<input type="file" accept="image/*" capture="environment" hidden data-wz-file></label>`}
@@ -636,8 +646,8 @@
         const step = wiz.step; wiz.busy = true; wizMsg(step === 'front' ? '📖 بنقرا البطاقة…' : '⬆️ بيترفع…');
         try {
             const d = await wizUpload(step, blob, clip);
-            if (step === 'photo') return wizReview();
-            if (step === 'back') return wizStart('photo');
+            if (step === 'photo') return wizStart('front');
+            if (step === 'back') return wizReview();
             const ex = d.extract, f = ex && ex.ok ? ex.fields : null;
             wiz.partial = f;
             if (f && f.full_name && f.national_id && !f.warning) { wiz.fields = f; wiz.frontGray = gray || null; await wizStart('back', '✅ اتقرت البطاقة صح. قلب البطاقة لضهرها'); wiz.t0 = Date.now() + 1500; }
@@ -650,9 +660,9 @@
             wiz.el.addEventListener('click', async e => {
                 const t = e.target.closest('button'); if (!t) return;
                 try {
-                    if (t.dataset.wzClose !== undefined) return wizClose();
+                    if (t.dataset.wzClose !== undefined) return wizCancel();
                     if (t.dataset.wzManual !== undefined) return wizReview();
-                    if (t.dataset.wzSkip !== undefined) return wiz.step === 'back' ? wizStart('photo') : wizReview();
+                    if (t.dataset.wzSkip !== undefined) return wizReview();
                     if (t.dataset.wzSave !== undefined) {
                         const body = {}; if (wiz.userId) body.user_id = wiz.userId;
                         // الاسم والرقم القومي والعنوان بيتبعتوا دايمًا (اللي اتقرا من البطاقة)، والباقي بس لو اتكتب: عشان ما نمسحش بيانات محفوظة قبل كده
@@ -675,7 +685,7 @@
         wiz.userId = userId || 0; wiz.fields = null; wiz.partial = null; wiz.frontGray = null; wiz.fails = 0; wiz.el.hidden = false;
         // الموقع بيتطلب في نفس اللحظة مع الكاميرا (المتصفح بيعرض الإذنين مع بعض). للموظف نفسه بس، ومرة واحدة، وفشله مابيوقفش التصوير
         if (!wiz.userId && me.location_recorded !== true) doLocation().then(() => { me.location_recorded = true; }).catch(() => { /* الموقع اختياري هنا */ });
-        wizStart('front');
+        wizStart('photo');
     };
     // المساعد الذكي: بيقترح ردّ احترافي من سكرين شات أو رسالة، ومايحفظش حاجة لحد ما الموظفة تراجع وتدوس «تسجيل»
     const asst = { userId: 0, el: null, result: null, matches: [], matchId: 0, fixedId: 0, fixedLabel: '', context: '', history: [] };
