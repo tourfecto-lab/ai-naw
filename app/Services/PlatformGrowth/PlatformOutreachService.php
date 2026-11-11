@@ -33,26 +33,30 @@ class PlatformOutreachService
 
     /** @var callable(string):?bool|null للاختبار: بديل فحص DNS (fn(domain) => true/false/null) */
     public $mxResolver = null;
+    /** @var callable(string):?bool|null للاختبار: بديل فحص RCPT الحقيقي (fn(email) => true/false/null) */
+    public $rcptResolver = null;
     private ?OutreachEmailValidator $validator = null;
 
     public function validator(): OutreachEmailValidator
     {
-        return $this->validator ??= new OutreachEmailValidator($this->pdo, $this->mxResolver);
+        return $this->validator ??= new OutreachEmailValidator($this->pdo, $this->mxResolver, $this->rcptResolver);
     }
 
     /**
      * فحص العنوان قبل أي إرسال (تلقائي أو فوري): صيغة، دومين مؤقت، إيميل نظام، ارتد قبل كده، ودومين من غير بريد.
-     * @return string|null سبب الرفض (syntax|disposable|system_address|known_bounced|no_mx) أو null لو سليم
+     * $probeMailbox: فحص RCPT حقيقي كمان (بطيء شوية: اتصال شبكة) - بس وقت الإرسال الفعلي الحقيقي (دفعة صغيرة)،
+     * مش في مسارات بتفحص مئات الشركات مرة واحدة (زي autoApproveLowRisk).
+     * @return string|null سبب الرفض (syntax|disposable|system_address|known_bounced|no_mx|no_mailbox) أو null لو سليم
      */
-    public function preSendCheck(string $email): ?string
+    public function preSendCheck(string $email, bool $probeMailbox = false): ?string
     {
-        $r = $this->validator()->validate($email, $this->checkMx);
+        $r = $this->validator()->validate($email, $this->checkMx, $probeMailbox && $this->checkMx);
         return $r['ok'] ? null : $r['reason'];
     }
 
     private const PRE_SEND_TEXT = [
         'syntax' => 'شكل الإيميل مش صحيح', 'placeholder' => 'الإيميل ده قالب متساب في الموقع (مش عنوان حقيقي)', 'disposable' => 'الإيميل ده من خدمة إيميل مؤقت', 'system_address' => 'الإيميل ده عنوان نظام مش بيقراه حد',
-        'known_bounced' => 'الإيميل ده ارتد قبل كده', 'no_mx' => 'دومين الإيميل ده مابيستقبلش بريد',
+        'known_bounced' => 'الإيميل ده ارتد قبل كده', 'no_mx' => 'دومين الإيميل ده مابيستقبلش بريد', 'no_mailbox' => 'السيرفر رفض العنوان ده صراحة (مش موجود فعليًا)',
     ];
 
     /** @var callable(string):string 'down' | 'blocked' | 'error' (لما الصفحة مارجعتش) */
@@ -2036,7 +2040,7 @@ class PlatformOutreachService
                 $this->q("UPDATE platform_leads SET status='paused',notes=CONCAT(COALESCE(notes,''),' [same company already handled]') WHERE id=?", [$lead['id']]);
                 continue;
             }
-            if ($why = $this->preSendCheck((string) $lead['email'])) {
+            if ($why = $this->preSendCheck((string) $lead['email'], true)) {
                 $this->q("UPDATE platform_leads SET status='invalid',next_send_at=NULL,notes=CONCAT(COALESCE(notes,''),?) WHERE id=?", [' [email ' . $why . ']', $lead['id']]);
                 $res['rejected'] = ($res['rejected'] ?? 0) + 1;
                 continue;
@@ -4949,7 +4953,7 @@ class PlatformOutreachService
             // نسبة الارتداد عالية: حماية سمعة الدومين، نفس قاطع الإرسال التلقائي
             throw new InvalidArgumentException('الإرسال متوقف مؤقتًا لأن نسبة الإيميلات المرتدة عالية: راجعي قايمة الإيميلات قبل ما تبعتي');
         }
-        if ($why = $this->preSendCheck((string) $l['email'])) {
+        if ($why = $this->preSendCheck((string) $l['email'], true)) {
             if ($why !== 'known_bounced') {
                 $this->q("UPDATE platform_leads SET status='invalid' WHERE id=?", [$leadId]);
             }

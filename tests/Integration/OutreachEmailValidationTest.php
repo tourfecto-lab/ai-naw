@@ -44,12 +44,15 @@ final class OutreachEmailValidationTest extends TestCase
         $this->db->query("DELETE FROM platform_leads WHERE domain LIKE '%.evtest.example'");
         $this->db->query("DELETE FROM platform_email_suppression WHERE email LIKE '%@%.evtest.example'");
         $this->db->query("DELETE FROM platform_mx_cache WHERE domain LIKE '%.evtest.example'");
+        $this->db->query("DELETE FROM platform_rcpt_cache WHERE email LIKE '%@%.evtest.example'");
     }
 
-    private function svc(?callable $mx = null): PlatformOutreachService
+    /** $rcpt: بديل فحص RCPT الحقيقي. لو اتسيب فاضي بيرجع null (مش قادرين نتأكد) عشان الاختبارات ماتعملش اتصال شبكة حقيقي */
+    private function svc(?callable $mx = null, ?callable $rcpt = null): PlatformOutreachService
     {
         $svc = new PlatformOutreachService(null, null, fn () => null);
         $svc->mxResolver = $mx ?? fn () => true;
+        $svc->rcptResolver = $rcpt ?? fn () => null;
         $svc->checkMx = true;
         return $svc;
     }
@@ -92,6 +95,45 @@ final class OutreachEmailValidationTest extends TestCase
         $this->assertTrue((new OutreachEmailValidator($pdo, $r))->domainAccepts('cached.evtest.example'));
         $this->assertTrue((new OutreachEmailValidator($pdo, $r))->domainAccepts('cached.evtest.example'));
         $this->assertSame(1, $calls, 'second validator instance reads the DB cache, no new DNS query');
+    }
+
+    public function testMailboxCheckIsSkippedByDefaultEvenWhenDnsPasses(): void
+    {
+        $probed = 0;
+        $v = new OutreachEmailValidator(null, fn () => true, function () use (&$probed) { $probed++; return false; });
+        $this->assertTrue($v->validate('info@real-tours.evtest.example')['ok'], 'checkMailbox defaults to false: RCPT must not be probed');
+        $this->assertSame(0, $probed);
+    }
+
+    public function testMailboxCheckRejectsAnExplicitRcptRefusalButAcceptsIndeterminate(): void
+    {
+        $gone = new OutreachEmailValidator(null, fn () => true, fn () => false);
+        $r = $gone->validate('ghost@real-tours.evtest.example', true, true);
+        $this->assertFalse($r['ok']);
+        $this->assertSame('no_mailbox', $r['reason']);
+
+        $unknown = new OutreachEmailValidator(null, fn () => true, fn () => null);
+        $this->assertTrue($unknown->validate('a@real-tours.evtest.example', true, true)['ok'], 'timeout/blocked port 25 must not reject the company');
+    }
+
+    public function testMailboxCheckIsCachedInTheDatabase(): void
+    {
+        $pdo = $this->db->getConnection();
+        $calls = 0;
+        $probe = function () use (&$calls) { $calls++; return false; };
+        $this->assertFalse((new OutreachEmailValidator($pdo, fn () => true, $probe))->mailboxAccepts('cached@rcpt.evtest.example'));
+        $this->assertFalse((new OutreachEmailValidator($pdo, fn () => true, $probe))->mailboxAccepts('cached@rcpt.evtest.example'));
+        $this->assertSame(1, $calls, 'second validator instance reads the DB cache, no new RCPT probe');
+    }
+
+    public function testPreSendCheckOnlyProbesMailboxWhenCallerOptsIn(): void
+    {
+        $probed = 0;
+        $svc = $this->svc(fn () => true, function () use (&$probed) { $probed++; return false; });
+        $this->assertNull($svc->preSendCheck('info@real-tours.evtest.example'), 'default call: no RCPT probe, so it passes');
+        $this->assertSame(0, $probed);
+        $this->assertSame('no_mailbox', $svc->preSendCheck('info@real-tours.evtest.example', true));
+        $this->assertSame(1, $probed);
     }
 
     public function testHardBounceSuppressesTheAddressForGood(): void

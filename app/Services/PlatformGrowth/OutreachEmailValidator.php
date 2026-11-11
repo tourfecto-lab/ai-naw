@@ -2,7 +2,8 @@
 
 /**
  * Tourfecto - فحص الإيميل قبل الإرسال عشان نقلل الارتداد: صيغة، دومين مؤقت، إيميلات نظام مش لشركة، دومين مالوش بريد (MX بكاش)،
- * وعناوين ارتدت قبل كده (قايمة منع دايمة). مفيش إرسال هنا ولا اتصال بره غير فحص DNS (ويتحقن في الاختبارات).
+ * عناوين ارتدت قبل كده (قايمة منع دايمة)، وفحص RCPT حقيقي اختياري (العنوان نفسه موجود فعلاً عند السيرفر، مش بس دومينه بيستقبل بريد).
+ * مفيش إرسال رسالة هنا؛ الاتصالات الوحيدة هي فحص DNS وفحص RCPT (من غير MAIL FROM فيه محتوى) وكلاهما بيتحقن في الاختبارات.
  * الإيميلات العامة للشركة (info@، booking@…) مسموحة: هي الأنسب للتواصل بين الشركات.
  */
 final class OutreachEmailValidator
@@ -26,18 +27,23 @@ final class OutreachEmailValidator
     private const PLACEHOLDER_LOCAL = ['your', 'youremail', 'your-email', 'yourname', 'your.name', 'name', 'email', 'username', 'test', 'example', 'someone', 'sample', 'xxx', 'xxxx', 'johndoe', 'john.doe', 'firstname.lastname', 'first.last'];
     private const OK_TTL = 604800;   // 7 أيام
     private const BAD_TTL = 86400;   // يوم: ممكن يكون DNS مؤقت
+    private const MAILBOX_OK_TTL = 259200;  // 3 أيام
+    private const MAILBOX_BAD_TTL = 86400;  // يوم: ممكن يكون غريليستينج مؤقت
 
     /** @var callable(string):?bool fn(domain) => true لو بيستقبل بريد، false لو لأ، null لو مش قادرين نحدد */
     private $resolver;
+    /** @var callable(string):?bool fn(email) => true لو السيرفر قبل العنوان (RCPT)، false لو رفضه صراحة (550)، null لو مش قادرين نتأكد */
+    private $rcptProbe;
     private ?PDO $pdo;
     private bool $tables = false;
     /** @var array<string,bool> */
     private array $memo = [];
 
-    public function __construct(?PDO $pdo = null, ?callable $resolver = null)
+    public function __construct(?PDO $pdo = null, ?callable $resolver = null, ?callable $rcptProbe = null)
     {
         $this->pdo = $pdo;
         $this->resolver = $resolver ?? [self::class, 'dnsAccepts'];
+        $this->rcptProbe = $rcptProbe ?? [self::class, 'smtpRcptAccepts'];
     }
 
     public static function dnsAccepts(string $domain): ?bool
@@ -46,6 +52,89 @@ final class OutreachEmailValidator
             return null;
         }
         return checkdnsrr($domain, 'MX') || checkdnsrr($domain, 'A') || checkdnsrr($domain, 'AAAA');
+    }
+
+    /**
+     * فحص RCPT حقيقي (من غير إرسال رسالة): بيتصل بسيرفر الشركة ويسأله "هتقبل الإيميل ده؟" بـ MAIL FROM فاضي.
+     * 550/551/553 = العنوان مش موجود فعليًا. أي حاجة تانية (تايم آوت، رفض مؤقت، بورت 25 مقفول) = مش قادرين نتأكد،
+     * فمانمنعش الشركة بسبب عطل عندنا (نفس فلسفة dnsAccepts).
+     */
+    public static function smtpRcptAccepts(string $email): ?bool
+    {
+        if (!function_exists('stream_socket_client') || !class_exists('SafeHttp')) {
+            return null;
+        }
+        $at = strrpos($email, '@');
+        if ($at === false) {
+            return null;
+        }
+        $domain = substr($email, $at + 1);
+        $hosts = [];
+        $weights = [];
+        if (function_exists('getmxrr') && @getmxrr($domain, $hosts, $weights) && $hosts) {
+            array_multisort($weights, $hosts);
+        } else {
+            $hosts = [$domain];
+        }
+        foreach (array_slice($hosts, 0, 2) as $host) {
+            $result = self::probeMx((string) $host, $email);
+            if ($result !== null) {
+                return $result;
+            }
+        }
+        return null;
+    }
+
+    private static function probeMx(string $host, string $email): ?bool
+    {
+        $ip = @gethostbyname($host);
+        if ($ip === $host || !SafeHttp::isPublicIp($ip)) {
+            return null; // ماقدرناش نحله لـ IP عام: مانحكمش على الشركة بسبب كده
+        }
+        $fp = @stream_socket_client('tcp://' . $ip . ':25', $errno, $errstr, 4);
+        if (!$fp) {
+            return null;
+        }
+        stream_set_timeout($fp, 4);
+        try {
+            $read = static function () use ($fp): string {
+                $resp = '';
+                do {
+                    $line = fgets($fp, 1024);
+                    if ($line === false) {
+                        break;
+                    }
+                    $resp = $line;
+                } while (isset($line[3]) && $line[3] === '-');
+                return $resp;
+            };
+            if (!str_starts_with($read(), '2')) {
+                return null;
+            }
+            fwrite($fp, "EHLO tourfecto.pro\r\n");
+            $read();
+            fwrite($fp, "MAIL FROM:<>\r\n");
+            if (!str_starts_with($read(), '2')) {
+                return null;
+            }
+            fwrite($fp, 'RCPT TO:<' . $email . ">\r\n");
+            $rcpt = $read();
+            fwrite($fp, "QUIT\r\n");
+            $meta = stream_get_meta_data($fp);
+            if (!empty($meta['timed_out'])) {
+                return null;
+            }
+            $code = (int) substr($rcpt, 0, 3);
+            if ($code >= 200 && $code < 300) {
+                return true;
+            }
+            if (in_array($code, [550, 551, 553], true)) {
+                return false;
+            }
+            return null;
+        } finally {
+            fclose($fp);
+        }
     }
 
     /** إيميل قالب (contact@yoursite.com)، أو اسم ملف صورة/سكريبت اتقرا غلط كإيميل (logo@2x.png)، أو hash طويل زي بتاع Sentry */
@@ -80,9 +169,10 @@ final class OutreachEmailValidator
 
     /**
      * @return array{ok:bool, reason:?string, role:bool, email:string}
-     *  reason: syntax | placeholder | disposable | system_address | no_mx | known_bounced
+     *  reason: syntax | placeholder | disposable | system_address | no_mx | no_mailbox | known_bounced
+     * @param bool $checkMailbox فحص RCPT حقيقي على السيرفر (بطيء شوية: اتصال شبكة). بس وقت الإرسال الفعلي الحقيقي، مش في الموافقة الجماعية
      */
-    public function validate(string $email, bool $checkDns = true): array
+    public function validate(string $email, bool $checkDns = true, bool $checkMailbox = false): array
     {
         $email = strtolower(trim($email));
         $out = static fn (bool $ok, ?string $reason, bool $role = false) => ['ok' => $ok, 'reason' => $reason, 'role' => $role, 'email' => $email];
@@ -109,7 +199,45 @@ final class OutreachEmailValidator
         if ($checkDns && !$this->domainAccepts($domain)) {
             return $out(false, 'no_mx', $role);
         }
+        if ($checkMailbox && !$this->mailboxAccepts($email)) {
+            return $out(false, 'no_mailbox', $role);
+        }
         return $out(true, null, $role);
+    }
+
+    /** MX بيرد لكن العنوان نفسه مش موجود (RCPT رفض صراحة 550/551/553). بكاش في الذاكرة وفي قاعدة البيانات */
+    public function mailboxAccepts(string $email): bool
+    {
+        $email = strtolower(trim($email));
+        if (isset($this->memo['mb:' . $email])) {
+            return $this->memo['mb:' . $email];
+        }
+        if ($this->pdo && $this->ensureTables()) {
+            try {
+                $st = $this->pdo->prepare('SELECT ok, UNIX_TIMESTAMP(checked_at) ts FROM platform_rcpt_cache WHERE email=?');
+                $st->execute([$email]);
+                if ($row = $st->fetch(PDO::FETCH_ASSOC)) {
+                    $ttl = (int) $row['ok'] === 1 ? self::MAILBOX_OK_TTL : self::MAILBOX_BAD_TTL;
+                    if (time() - (int) $row['ts'] < $ttl) {
+                        return $this->memo['mb:' . $email] = (int) $row['ok'] === 1;
+                    }
+                }
+            } catch (Throwable $e) {
+                // الكاش مش متاح: نسأل السيرفر
+            }
+        }
+        $r = ($this->rcptProbe)($email);
+        if ($r === null) {
+            return true; // مش قادرين نتأكد: ماننضرش الشركة بسبب بورت 25 مقفول أو غريليستينج
+        }
+        if ($this->pdo && $this->ensureTables()) {
+            try {
+                $this->pdo->prepare('INSERT INTO platform_rcpt_cache(email,ok,checked_at) VALUES(?,?,NOW()) ON DUPLICATE KEY UPDATE ok=VALUES(ok), checked_at=NOW()')->execute([$email, $r ? 1 : 0]);
+            } catch (Throwable $e) {
+                // نكمّل من غير كاش
+            }
+        }
+        return $this->memo['mb:' . $email] = $r;
     }
 
     /** MX/A بكاش في الذاكرة وفي قاعدة البيانات. فشل DNS المؤقت (null) مابيتحسبش رفض */
@@ -191,6 +319,7 @@ final class OutreachEmailValidator
         try {
             $this->pdo->exec('CREATE TABLE IF NOT EXISTS platform_mx_cache (domain VARCHAR(255) NOT NULL PRIMARY KEY, ok TINYINT NOT NULL DEFAULT 0, checked_at DATETIME NOT NULL) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
             $this->pdo->exec('CREATE TABLE IF NOT EXISTS platform_email_suppression (email VARCHAR(254) NOT NULL PRIMARY KEY, reason VARCHAR(40) NOT NULL DEFAULT \'hard_bounce\', created_at DATETIME NOT NULL) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+            $this->pdo->exec('CREATE TABLE IF NOT EXISTS platform_rcpt_cache (email VARCHAR(254) NOT NULL PRIMARY KEY, ok TINYINT NOT NULL DEFAULT 0, checked_at DATETIME NOT NULL) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
             return $this->tables = true;
         } catch (Throwable $e) {
             return false;
