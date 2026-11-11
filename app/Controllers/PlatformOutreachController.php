@@ -978,8 +978,15 @@ class PlatformOutreachController extends Controller
             $r = $this->service()->testSender((string) ($params['id'] ?? ''), $to);
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 404);
+        } catch (Throwable $e) {
+            if (class_exists('Logger')) {
+                Logger::warning('Sender test failed', ['id' => $params['id'] ?? null, 'error' => $e->getMessage()]);
+            }
+            // status لازم يكون <500 وإلا CustomerError بيبدّل الرسالة برسالة عامة ويختفي سبب العطل الحقيقي
+            return $this->error('تعذر اختبار الصندوق: ' . $e->getMessage(), 422);
         }
-        return !empty($r['success']) ? $this->success([], 'اتبعتت لـ ' . $to . '، شوف الـ Inbox') : $this->error('الإرسال فشل: ' . ($r['error'] ?? 'اتأكد من الخادم والباسورد'), 502);
+        // نفس السبب: 502 بيخلي CustomerError يمسح نص الخطأ الحقيقي (خادم/باسورد غلط) ويرجّع رسالة عامة
+        return !empty($r['success']) ? $this->success([], 'اتبعتت لـ ' . $to . '، شوف الـ Inbox') : $this->error('الإرسال فشل: ' . ($r['error'] ?? 'اتأكد من الخادم والباسورد'), 422);
     }
 
     /** POST /api/admin/growth/import */
