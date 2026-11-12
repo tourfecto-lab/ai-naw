@@ -66,6 +66,63 @@ final class MetaMessagingAppTest extends TestCase
         $this->assertArrayNotHasKey('config_id', $q);
     }
 
+    public function testRedirectFollowsTheDomainTheUserIsOn(): void
+    {
+        putenv('META_MSG_REDIRECT_URI=https://tourfectoai.pro/chat/connect/meta/callback');
+        $old = $_SERVER['HTTP_HOST'] ?? null;
+        try {
+            // the configured URI is on the other domain: the session cookie would not come back, so follow the current host
+            $_SERVER['HTTP_HOST'] = 'tourfecto.pro';
+            $this->assertSame('https://tourfecto.pro/chat/connect/meta/callback', MetaMessagingApp::oauthRedirectUri());
+            parse_str((string) parse_url(MetaMessagingApp::authUrl('S'), PHP_URL_QUERY), $q);
+            $this->assertSame('https://tourfecto.pro/chat/connect/meta/callback', $q['redirect_uri']);
+
+            $_SERVER['HTTP_HOST'] = 'tourfectoai.pro:443';
+            $this->assertSame('https://tourfectoai.pro/chat/connect/meta/callback', MetaMessagingApp::oauthRedirectUri());
+        } finally {
+            if ($old === null) {
+                unset($_SERVER['HTTP_HOST']);
+            } else {
+                $_SERVER['HTTP_HOST'] = $old;
+            }
+        }
+    }
+
+    public function testAForgedHostNeverBecomesTheRedirect(): void
+    {
+        putenv('META_MSG_REDIRECT_URI=https://tourfectoai.pro/chat/connect/meta/callback');
+        $old = $_SERVER['HTTP_HOST'] ?? null;
+        try {
+            foreach (['evil.com', 'tourfecto.pro.evil.com', 'evil.com/tourfecto.pro', '', 'tourfecto.pro@evil.com'] as $host) {
+                $_SERVER['HTTP_HOST'] = $host;
+                $this->assertSame('https://tourfectoai.pro/chat/connect/meta/callback', MetaMessagingApp::oauthRedirectUri(), $host);
+            }
+        } finally {
+            if ($old === null) {
+                unset($_SERVER['HTTP_HOST']);
+            } else {
+                $_SERVER['HTTP_HOST'] = $old;
+            }
+        }
+    }
+
+    public function testTheMainAppCallbackIsNeverTouched(): void
+    {
+        $old = $_SERVER['HTTP_HOST'] ?? null;
+        try {
+            $_SERVER['HTTP_HOST'] = 'tourfecto.pro';
+            $this->assertStringEndsWith('/chat/connect/meta/callback', MetaMessagingApp::oauthRedirectUri());
+            $this->assertStringNotContainsString('/ads/connect/meta', MetaMessagingApp::oauthRedirectUri());
+            $this->assertStringNotContainsString('/ads/connect/meta', MetaMessagingApp::redirectUri());
+        } finally {
+            if ($old === null) {
+                unset($_SERVER['HTTP_HOST']);
+            } else {
+                $_SERVER['HTTP_HOST'] = $old;
+            }
+        }
+    }
+
     public function testLoginConfigReplacesScopes(): void
     {
         putenv('META_MSG_LOGIN_CONFIG_ID=987654321');

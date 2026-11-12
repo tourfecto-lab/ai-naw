@@ -39,6 +39,33 @@ final class MetaMessagingApp
         return $custom !== '' ? $custom : MetaOAuthClient::baseUrl() . '/chat/connect/meta/callback';
     }
 
+    /** Platform domains the sign-in round trip may use (both serve the same app and share one database). */
+    private const KNOWN_HOSTS = ['tourfecto.pro', 'tourfectoai.pro'];
+
+    /**
+     * Redirect URI for the Facebook sign-in round trip. It follows the domain the user is on right now, so the session
+     * cookie comes back with them: a fixed URI on the other domain landed on a site where they were not signed in and
+     * sent them to the login page. Only the platform's own domains are accepted (the Host header is user-controlled);
+     * anything else falls back to the configured URI. Each domain's callback must be listed in the Meta app's
+     * "Valid OAuth Redirect URIs".
+     */
+    public static function oauthRedirectUri(): string
+    {
+        $configured = self::redirectUri();
+        $host = strtolower((string) preg_replace('/:\d+$/', '', (string) ($_SERVER['HTTP_HOST'] ?? '')));
+        $allowed = self::KNOWN_HOSTS;
+        foreach ([$configured, MetaOAuthClient::baseUrl()] as $u) {
+            $h = strtolower((string) parse_url($u, PHP_URL_HOST));
+            if ($h !== '') {
+                $allowed[] = $h;
+            }
+        }
+        if ($host !== '' && in_array($host, $allowed, true)) {
+            return 'https://' . $host . '/chat/connect/meta/callback';
+        }
+        return $configured;
+    }
+
     /** Signed, short-lived value tying the Facebook round trip to this user and website (CSRF protection). */
     public static function makeState(int $userId, int $websiteId, ?int $now = null): string
     {
@@ -71,7 +98,7 @@ final class MetaMessagingApp
 
     public static function authUrl(string $state, bool $rerequest = false): string
     {
-        $params = ['client_id' => self::appId(), 'redirect_uri' => self::redirectUri(), 'response_type' => 'code', 'state' => $state];
+        $params = ['client_id' => self::appId(), 'redirect_uri' => self::oauthRedirectUri(), 'response_type' => 'code', 'state' => $state];
         $config = preg_replace('/\D/', '', MetaOAuthClient::setting('meta_msg_login_config_id', 'META_MSG_LOGIN_CONFIG_ID'));
         if ($config !== '') {
             $params['config_id'] = $config; // permissions come from that Facebook Login for Business configuration
@@ -93,7 +120,7 @@ final class MetaMessagingApp
     {
         $v = MetaOAuthClient::apiVersion();
         $short = self::graph("https://graph.facebook.com/$v/oauth/access_token?" . http_build_query([
-            'client_id' => self::appId(), 'client_secret' => self::secret(), 'redirect_uri' => self::redirectUri(), 'code' => $code,
+            'client_id' => self::appId(), 'client_secret' => self::secret(), 'redirect_uri' => self::oauthRedirectUri(), 'code' => $code,
         ]), $get);
         if (empty($short['access_token'])) {
             return ['success' => false, 'error' => (string) ($short['error']['message'] ?? 'The authorization code was refused')];
