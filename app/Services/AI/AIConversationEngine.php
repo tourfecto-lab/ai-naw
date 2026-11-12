@@ -99,7 +99,7 @@ class AIConversationEngine
         $memory = $this->memoryModel->memoryFor($websiteId, $customerKey);
         $history = $this->loadHistory($conversationId);
 
-        $systemPrompt = $this->buildSystemPrompt($knowledgeContext, $brandVoice, $memory, $language);
+        $systemPrompt = $this->buildSystemPrompt($knowledgeContext, $brandVoice, $memory, $language, $websiteId);
         // مركز الأتمتة: أمثلة من ردود صاحب النشاط وتعديلاته عشان الرد يطلع بأسلوبه
         if (class_exists('AutomationEngine')) {
             $systemPrompt .= AutomationEngine::instance()->styleBlock($userId, 'chat_replies');
@@ -175,7 +175,7 @@ class AIConversationEngine
         $language = $this->detectLanguage($customerMessage) ?: 'en';
         $knowledgeContext = $this->knowledgeBase->buildContextForPrompt($websiteId, $language, $customerMessage, 12);
         $brandVoice = $this->knowledgeBase->getBrandVoice($websiteId);
-        $systemPrompt = $this->buildSystemPrompt($knowledgeContext, $brandVoice, [], $language);
+        $systemPrompt = $this->buildSystemPrompt($knowledgeContext, $brandVoice, [], $language, $websiteId);
         if (class_exists('AutomationEngine')) {
             $systemPrompt .= AutomationEngine::instance()->styleBlock($userId, 'chat_replies');
         }
@@ -218,8 +218,10 @@ class AIConversationEngine
      * @param string $language
      * @return string
      */
-    private function buildSystemPrompt(string $knowledgeContext, array $brandVoice, array $memory, string $language): string
+    private function buildSystemPrompt(string $knowledgeContext, array $brandVoice, array $memory, string $language, int $websiteId = 0): string
     {
+        // السياحة هي الافتراضي (النص الأصلي بالحرف). حساب معلَّم ملابس بس بياخد صياغة تانية (راجع IndustryProfile)
+        $ind = IndustryProfile::chatBlocks(IndustryProfile::forWebsite($websiteId));
         $toneInstruction = "Tone: {$brandVoice['tone']}.";
         if (!empty($brandVoice['custom_instructions'])) {
             $toneInstruction .= " Additional company instructions: " . $brandVoice['custom_instructions'];
@@ -235,7 +237,7 @@ class AIConversationEngine
         }
 
         return <<<PROMPT
-You are the AI customer communication assistant for a travel/tourism company on the Tourfecto platform. You chat directly with customers on behalf of the company.
+{$ind['persona']}
 
 {$toneInstruction}
 
@@ -247,12 +249,12 @@ Reply in this language unless the customer clearly switches language: {$language
 {$memoryText}
 
 ### STRICT RULES ###
-1. NEVER invent prices, services, tours, destinations, or policies that are not in the COMPANY KNOWLEDGE BASE above.
+1. {$ind['invent_rule']}
 2. If you don't have enough information to answer accurately, say so honestly and offer to connect the customer with a team member - do not guess.
-3. Act as a helpful sales-minded assistant: try to understand what the customer needs (destination, dates, number of travelers, budget) and move the conversation toward a booking, but never pressure or invent discounts.
+3. {$ind['goal_rule']}
 4. Detect if the customer wants a human agent, has a complaint, mentions payment issues, or asks something entirely outside the knowledge base - in these cases you must request human handoff.
 5. Detect if the customer says something like "don't contact me" / "stop messaging me" and reflect that clearly in your JSON output so automation can stop.
-6. Always pick ONE single most useful next step that brings the conversation closer to a confirmed booking, based on what is still missing: ask for the destination, travel dates, number of travelers, budget, or contact details before quoting or booking. Do not ask for information the customer already provided.
+6. {$ind['next_step_rule']}
 
 ### OUTPUT FORMAT ###
 Respond with ONLY a single valid JSON object (no markdown fences, no extra text) with this exact shape:
@@ -265,8 +267,8 @@ Respond with ONLY a single valid JSON object (no markdown fences, no extra text)
   "summary": "one short paragraph summarizing the customer's request and status so far, or null if nothing new",
   "tags": ["subset of: HOT_LEAD, NEW_INQUIRY, PRICE_REQUEST, COMPLAINT, FOLLOW_UP, BOOKING_INTENT, VIP, HUMAN_REQUIRED"],
   "lead_status": "one of: new_inquiry, qualifying, qualified, hot_lead, converted, lost, none",
-  "next_action": "the single most useful next step for the company: one of ask_destination, ask_dates, ask_travelers, ask_budget, ask_contact_details, send_quote, schedule_booking, handoff_to_human, follow_up, or null if the conversation is complete",
-  "memory": {"only include new facts you learned, keys from: name, country, trip_type, travelers_count, travel_date, budget, interests, requested_services"}
+  "next_action": "the single most useful next step for the company: one of {$ind['next_actions']}, or null if the conversation is complete",
+  "memory": {"only include new facts you learned, keys from: {$ind['memory_keys']}"}
 }
 PROMPT;
     }

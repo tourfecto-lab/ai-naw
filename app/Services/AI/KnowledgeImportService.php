@@ -133,12 +133,13 @@ class KnowledgeImportService
      * الذكاء الاصطناعي بيقسّم النص لمعلومات (قسم + عنوان + محتوى) - من النص بس، من غير تأليف.
      * @return array{ok:bool, entries?:array<int,array{section:string,title:string,content:string}>, error?:string}
      */
-    public function extractEntries(string $text, string $language, ?object $ai = null): array
+    public function extractEntries(string $text, string $language, ?object $ai = null, int $websiteId = 0): array
     {
+        $business = IndustryProfile::chatBlocks(IndustryProfile::forWebsite($websiteId))['kb_business'];
         $language = InternationalSettingsService::validLanguage($language) ? $language : 'en';
         $sections = implode(', ', self::SECTIONS);
         $langName = InternationalSettingsService::languages()[$language] ?? 'English';
-        $prompt = "You are building a knowledge base for a tourism company's customer-service chatbot.\n"
+        $prompt = "You are building a knowledge base for {$business} customer-service chatbot.\n"
             . "From the SOURCE TEXT below, extract factual knowledge entries the chatbot can use to answer customers.\n"
             . "Rules:\n"
             . "- Use ONLY facts stated in the source. Never invent prices, dates, phone numbers or policies.\n"

@@ -219,6 +219,7 @@ return [
     'AiQuote' => dirname(__DIR__,2).'/app/Models/AiQuote.php',
     'AiQuoteController' => dirname(__DIR__,2).'/app/Controllers/AiQuoteController.php',
     'AiReplySuggestionsService' => dirname(__DIR__,2).'/app/Services/AI/AiReplySuggestionsService.php',
+    'IndustryProfile' => dirname(__DIR__,2).'/app/Services/AI/IndustryProfile.php',
     'AiResolutionRateController' => dirname(__DIR__,2).'/app/Controllers/AiResolutionRateController.php',
     'AiResolutionRateService' => dirname(__DIR__,2).'/app/Services/AI/AiResolutionRateService.php',
     'AiRoutingAdminController' => dirname(__DIR__,2).'/app/Controllers/AiRoutingAdminController.php',

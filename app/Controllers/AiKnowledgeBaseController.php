@@ -262,7 +262,7 @@ class AiKnowledgeBaseController extends Controller
         $reservation=null;
         try{
         $reservation=ServiceUsageReservation::reserve($uid,'marketing_tool','marketing_tool');
-        $res = $svc->extractEntries((string) $src['text'], $language);
+        $res = $svc->extractEntries((string) $src['text'], $language, null, (int) $website->getAttribute('id'));
         if (empty($res['ok'])) {
             ServiceUsageReservation::settle($reservation,!empty($res['uncertain'])?'uncertain':'released');
             return $this->error($res['error'] ?? 'تعذر الاستخراج', 502);

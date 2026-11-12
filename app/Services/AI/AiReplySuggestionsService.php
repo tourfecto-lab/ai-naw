@@ -55,7 +55,7 @@ class AiReplySuggestionsService
             return ['suggestions' => [], 'error' => 'No conversation history to base suggestions on'];
         }
 
-        $systemPrompt = $this->buildSystemPrompt($knowledgeContext, $brandVoice, $language);
+        $systemPrompt = $this->buildSystemPrompt($knowledgeContext, $brandVoice, $language, $websiteId);
 
         $result = $this->providerManager->generateReply($systemPrompt, $history, [
             'website_id' => $websiteId,
@@ -72,15 +72,16 @@ class AiReplySuggestionsService
         return ['suggestions' => $this->parseSuggestions((string) $result['content']), 'error' => null];
     }
 
-    private function buildSystemPrompt(string $knowledgeContext, array $brandVoice, string $language): string
+    private function buildSystemPrompt(string $knowledgeContext, array $brandVoice, string $language, int $websiteId = 0): string
     {
+        $persona = IndustryProfile::chatBlocks(IndustryProfile::forWebsite($websiteId))['support_persona'];
         $toneInstruction = "Tone: {$brandVoice['tone']}.";
         if (!empty($brandVoice['custom_instructions'])) {
             $toneInstruction .= " Additional company instructions: " . $brandVoice['custom_instructions'];
         }
 
         return <<<PROMPT
-You are helping a human customer support agent at a travel/tourism company reply to a customer. You do NOT reply directly - you suggest options for the agent to pick from, edit, or ignore.
+{$persona}
 
 {$toneInstruction}
 Reply language: {$language}
