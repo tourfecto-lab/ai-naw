@@ -54,6 +54,7 @@ final class IndustryProfileTest extends TestCase
 
     protected function tearDown(): void
     {
+        $this->setColumns(null);
         if (self::$pdo !== null) {
             self::$pdo->exec('SET FOREIGN_KEY_CHECKS=0');
             self::$pdo->exec('DELETE FROM websites WHERE user_id = ' . self::USER);
@@ -234,5 +235,44 @@ final class IndustryProfileTest extends TestCase
 
         $this->site('Fashion');
         $this->assertSame(IndustryProfile::APPAREL, IndustryProfile::forUser(self::USER));
+    }
+
+    /** يحاكي سكيما الإنتاج (عمود industry_niche بس) عن طريق تحديد الأعمدة اللي الكلاس شايفها */
+    private function setColumns(?array $cols): void
+    {
+        $p = new ReflectionProperty(IndustryProfile::class, 'columns');
+        $p->setAccessible(true);
+        $p->setValue(null, $cols);
+    }
+
+    // ---------- سكيما الإنتاج: industry_niche بس ----------
+
+    public function testWorksWhenOnlyIndustryNicheExistsLikeProduction(): void
+    {
+        $viaNiche = $this->site('tourism', 'apparel');
+        $onlyIndustry = $this->site('apparel', null);
+        $this->setColumns(['industry_niche']);
+
+        $this->assertSame(IndustryProfile::APPAREL, IndustryProfile::forWebsite($viaNiche));
+        // العمود industry مش موجود في الإنتاج: قيمته تتجاهل
+        $this->assertSame(IndustryProfile::TOURISM, IndustryProfile::forWebsite($onlyIndustry));
+        $this->assertSame(IndustryProfile::APPAREL, IndustryProfile::forUser(self::USER));
+    }
+
+    public function testNoActivityColumnsAtAllMeansTourism(): void
+    {
+        $site = $this->site('apparel', 'apparel');
+        $this->setColumns([]);
+
+        $this->assertSame(IndustryProfile::TOURISM, IndustryProfile::forWebsite($site));
+        $this->assertSame(IndustryProfile::TOURISM, IndustryProfile::forUser(self::USER));
+    }
+
+    public function testNicheIsTheColumnTheAdminShouldSetOnProduction(): void
+    {
+        // التعليم الصح على الإنتاج: UPDATE websites SET industry_niche='apparel'
+        $site = $this->site(null, 'apparel');
+
+        $this->assertSame(IndustryProfile::APPAREL, IndustryProfile::forWebsite($site));
     }
 }

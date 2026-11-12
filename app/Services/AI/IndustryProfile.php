@@ -24,20 +24,46 @@ class IndustryProfile
         return in_array($v, self::APPAREL_ALIASES, true) ? self::APPAREL : self::TOURISM;
     }
 
-    /** بروفايل موقع معيّن. أي خطأ في القراءة = سياحة (الافتراضي الآمن) */
+    /** أعمدة النشاط الموجودة فعلًا في جدول websites (الإنتاج فيه industry_niche بس، ومحليًا الاتنين) */
+    private static ?array $columns = null;
+
+    private static function columns(): array
+    {
+        if (self::$columns === null) {
+            self::$columns = [];
+            try {
+                foreach (Database::getInstance()->query('SHOW COLUMNS FROM websites') as $c) {
+                    if (in_array($c['Field'] ?? '', ['industry', 'industry_niche'], true)) {
+                        self::$columns[] = $c['Field'];
+                    }
+                }
+            } catch (Throwable $e) {
+                // نفضل على السياحة
+            }
+        }
+        return self::$columns;
+    }
+
+    /** بروفايل موقع معيّن. أي خطأ في القراءة أو عمود ناقص = سياحة (الافتراضي الآمن) */
     public static function forWebsite(int $websiteId): string
     {
-        if ($websiteId <= 0) {
+        $cols = self::columns();
+        if ($websiteId <= 0 || !$cols) {
             return self::TOURISM;
         }
         try {
-            $rows = Database::getInstance()->query('SELECT industry, industry_niche FROM websites WHERE id = ? LIMIT 1', [$websiteId]);
+            // أسماء الأعمدة من قايمة ثابتة (مش من مدخلات)
+            $rows = Database::getInstance()->query('SELECT ' . implode(', ', $cols) . ' FROM websites WHERE id = ? LIMIT 1', [$websiteId]);
             $row = $rows[0] ?? null;
-            if ($row && (self::normalize($row['industry'] ?? null) === self::APPAREL || self::normalize($row['industry_niche'] ?? null) === self::APPAREL)) {
-                return self::APPAREL;
+            if ($row) {
+                foreach ($cols as $col) {
+                    if (self::normalize($row[$col] ?? null) === self::APPAREL) {
+                        return self::APPAREL;
+                    }
+                }
             }
         } catch (Throwable $e) {
-            // العمود ممكن مايكونش موجود في قاعدة قديمة: نفضل على السياحة
+            // نفضل على السياحة
         }
         return self::TOURISM;
     }
@@ -45,14 +71,21 @@ class IndustryProfile
     /** بروفايل حساب (لو أي موقع ليه معلَّم ملابس). للأماكن اللي مفيهاش website_id */
     public static function forUser(int $userId): string
     {
-        if ($userId <= 0) {
+        $cols = self::columns();
+        if ($userId <= 0 || !$cols) {
             return self::TOURISM;
         }
         try {
             $in = implode(',', array_fill(0, count(self::APPAREL_ALIASES), '?'));
+            $conds = [];
+            $args = [$userId];
+            foreach ($cols as $col) {
+                $conds[] = "LOWER({$col}) IN ({$in})";
+                $args = array_merge($args, self::APPAREL_ALIASES);
+            }
             $rows = Database::getInstance()->query(
-                "SELECT id FROM websites WHERE user_id = ? AND (LOWER(industry) IN ({$in}) OR LOWER(industry_niche) IN ({$in})) LIMIT 1",
-                array_merge([$userId], self::APPAREL_ALIASES, self::APPAREL_ALIASES)
+                'SELECT id FROM websites WHERE user_id = ? AND (' . implode(' OR ', $conds) . ') LIMIT 1',
+                $args
             );
             if (!empty($rows)) {
                 return self::APPAREL;
