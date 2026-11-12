@@ -1174,6 +1174,7 @@ if (in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
     if (tf_edge_path() === '/llms.txt') {
         $r = tf_edge_rules();
         if (!empty($r['llms_txt']) && is_string($r['llms_txt'])) {
+            http_response_code(200); // الملف مش موجود على القرص فالسيرفر ممكن يكون حاطّ 404 قبل ما نوصل هنا
             header('Content-Type: text/plain; charset=utf-8');
             echo $r['llms_txt'];
             exit;
@@ -1182,6 +1183,7 @@ if (in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
     if (tf_edge_path() === '/robots.txt') {
         $r = tf_edge_rules();
         if (!empty($r['robots_txt']) && is_string($r['robots_txt'])) {
+            http_response_code(200); // الملف مش موجود على القرص فالسيرفر ممكن يكون حاطّ 404 قبل ما نوصل هنا
             header('Content-Type: text/plain; charset=utf-8');
             echo $r['robots_txt'];
             exit;
