@@ -90,4 +90,21 @@ final class OutreachSignupAttributionTest extends TestCase
         $this->assertFalse($this->svc->attributeSignup($b, 'not-a-token'));
         $this->assertFalse($this->svc->attributeSignup(0, $token));
     }
+
+    /**
+     * كانت الرسالة بتتبعت بلغة الشركة (عربي غالبًا) لكن لينك التسجيل بيفتح إنجليزي دايمًا، لأن current_lang()
+     * مالهاش فكرة عن لغة الليد وبترجع الإنجليزي كافتراضي. دلوقتي لازم نمرر ?lang= صريحة بلغة الليد.
+     */
+    public function testSignupLinkCarriesTheLeadsLanguageSoTheRegistrationPageOpensInIt(): void
+    {
+        $ar = $this->svc->signupLinkFor(['token' => 'abc123', 'language' => 'ar', 'domain' => ''], 1);
+        $this->assertStringContainsString('lang=ar', $ar);
+
+        $en = $this->svc->signupLinkFor(['token' => 'abc123', 'language' => 'en', 'domain' => ''], 1);
+        $this->assertStringContainsString('lang=en', $en);
+
+        // التركي مش من لغات واجهة المنصة (en/ar/fr/de)، فمابنمررش lang= غريبة تكسر current_lang()
+        $tr = $this->svc->signupLinkFor(['token' => 'abc123', 'language' => 'tr', 'domain' => ''], 1);
+        $this->assertStringNotContainsString('lang=', $tr);
+    }
 }

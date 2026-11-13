@@ -1184,7 +1184,7 @@ class PlatformOutreachService
         $lang = $lead['language'] === 'ar' ? 'ar' : 'en';
         $tpl = $set['templates'][$lang][$step] ?? self::defaultTemplates()[$lang][$step];
         $opener = $step === 1 ? $this->opener($lead, $lang, $set, $ai) : '';
-        $link = self::withParams((string) $set['signup_url'], ['utm_source' => 'outreach', 'utm_medium' => 'email', 'utm_campaign' => 'step' . $step, 'ref' => $lead['token']] + self::siteParam($lead));
+        $link = self::withParams((string) $set['signup_url'], ['utm_source' => 'outreach', 'utm_medium' => 'email', 'utm_campaign' => 'step' . $step, 'ref' => $lead['token']] + self::siteParam($lead) + self::langParam($lead));
         $vars = [
             '{{company}}' => OutreachAudit::cleanName((string) $lead['company']) !== '' ? OutreachAudit::cleanName((string) $lead['company']) : ($lang === 'ar' ? 'شركتكم' : 'your company'),
             '{{city}}' => (string) ($lead['city'] ?? ''),
@@ -1253,7 +1253,7 @@ class PlatformOutreachService
         }
         $unsub = $base . '/p/u/' . $lead['token'];
         $links = [
-            '__LINK__' => [$base . '/p/c/' . $lead['token'] . '/' . $step, $btn['signup'], self::withParams((string) $set['signup_url'], ['utm_source' => 'outreach', 'utm_medium' => 'email', 'utm_campaign' => $track . '_' . $step, 'ref' => $lead['token']] + self::siteParam($lead))],
+            '__LINK__' => [$base . '/p/c/' . $lead['token'] . '/' . $step, $btn['signup'], self::withParams((string) $set['signup_url'], ['utm_source' => 'outreach', 'utm_medium' => 'email', 'utm_campaign' => $track . '_' . $step, 'ref' => $lead['token']] + self::siteParam($lead) + self::langParam($lead))],
             '__REPORT__' => [$base . '/p/r/' . $lead['token'] . '?s=' . $step, $btn['report'], $base . '/p/r/' . $lead['token'] . '?s=' . $step],
             '__WA__' => [$base . '/p/w/' . $lead['token'] . '/' . $step, $btn['wa'], $base . '/p/w/' . $lead['token'] . '/' . $step],
         ];
@@ -5237,7 +5237,19 @@ class PlatformOutreachService
     public function signupLinkFor(array $lead, int $step): string
     {
         $set = $this->getSettings();
-        return self::withParams((string) $set['signup_url'], ['utm_source' => 'outreach', 'utm_medium' => 'email', 'utm_campaign' => 'step' . $step, 'ref' => $lead['token']] + self::siteParam($lead));
+        return self::withParams((string) $set['signup_url'], ['utm_source' => 'outreach', 'utm_medium' => 'email', 'utm_campaign' => 'step' . $step, 'ref' => $lead['token']] + self::siteParam($lead) + self::langParam($lead));
+    }
+
+    /**
+     * الرسالة كانت بلغة الشركة (عربي غالبًا)، لكن صفحة التسجيل كانت بتفتح إنجليزي دايمًا
+     * (current_lang() مالهاش فكرة عن لغة الليد، والإنجليزي هو الافتراضي). بنمرر ?lang= صريحة
+     * بلغة الليد المسجّلة عشان أول صفحة بعد الضغط على اللينك تبقى بنفس لغة الإيميل اللي قرأه.
+     */
+    private static function langParam(array $lead): array
+    {
+        $lang = strtolower(trim((string) ($lead['language'] ?? '')));
+        $supported = defined('UI_SUPPORTED_LANGUAGES') ? UI_SUPPORTED_LANGUAGES : ['en', 'ar', 'fr', 'de'];
+        return in_array($lang, $supported, true) ? ['lang' => $lang] : [];
     }
 
     // ------------------------------------------------------------------ لوحة الأدمن
