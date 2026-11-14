@@ -244,6 +244,35 @@ class TourSiteTheme
         return $this->style;
     }
 
+    private string $brand = '';
+
+    /** #RRGGBB صالح أو سلسلة فاضية (أي مدخل تاني بيترفض: بيتحط جوه CSS فلازم يكون محكوم) */
+    public static function sanitizeHex(string $hex): string
+    {
+        $hex = trim($hex);
+        return preg_match('/^#[0-9a-fA-F]{6}$/', $hex) ? strtolower($hex) : '';
+    }
+
+    public function setBrand(string $hex): void
+    {
+        $this->brand = self::sanitizeHex($hex);
+    }
+
+    /** CSS لون البراند المخصص: يبدّل لون التمييز، ولو اللون غامق يخلّي نص الأزرار أبيض عشان يتقرأ */
+    private function brandCss(): string
+    {
+        if ($this->brand === '') {
+            return '';
+        }
+        [$r, $g, $b] = [hexdec(substr($this->brand, 1, 2)), hexdec(substr($this->brand, 3, 2)), hexdec(substr($this->brand, 5, 2))];
+        $lum = (0.2126 * $r + 0.7152 * $g + 0.0722 * $b) / 255;
+        $css = 'body.wsx{--ws-accent:' . $this->brand . ';--ws-accent-rgb:' . "$r,$g,$b" . '}';
+        if ($lum < 0.55) {
+            $css .= 'body.wsx .wsx-btn,body.wsx .ws-btn,body.wsx .wsx-logo-mark{color:#fff!important}body.wsx .wsx-chips span::before{color:#fff}';
+        }
+        return $css;
+    }
+
     /** الخطوط + الـ CSS + متغيرات الشكل */
     public function headStyle(): string
     {
@@ -253,7 +282,7 @@ class TourSiteTheme
         $h = $ar ? $st['arh'] : $st['h'];
         $b = $ar ? $st['arb'] : $st['b'];
         return '<link rel="stylesheet" href="' . self::e($url) . '">' . $this->head()
-            . '<style>body.wsx{--fh:' . $h . ',system-ui,sans-serif;--fb:' . $b . ',system-ui,sans-serif}</style>';
+            . '<style>body.wsx{--fh:' . $h . ',system-ui,sans-serif;--fb:' . $b . ',system-ui,sans-serif}' . $this->brandCss() . '</style>';
     }
 
     private string $lang;

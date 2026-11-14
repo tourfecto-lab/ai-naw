@@ -75,6 +75,7 @@ class WebsiteBuilderController extends Controller
                     <div class="p-tabs" style="margin-bottom:16px;">
                         <button class="p-tab active" id="mgTabGeneralBtn" onclick="switchManageTab('general')">⚙️ {$this->tr('wb.tab_general')}</button>
                         <button class="p-tab" id="mgTabToursBtn" onclick="switchManageTab('tours')">🧳 {$this->tr('wb.tab_tours')}</button>
+                        <button class="p-tab" id="mgTabDesignBtn" onclick="switchManageTab('design')">🎨 الشكل والأقسام</button>
                     </div>
 
                     <div id="mgTabGeneral">
@@ -105,6 +106,34 @@ class WebsiteBuilderController extends Controller
                             <div><label for="editAddress" class="form-label">{$this->tr('wb.field.contact_address')}</label><input type="text" id="editAddress" class="form-control"></div>
                         </div>
                         <button class="p-btn primary" style="margin-top:14px;" onclick="saveSiteEdit()">{$this->tr('common.save')}</button>
+                    </div>
+
+                    <div id="mgTabDesign" style="display:none;">
+                        <label for="editStyle" class="form-label">طابع التصميم</label>
+                        <select id="editStyle" class="form-control" style="margin-bottom:10px;">
+                            <option value="">تلقائي (حسب نوع رحلاتك)</option>
+                            <option value="classic">كلاسيك — واضح ونظيف</option>
+                            <option value="luxe">فاخر — خطوط سيريف أنيقة</option>
+                            <option value="adventure">مغامرة — جريء وقوي</option>
+                            <option value="coastal">ساحلي — ناعم ومريح</option>
+                            <option value="heritage">تراثي — للآثار والتاريخ</option>
+                            <option value="minimal">مينيمال — بسيط وفخم</option>
+                        </select>
+                        <label for="editBrandColor" class="form-label">لون البراند (اختياري)</label>
+                        <div style="display:flex;gap:10px;align-items:center;margin-bottom:6px;">
+                            <input type="color" id="editBrandColor" value="#efb05e" style="width:54px;height:38px;padding:2px;">
+                            <button type="button" class="p-btn outline xs" onclick="clearBrandColor()">استخدم لون الثيم</button>
+                            <span id="editBrandState" class="p-cell-muted" style="font-size:12px;"></span>
+                        </div>
+                        <div class="p-cell-muted" style="font-size:12px;margin-bottom:14px;">لو اخترت لون هنا بيغطّي على اللون الجاهز في تبويب «عام».</div>
+                        <div id="homeSectionsBox">
+                            <label class="form-label">أقسام الصفحة الرئيسية (رتّبها بالأسهم وأخفي اللي مش عايزه)</label>
+                            <div id="homeSectionsList" style="margin-bottom:10px;"></div>
+                        </div>
+                        <div style="display:flex;gap:10px;align-items:center;">
+                            <button class="p-btn primary" onclick="saveSiteEdit()">{$this->tr('common.save')}</button>
+                            <a class="p-btn outline" id="previewSiteLink" href="#" target="_blank" rel="noopener" style="display:none;">👁️ معاينة الموقع</a>
+                        </div>
                     </div>
 
                     <div id="mgTabTours" style="display:none;">
@@ -341,6 +370,7 @@ HTML;
         document.getElementById('editEmail').value = (c.contact && c.contact.email) || '';
         document.getElementById('editAddress').value = (c.contact && c.contact.address) || '';
 
+        initDesignTab(res.data);
         switchManageTab('general');
         renderToursManageList();
         P.openModal('editSiteModal');
@@ -349,8 +379,62 @@ HTML;
     window.switchManageTab = function (tab) {
         document.getElementById('mgTabGeneral').style.display = tab === 'general' ? 'block' : 'none';
         document.getElementById('mgTabTours').style.display = tab === 'tours' ? 'block' : 'none';
+        document.getElementById('mgTabDesign').style.display = tab === 'design' ? 'block' : 'none';
         document.getElementById('mgTabGeneralBtn').classList.toggle('active', tab === 'general');
         document.getElementById('mgTabToursBtn').classList.toggle('active', tab === 'tours');
+        document.getElementById('mgTabDesignBtn').classList.toggle('active', tab === 'design');
+    };
+
+    // ===== تبويب الشكل والأقسام =====
+    const HOME_SECTION_LABELS = { tours: '🧳 الرحلات المميزة', why: '⭐ ليه تحجز معانا', about: '📖 من نحن', how: '🪜 خطوات الحجز', reviews: '💬 آراء العملاء', faq: '❓ الأسئلة الشائعة' };
+    let designBrand = '';
+    let designOrder = [];
+    let designHidden = [];
+
+    function initDesignTab(data) {
+        const c = data.content || {};
+        document.getElementById('editStyle').value = c.style || '';
+        designBrand = /^#[0-9a-f]{6}$/i.test(c.brand_color || '') ? c.brand_color : '';
+        const colorEl = document.getElementById('editBrandColor');
+        colorEl.value = designBrand || '#efb05e';
+        colorEl.oninput = function () { designBrand = colorEl.value; refreshBrandState(); };
+        refreshBrandState();
+        const keys = Object.keys(HOME_SECTION_LABELS);
+        designOrder = (c.home_sections || []).filter(k => keys.includes(k));
+        keys.forEach(k => { if (!designOrder.includes(k)) designOrder.push(k); });
+        designHidden = (c.home_hidden || []).filter(k => keys.includes(k));
+        document.getElementById('homeSectionsBox').style.display = c.industry === 'hotel' ? 'none' : 'block';
+        renderHomeSections();
+        const link = document.getElementById('previewSiteLink');
+        if (data.slug) { link.href = '/sites/' + encodeURIComponent(data.slug); link.style.display = ''; } else { link.style.display = 'none'; }
+    }
+
+    function refreshBrandState() {
+        document.getElementById('editBrandState').textContent = designBrand ? 'لون مخصص: ' + designBrand : 'بيستخدم لون الثيم';
+    }
+
+    window.clearBrandColor = function () { designBrand = ''; refreshBrandState(); };
+
+    function renderHomeSections() {
+        document.getElementById('homeSectionsList').innerHTML = designOrder.map((k, i) => `
+            <div class="p-kv">
+                <span class="k"><label style="cursor:pointer;"><input type="checkbox" ${designHidden.includes(k) ? '' : 'checked'} onchange="toggleHomeSection('${k}')"> ${HOME_SECTION_LABELS[k]}</label></span>
+                <span class="v">
+                    <button type="button" class="p-btn outline xs" ${i === 0 ? 'disabled' : ''} onclick="moveHomeSection(${i}, -1)" aria-label="فوق">▲</button>
+                    <button type="button" class="p-btn outline xs" ${i === designOrder.length - 1 ? 'disabled' : ''} onclick="moveHomeSection(${i}, 1)" aria-label="تحت">▼</button>
+                </span>
+            </div>`).join('');
+    }
+
+    window.moveHomeSection = function (i, dir) {
+        const j = i + dir;
+        if (j < 0 || j >= designOrder.length) return;
+        [designOrder[i], designOrder[j]] = [designOrder[j], designOrder[i]];
+        renderHomeSections();
+    };
+
+    window.toggleHomeSection = function (k) {
+        designHidden = designHidden.includes(k) ? designHidden.filter(x => x !== k) : designHidden.concat(k);
     };
 
     function getItemsKey() {
@@ -457,6 +541,10 @@ HTML;
                 contact_whatsapp: document.getElementById('editWhatsapp').value,
                 contact_email: document.getElementById('editEmail').value,
                 contact_address: document.getElementById('editAddress').value,
+                style: document.getElementById('editStyle').value,
+                brand_color: designBrand,
+                home_sections: designOrder,
+                home_hidden: designHidden,
             }),
         });
         if (res.success) { toast(I18N['common.updated'], 'success'); loadMyWebsites(); }
@@ -555,7 +643,7 @@ JS;
         if (!$website) {
             return $this->error('غير موجود', 404);
         }
-        return $this->success(['content' => $website->getContent(), 'theme_color' => $website->getAttribute('theme_color')]);
+        return $this->success(['content' => $website->getContent(), 'theme_color' => $website->getAttribute('theme_color'), 'slug' => $website->getAttribute('slug')]);
     }
 
     /** PUT /api/website-builder/{id} */
@@ -585,6 +673,7 @@ JS;
                 $content['contact'][$field] = (string) $this->get('contact_' . $field);
             }
         }
+        $this->applyDesignSettings($content);
 
         $website->setAttribute('content_json', json_encode($content, JSON_UNESCAPED_UNICODE));
         $website->save();
@@ -1383,6 +1472,7 @@ HTML;
     {
         $T = new TourSiteTheme($this->translationLanguage !== '' ? $this->translationLanguage : $lang, $dir);
         $T->setStyle(TourSiteTheme::pickStyle($c, $slug));
+        $T->setBrand((string) ($c['brand_color'] ?? ''));
         $T->setHotel(!empty($c['_hotel']));
         $tours = array_values(array_filter((array) ($c['tours'] ?? []), 'is_array'));
         $contact = (array) ($c['contact'] ?? []);
@@ -1523,12 +1613,16 @@ HTML;
                 $body = '<section class="wsx-hero">' . $heroBg . '<div class="wsx-hero-in">' . $eyebrow . '<h1>' . $e(($c['hero_headline'] ?? '') ?: $name) . '</h1><p>' . $e($c['hero_subtext'] ?? '') . '</p>'
                     . '<div class="wsx-hero-ctas"><a class="wsx-btn" href="' . $e($base . '/tours') . '">' . $T->h('see_tours') . '</a>' . ($k['waHome'] !== '' ? '<a class="wsx-btn wsx-btn-ghost" href="' . $e($k['waHome']) . '" target="_blank" rel="noopener">' . $T->h('book_wa') . '</a>' : '') . '</div>'
                     . '<div class="wsx-chips">' . $chips . '</div></div></section>'
-                    . '<section class="wsx-sec" id="tours"><div class="wsx-wrap"><div class="wsx-head-row"><div><h2 class="wsx-h2">' . $T->h('top') . '</h2><p class="wsx-sub">' . $T->h('our_tours_sub') . '</p></div>' . (count($tours) > 0 ? '<a class="wsx-link" href="' . $e($base . '/tours') . '">' . $T->h('see_all') . ' ›</a>' : '') . '</div><div class="wsx-grid">' . $cards . '</div></div></section>'
-                    . '<section class="wsx-sec alt" id="why"><div class="wsx-wrap"><h2 class="wsx-h2 wsx-center">' . $T->h('why_t') . '</h2><p class="wsx-sub wsx-center">' . $e($c['cta_text'] ?? '') . '</p><div class="wsx-feats">' . $featHtml . '</div></div></section>'
-                    . '<section class="wsx-sec" id="about"><div class="wsx-wrap wsx-about"><div><h2 class="wsx-h2">' . $e(($c['about_title'] ?? '') ?: $T->t('about')) . '</h2><p>' . $e(mb_strimwidth((string) ($c['about_text'] ?? ''), 0, 420, '…')) . '</p><p style="margin-top:18px"><a class="wsx-link" href="' . $e($base . '/about') . '">' . $T->h('read_more') . ' ›</a></p></div>' . $aboutMedia . '</div></section>'
-                    . '<section class="wsx-sec alt"><div class="wsx-wrap"><h2 class="wsx-h2 wsx-center">' . $T->h('how') . '</h2><div class="wsx-steps" style="margin-top:26px"><div class="wsx-step"><b>' . $T->h('how1') . '</b><span>' . $T->h('how1d') . '</span></div><div class="wsx-step"><b>' . $T->h('how2') . '</b><span>' . $T->h('how2d') . '</span></div><div class="wsx-step"><b>' . $T->h('how3') . '</b><span>' . $T->h('how3d') . '</span></div></div></div></section>'
-                    . ($revCards !== '' ? '<section class="wsx-sec"><div class="wsx-wrap"><div class="wsx-head-row"><h2 class="wsx-h2">' . $T->h('reviews_sub') . '</h2><a class="wsx-link" href="' . $e($base . '/reviews') . '">' . $T->h('pg_reviews') . ' ›</a></div><div class="wsx-quotes">' . $revCards . '</div></div></section>' : '')
-                    . '<section class="wsx-sec' . ($revCards !== '' ? ' alt' : '') . '"><div class="wsx-wrap"><div class="wsx-head-row"><h2 class="wsx-h2">' . $T->h('faq') . '</h2><a class="wsx-link" href="' . $e($base . '/faq') . '">' . $T->h('faq_more') . ' ›</a></div><div class="wsx-faq wsx-faq-wide">' . $faqPrev . '</div></div></section>'
+                    ;
+                $secHtml = [
+                    'tours' => '<section class="wsx-sec{ALT}" id="tours"><div class="wsx-wrap"><div class="wsx-head-row"><div><h2 class="wsx-h2">' . $T->h('top') . '</h2><p class="wsx-sub">' . $T->h('our_tours_sub') . '</p></div>' . (count($tours) > 0 ? '<a class="wsx-link" href="' . $e($base . '/tours') . '">' . $T->h('see_all') . ' ›</a>' : '') . '</div><div class="wsx-grid">' . $cards . '</div></div></section>',
+                    'why' => '<section class="wsx-sec{ALT}" id="why"><div class="wsx-wrap"><h2 class="wsx-h2 wsx-center">' . $T->h('why_t') . '</h2><p class="wsx-sub wsx-center">' . $e($c['cta_text'] ?? '') . '</p><div class="wsx-feats">' . $featHtml . '</div></div></section>',
+                    'about' => '<section class="wsx-sec{ALT}" id="about"><div class="wsx-wrap wsx-about"><div><h2 class="wsx-h2">' . $e(($c['about_title'] ?? '') ?: $T->t('about')) . '</h2><p>' . $e(mb_strimwidth((string) ($c['about_text'] ?? ''), 0, 420, '…')) . '</p><p style="margin-top:18px"><a class="wsx-link" href="' . $e($base . '/about') . '">' . $T->h('read_more') . ' ›</a></p></div>' . $aboutMedia . '</div></section>',
+                    'how' => '<section class="wsx-sec{ALT}"><div class="wsx-wrap"><h2 class="wsx-h2 wsx-center">' . $T->h('how') . '</h2><div class="wsx-steps" style="margin-top:26px"><div class="wsx-step"><b>' . $T->h('how1') . '</b><span>' . $T->h('how1d') . '</span></div><div class="wsx-step"><b>' . $T->h('how2') . '</b><span>' . $T->h('how2d') . '</span></div><div class="wsx-step"><b>' . $T->h('how3') . '</b><span>' . $T->h('how3d') . '</span></div></div></div></section>',
+                    'reviews' => ($revCards !== '' ? '<section class="wsx-sec{ALT}"><div class="wsx-wrap"><div class="wsx-head-row"><h2 class="wsx-h2">' . $T->h('reviews_sub') . '</h2><a class="wsx-link" href="' . $e($base . '/reviews') . '">' . $T->h('pg_reviews') . ' ›</a></div><div class="wsx-quotes">' . $revCards . '</div></div></section>' : ''),
+                    'faq' => '<section class="wsx-sec{ALT}"><div class="wsx-wrap"><div class="wsx-head-row"><h2 class="wsx-h2">' . $T->h('faq') . '</h2><a class="wsx-link" href="' . $e($base . '/faq') . '">' . $T->h('faq_more') . ' ›</a></div><div class="wsx-faq wsx-faq-wide">' . $faqPrev . '</div></div></section>',
+                ];
+                $body .= $this->arrangeHomeSections($secHtml, $c)
                     . $this->tourCtaBand($T, $k);
                 $extraHead = $this->siteSchemaTag('home', $c, $siteUrl, $k['websiteId'])
                     . ($heroImg !== '' ? '<link rel="preload" as="image" href="' . $e($heroImg) . '" fetchpriority="high">' : '');
@@ -1627,6 +1721,66 @@ HTML;
         }
         return '<!DOCTYPE html><html lang="' . $e($lang) . '" dir="' . $e($dir) . '"><head>' . $head . '</head><body class="' . $e(trim($design['body_class'] . ' wsx wsx-s-' . $T->style() . ' wsx-p-' . $page)) . '">'
             . $nav . '<main id="wsx-main" tabindex="-1">' . $body . '</main>' . $k['footer'] . $T->floatingWa($k['waHome']) . '</body></html>';
+    }
+
+    /** أقسام الصفحة الرئيسية القابلة للترتيب والإخفاء (موقع الرحلات) */
+    public const HOME_SECTIONS = ['tours', 'why', 'about', 'how', 'reviews', 'faq'];
+
+    /**
+     * يرتّب أقسام الرئيسية حسب $c['home_sections'] (قائمة مفاتيح بالترتيب) ويخفي $c['home_hidden'].
+     * القسم الفاضي (زي التقييمات من غير تقييمات) بيتشال، والخلفية المتبادلة (alt) بتتحسب حسب الموضع
+     * فمفيش قسمين ورا بعض بنفس اللون مهما اتغيّر الترتيب.
+     */
+    private function arrangeHomeSections(array $sections, array $c): string
+    {
+        $order = array_values(array_unique(array_filter((array) ($c['home_sections'] ?? []), fn ($k) => in_array($k, self::HOME_SECTIONS, true))));
+        foreach (self::HOME_SECTIONS as $k) {
+            if (!in_array($k, $order, true)) {
+                $order[] = $k;
+            }
+        }
+        $hidden = array_filter((array) ($c['home_hidden'] ?? []), 'is_string');
+        $out = '';
+        $n = 0;
+        foreach ($order as $k) {
+            $html = (string) ($sections[$k] ?? '');
+            if ($html === '' || in_array($k, $hidden, true)) {
+                continue;
+            }
+            $out .= str_replace('{ALT}', $n % 2 === 1 ? ' alt' : '', $html);
+            $n++;
+        }
+        return $out;
+    }
+
+    /** يطبّع إعدادات الشكل القادمة من المحرر ويحفظها في المحتوى (ترتيب/إخفاء الأقسام، الستايل، لون البراند) */
+    private function applyDesignSettings(array &$content): void
+    {
+        $style = $this->get('style');
+        if ($style !== null) {
+            if ((string) $style === '') {
+                unset($content['style']);
+            } elseif (isset(TourSiteTheme::STYLES[(string) $style])) {
+                $content['style'] = (string) $style;
+            }
+        }
+        $brand = $this->get('brand_color');
+        if ($brand !== null) {
+            $hex = TourSiteTheme::sanitizeHex((string) $brand);
+            if ($hex === '') {
+                unset($content['brand_color']);
+            } else {
+                $content['brand_color'] = $hex;
+            }
+        }
+        $order = $this->get('home_sections');
+        if (is_array($order)) {
+            $content['home_sections'] = array_values(array_unique(array_filter($order, fn ($k) => is_string($k) && in_array($k, self::HOME_SECTIONS, true))));
+        }
+        $hidden = $this->get('home_hidden');
+        if (is_array($hidden)) {
+            $content['home_hidden'] = array_values(array_unique(array_filter($hidden, fn ($k) => is_string($k) && in_array($k, self::HOME_SECTIONS, true))));
+        }
     }
 
     private function tourCtaBand(TourSiteTheme $T, array $k): string
