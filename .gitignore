@@ -151,3 +151,6 @@ public_html/storage/cache/*
 # voice bridge dependencies
 voice-bridge/node_modules/
 storage/logs/.log-repeat-state.json
+
+# quarantined files (CleanupService) stay on the server only
+/storage/quarantine/
