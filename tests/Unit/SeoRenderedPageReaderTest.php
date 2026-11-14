@@ -41,6 +41,8 @@ final class SeoRenderedPageReaderTest extends TestCase
     public function testRealChildProtocolDoesNotInheritApplicationSecrets(): void
     {
         if (!function_exists('proc_open')) $this->markTestSkipped('proc_open unavailable');
+        // The stub child is a "#!/usr/bin/env php" script executed directly, which Windows cannot do.
+        if (DIRECTORY_SEPARATOR === '\\') $this->markTestSkipped('shebang executables are not supported on Windows');
         $binary = tempnam(sys_get_temp_dir(), 'seo-render-stub-');
         $previousNode = getenv('SEO_JS_RENDER_NODE');
         $previousSecret = getenv('SEO_TEST_PRIVATE_SECRET');
