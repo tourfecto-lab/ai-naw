@@ -226,7 +226,7 @@ class PlatformOutreachService
             updated_by VARCHAR(120) NULL,
             updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-        $this->addColumns('platform_staff_profile', ['sign_name' => 'VARCHAR(40) NULL', 'recapture_at' => 'DATETIME NULL', 'daily_goal' => 'SMALLINT UNSIGNED NULL']);
+        $this->addColumns('platform_staff_profile', ['sign_name' => 'VARCHAR(40) NULL', 'recapture_at' => 'DATETIME NULL', 'daily_goal' => 'SMALLINT UNSIGNED NULL', 'id_exempt' => 'TINYINT(1) NOT NULL DEFAULT 0']);
         $this->pdo->exec("CREATE TABLE IF NOT EXISTS platform_staff_docs (
             user_id BIGINT NOT NULL,
             side VARCHAR(5) NOT NULL,
@@ -3492,7 +3492,7 @@ class PlatformOutreachService
     /** الموظف يعدّل بيانات نفسه دي */
     private const PROFILE_SELF = ['sign_name', 'full_name', 'phone', 'address', 'emergency_name', 'emergency_phone', 'national_id', 'pay_method', 'pay_account'];
     /** مالك المنصة بس */
-    private const PROFILE_OWNER = ['job_title', 'start_date', 'status', 'internal_note', 'daily_goal'];
+    private const PROFILE_OWNER = ['job_title', 'start_date', 'status', 'internal_note', 'daily_goal', 'id_exempt'];
 
     private function encField(string $v): string
     {
@@ -3675,6 +3675,7 @@ class PlatformOutreachService
         $shown = ['national_id' => $reveal ? $nid : self::maskTail($nid), 'pay_account' => $reveal ? $acc : self::maskTail($acc)] + $raw; // المخفي الأول عشان يغلب الأصلي
         return $shown + [
             'job_title' => (string) ($r['job_title'] ?? ''), 'start_date' => $r['start_date'] ?? null, 'status' => (string) ($r['status'] ?? 'active'), 'daily_goal' => isset($r['daily_goal']) ? (int) $r['daily_goal'] : null,
+            'id_exempt' => !empty($r['id_exempt']),
             'recapture_at' => $r['recapture_at'] ?? null, 'internal_note' => $reveal ? (string) ($r['internal_note'] ?? '') : '', 'updated_by' => $r['updated_by'] ?? null, 'updated_at' => $r['updated_at'] ?? null,
             'missing' => $missing, 'complete' => $missing === [], 'revealed' => $reveal,
         ];
@@ -3723,6 +3724,10 @@ class PlatformOutreachService
                     throw new InvalidArgumentException('الهدف اليومي لازم يكون رقم من 1 لـ 1000');
                 }
                 $vals['daily_goal'] = $v === '' ? null : (int) $v;
+                continue;
+            }
+            if ($k === 'id_exempt') {
+                $vals['id_exempt'] = $v === '1' ? 1 : 0;
                 continue;
             }
             if ($k === 'national_id') {
@@ -3997,11 +4002,14 @@ class PlatformOutreachService
 
     /**
      * موظف مبيعات (outreach.desk) اتعيّن من أكتر من 24 ساعة ولسه مصوّرش وش بطاقته وصورته الشخصية: يوقف عن شغل المكتب
-     * (الشركات بتختفي من قايمته) لحد ما يصوّر. مالك المنصة ومين دوره مش مبيعات مابينطبقش عليهم.
+     * (الشركات بتختفي من قايمته) لحد ما يصوّر. مالك المنصة ومين دوره مش مبيعات مابينطبقش عليهم، وكمان مين مالك المنصة أعفاه (id_exempt).
      */
     public function staffOnboardingBlocked(int $userId): bool
     {
         if ($userId <= 0) {
+            return false;
+        }
+        if ((bool) $this->q('SELECT id_exempt FROM platform_staff_profile WHERE user_id=?', [$userId])->fetchColumn()) {
             return false;
         }
         try {
@@ -4363,11 +4371,13 @@ class PlatformOutreachService
     /** للموظفة نفسها: إيه الناقص عليها (موقع، بيانات، صورة بطاقة) عشان تتنبّه أول ما تدخل المكتب */
     public function staffMe(int $userId): array
     {
-        $goal = $this->q('SELECT daily_goal FROM platform_staff_profile WHERE user_id=?', [$userId])->fetchColumn();
+        $row = $this->q('SELECT daily_goal, id_exempt FROM platform_staff_profile WHERE user_id=?', [$userId])->fetch(PDO::FETCH_ASSOC) ?: [];
+        $goal = $row['daily_goal'] ?? null;
+        $exempt = !empty($row['id_exempt']);
         return ['location_recorded' => (bool) $this->q('SELECT 1 FROM platform_staff_location WHERE user_id=? LIMIT 1', [$userId])->fetchColumn(),
-            'profile_missing' => count($this->staffProfile($userId, false)['missing']), 'recapture' => $recap = (bool) $this->q('SELECT recapture_at FROM platform_staff_profile WHERE user_id=?', [$userId])->fetchColumn(),
-            'id_card' => !$recap && ($docs = $this->staffIdCardStatus($userId))['front'] !== null && $docs['photo'] !== null,
-            'daily_goal' => $goal !== false && $goal !== null ? (int) $goal : null, 'sent_today' => $this->staffSentToday($userId)];
+            'profile_missing' => count($this->staffProfile($userId, false)['missing']), 'recapture' => $recap = !$exempt && (bool) $this->q('SELECT recapture_at FROM platform_staff_profile WHERE user_id=?', [$userId])->fetchColumn(),
+            'id_card' => $exempt || (!$recap && ($docs = $this->staffIdCardStatus($userId))['front'] !== null && $docs['photo'] !== null),
+            'daily_goal' => $goal !== null ? (int) $goal : null, 'sent_today' => $this->staffSentToday($userId)];
     }
 
     /** عدد الرسايل اللي الموظف بعتها النهارده (contacted) - أساس شريط «هدفك النهارده» */

@@ -39,6 +39,7 @@
 .dk-modal-box h2,.dk-modal-box h3{margin:0}.dk-st-bar{display:flex;flex-wrap:wrap;gap:12px}.dk-st-bar label,.dk-comp label{display:flex;flex-direction:column;gap:4px;font-size:12px}
 .dk-comp{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;padding:10px;border:1px dashed var(--panel-border,rgba(128,128,128,.4));border-radius:10px}
 .dk-comp input,.dk-comp select,.dk-st-bar input,.dk-st-bar select{padding:6px 8px;border-radius:8px;border:1px solid var(--panel-border,rgba(128,128,128,.4));background:transparent;color:inherit}
+.dk-comp label.dk-check{flex-direction:row!important;align-items:center;gap:6px!important}.dk-comp label.dk-check input{width:auto}
 .dk-totals{display:flex;flex-wrap:wrap;gap:8px 24px;font-size:15px}.dk-totals .tot{font-size:17px}
 .dk-tbl{width:100%;border-collapse:collapse;font-size:13px}.dk-tbl th,.dk-tbl td{padding:6px 8px;border-bottom:1px solid var(--panel-border,rgba(128,128,128,.25));text-align:right;vertical-align:top}
 .dk-scroll{max-height:340px;overflow:auto}.dk-notes{margin:0;padding-inline-start:18px;font-size:12px;color:var(--panel-text-muted)}.dk-st-msg{margin:0;font-size:13px}.dk-st-msg.bad{color:#d9534f}

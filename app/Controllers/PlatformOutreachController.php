@@ -189,7 +189,7 @@ class PlatformOutreachController extends Controller
             return $this->error('كل موظف يعدّل بياناته فقط', 403);
         }
         $in = [];
-        foreach (['sign_name', 'full_name', 'phone', 'address', 'emergency_name', 'emergency_phone', 'national_id', 'pay_method', 'pay_account', 'job_title', 'start_date', 'status', 'internal_note'] as $k) {
+        foreach (['sign_name', 'full_name', 'phone', 'address', 'emergency_name', 'emergency_phone', 'national_id', 'pay_method', 'pay_account', 'job_title', 'start_date', 'status', 'internal_note', 'id_exempt'] as $k) {
             $v = $this->get($k, null);
             if ($v !== null) {
                 $in[$k] = $v;

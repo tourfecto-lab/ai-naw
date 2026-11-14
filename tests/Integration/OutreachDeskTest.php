@@ -1111,6 +1111,32 @@ final class OutreachDeskTest extends TestCase
         $this->db->query('DELETE FROM admin_staff WHERE user_id=?', [self::STAFF_ID]);
     }
 
+    /** مالك المنصة ممكن يعفي موظف مبيعات من شرط البطاقة والصورة الشخصية (id_exempt)، فمايتوقفش عن شغل المكتب ولا يطلب منه يصوّر */
+    public function testOwnerCanExemptASalesStaffFromTheIdCardRequirement(): void
+    {
+        $this->db->query("INSERT INTO users (id, email, password, company_name, created_at) VALUES (?, ?, 'x', 'Desk test', NOW()) ON DUPLICATE KEY UPDATE email = VALUES(email)", [self::STAFF_ID, 'desk-test-exempt@tourfecto.test']);
+        $this->db->query("INSERT INTO admin_staff (user_id, staff_role, created_at) VALUES (?, 'sales', NOW() - INTERVAL 48 HOUR) ON DUPLICATE KEY UPDATE staff_role='sales', created_at=VALUES(created_at)", [self::STAFF_ID]);
+        $this->assertTrue($this->svc->staffOnboardingBlocked(self::STAFF_ID), 'no ID capture at all: blocked as usual');
+
+        // id_exempt مش من حقوق الموظف نفسه (PROFILE_SELF)، فلو بعتها بتتجاهل بصمت
+        $this->svc->staffProfileSet(self::STAFF_ID, ['id_exempt' => '1'], false, 'Self');
+        $this->assertFalse($this->svc->staffProfile(self::STAFF_ID, true)['id_exempt'], 'ignored: employees cannot set it on themselves');
+
+        $p = $this->svc->staffProfileSet(self::STAFF_ID, ['id_exempt' => '1'], true, 'Owner');
+        $this->assertTrue($p['id_exempt']);
+        $this->assertFalse($this->svc->staffOnboardingBlocked(self::STAFF_ID), 'exempted: never blocked even with nothing uploaded');
+        $this->assertTrue($this->svc->staffMe(self::STAFF_ID)['id_card'], 'self-service banner also treats the exempt employee as done');
+
+        $r = $this->svc->deskLeads(['country' => 'EG'], ['name' => 'X', 'user_id' => self::STAFF_ID]);
+        $this->assertFalse($r['onboarding_blocked']);
+
+        $p2 = $this->svc->staffProfileSet(self::STAFF_ID, ['id_exempt' => '0'], true, 'Owner');
+        $this->assertFalse($p2['id_exempt']);
+        $this->assertTrue($this->svc->staffOnboardingBlocked(self::STAFF_ID), 'exemption revoked: blocked again');
+
+        $this->db->query('DELETE FROM admin_staff WHERE user_id=?', [self::STAFF_ID]);
+    }
+
     public function testNotInterestedRequiresAValidLostReasonStoresItAndClearsItOnUndo(): void
     {
         $id = $this->lead('Reason Tours', 'EG', '+201000000061');

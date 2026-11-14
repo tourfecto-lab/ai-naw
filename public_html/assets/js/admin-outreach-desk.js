@@ -434,7 +434,8 @@
         const PAY = { vodafone_cash: 'فودافون كاش', instapay: 'إنستاباي', bank: 'تحويل بنكي', cash: 'كاش' };
         const inp = (k, l, type) => `<label>${l}<input data-pf="${k}" type="${type || 'text'}" value="${esc(p[k] || '')}"></label>`;
         const ownerFields = d.can_manage ? inp('job_title', 'المسمى الوظيفي') + inp('start_date', 'تاريخ التعيين', 'date')
-            + `<label>الحالة <select data-pf="status">${[['active', 'شغّال'], ['paused', 'موقوف مؤقتًا'], ['left', 'ساب الشغل']].map(([k, l]) => `<option value="${k}" ${p.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` + inp('internal_note', 'ملاحظة داخلية (للمالك بس)') + inp('daily_goal', 'الهدف اليومي (عدد رسايل)', 'number') : '';
+            + `<label>الحالة <select data-pf="status">${[['active', 'شغّال'], ['paused', 'موقوف مؤقتًا'], ['left', 'ساب الشغل']].map(([k, l]) => `<option value="${k}" ${p.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` + inp('internal_note', 'ملاحظة داخلية (للمالك بس)') + inp('daily_goal', 'الهدف اليومي (عدد رسايل)', 'number')
+            + `<label class="dk-check"><input type="checkbox" data-pf="id_exempt" ${p.id_exempt ? 'checked' : ''}> معفى من رفع البطاقة والصورة الشخصية</label>` : '';
         const profile = canEdit ? `<div class="dk-comp dk-prof"><b>ملف الموظف</b>
             ${inp('sign_name', 'الاسم في توقيع الرسايل')}${inp('full_name', 'الاسم بالكامل')}${inp('phone', 'رقم التليفون / واتساب', 'tel')}${inp('national_id', 'الرقم القومي أو جواز السفر')}${inp('address', 'العنوان')}
             ${inp('emergency_name', 'شخص للطوارئ')}${inp('emergency_phone', 'تليفون الطوارئ', 'tel')}
@@ -460,10 +461,10 @@
         const SIDE_LABEL = { front: 'وش البطاقة', back: 'ضهر البطاقة', photo: 'الصورة الشخصية', fclip: 'فيديو الوش', bclip: 'فيديو الضهر', pclip: 'فيديو الشخصية' };
         const hist = mgr && (r.id_history || []).length ? `<details class="dk-more"><summary>🗂️ النسخ القديمة (${r.id_history.length})</summary><div class="dk-hist">${r.id_history.map(h => `<a href="${docUrl(h.side)}&history_id=${h.id}" target="_blank" rel="noopener noreferrer">${esc(SIDE_LABEL[h.side] || h.side)} · ${esc(String(h.uploaded_at).slice(0, 16))}</a> ${del(`data-del-hist="${h.id}"`, '')}`).join('')}</div></details>` : '';
         const docs = mgr ? `<div class="dk-docs">${thumb('photo', 'الصورة الشخصية')}${thumb('front', 'وش البطاقة')}${thumb('back', 'ضهر البطاقة')}</div>${hist}${ic && (ic.front || ic.back || ic.photo || ic.fclip || ic.bclip || ic.pclip || (r.id_history || []).length) ? `<div>${del('data-del-all', 'حذف كل صور وفيديوهات الموظف (الحالي والقديم) نهائيًا')}</div>` : ''}${(r.doc_views || []).length ? `<small class="dk-muted">آخر اطلاع على الصور: ${r.doc_views.map(v => esc(v.viewer) + ' (' + esc(v.at) + ')').join(' · ')}</small>` : ''}` : '';
-        const idStatus = ic ? (ic.front && ic.photo ? '✅ البطاقة والصورة الشخصية اتسجّلوا' : '⚠️ لسه ناقص: ' + [!ic.front && 'وش البطاقة', !ic.back && 'ضهر البطاقة', !ic.photo && 'الصورة الشخصية'].filter(Boolean).join('، ')) : '';
+        const idStatus = p.id_exempt ? '✅ معفى من رفع البطاقة والصورة الشخصية' : (ic ? (ic.front && ic.photo ? '✅ البطاقة والصورة الشخصية اتسجّلوا' : '⚠️ لسه ناقص: ' + [!ic.front && 'وش البطاقة', !ic.back && 'ضهر البطاقة', !ic.photo && 'الصورة الشخصية'].filter(Boolean).join('، ')) : '');
         const idBox = canEdit ? `<div class="dk-comp dk-id"><b>🪪 البطاقة والصورة الشخصية</b><span>${idStatus}</span>
-            <button class="dk-btn primary" data-id-wizard>📷 ${ic && ic.front ? 'إعادة التصوير' : 'التصوير'}</button>
-            ${mgr && !d.is_self ? `<button class="dk-btn" data-recapture>🔔 اطلب منه يعيد التصوير</button>${p.recapture_at ? `<small class="dk-muted">اتطلب ${esc(String(p.recapture_at).slice(0, 16))} ولسه ماصوّرش</small>` : ''}` : ''}
+            ${p.id_exempt ? '' : `<button class="dk-btn primary" data-id-wizard>📷 ${ic && ic.front ? 'إعادة التصوير' : 'التصوير'}</button>
+            ${mgr && !d.is_self ? `<button class="dk-btn" data-recapture>🔔 اطلب منه يعيد التصوير</button>${p.recapture_at ? `<small class="dk-muted">اتطلب ${esc(String(p.recapture_at).slice(0, 16))} ولسه ماصوّرش</small>` : ''}` : ''}`}
             <p class="dk-id-note"></p></div>` : '';
         // الموقع للأدمن بس (الإحداثيات والمسافة من العنوان)؛ الموظف بيشوف إنه اتسجّل ومش أكتر
         const locLine = !loc ? 'لسه ماتسجّلش' : `<b>موقع وقت التسجيل (قراءة واحدة، مش تتبّع مباشر)</b> · <a href="${esc(loc.first.maps_url)}" target="_blank" rel="noopener noreferrer">على الخريطة ↗</a> · اتسجّل ${esc(loc.first.at)}${loc.first.accuracy_m != null ? ' · دقة ±' + num(loc.first.accuracy_m) + ' متر' : ''}${loc.count > 1 ? ` · آخر تحديث ${esc(loc.latest.at)}` : ''}
@@ -829,7 +830,7 @@
                     if (t.dataset.locSave !== undefined) { t.disabled = true; try { await doLocation(); me.location_recorded = true; await loadStaff(); stMsg('اتسجّل موقعك ✅'); } finally { t.disabled = false; } return; }
                     if (t.dataset.pfSave !== undefined) {
                         const body = { user_id: staffUi.userId };
-                        staffUi.el.querySelectorAll('[data-pf]').forEach(el => { body[el.dataset.pf] = el.value; });
+                        staffUi.el.querySelectorAll('[data-pf]').forEach(el => { body[el.dataset.pf] = el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value; });
                         const saved = await api('/api/admin/outreach-desk/staff-profile', body); await loadStaff(); stMsg('اتحفظت البيانات ✅' + (saved.profile && saved.profile.released ? ` · رجعت ${saved.profile.released} شركة لقايمة «لسه ماتواصلتش» (الموظف ساب الشغل)` : '')); return;
                     }
                     if (t.dataset.stSave !== undefined) {
