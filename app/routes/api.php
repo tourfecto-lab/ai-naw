@@ -1313,6 +1313,15 @@ $router->get('/api/gbp/ai-insights', 'GbpProfileController', 'aiInsights', ['Aut
 $router->get('/api/gbp/recommendations', 'GbpProfileController', 'recommendations', ['AuthMiddleware']);
 // مركز الأتمتة
 $router->get('/api/automation', 'AutomationController', 'overview', ['AuthMiddleware']);
+// وصفات الأتمتة الجاهزة + سجل التشغيل + الأمان
+$router->get('/api/automation/recipes', 'AutomationRecipesController', 'overview', ['AuthMiddleware']);
+$router->post('/api/automation/recipes/{key}/toggle', 'AutomationRecipesController', 'toggle', ['AuthMiddleware']);
+$router->post('/api/automation/recipes/{key}/content', 'AutomationRecipesController', 'saveContent', ['AuthMiddleware']);
+$router->post('/api/automation/recipes/{key}/resume', 'AutomationRecipesController', 'resume', ['AuthMiddleware']);
+$router->get('/api/automation/recipes/{key}/dry-run', 'AutomationRecipesController', 'dryRun', ['AuthMiddleware']);
+$router->post('/api/automation/settings', 'AutomationRecipesController', 'saveSettings', ['AuthMiddleware']);
+$router->get('/api/automation/runs', 'AutomationRecipesController', 'runs', ['AuthMiddleware']);
+$router->get('/api/automation/why', 'AutomationRecipesController', 'why', ['AuthMiddleware']);
 $router->get('/api/automation/pending', 'AutomationController', 'pending', ['AuthMiddleware']);
 $router->get('/api/automation/activity', 'AutomationController', 'activity', ['AuthMiddleware']);
 $router->post('/api/automation/approve-all', 'AutomationController', 'approveAll', ['AuthMiddleware']);

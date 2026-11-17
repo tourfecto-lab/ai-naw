@@ -233,6 +233,8 @@ $router->get('/gbp-content', 'GoogleBusinessContentController', 'index', ['AuthM
 $router->get('/review-requests', 'ReviewRequestController', 'index', ['AuthMiddleware']);
 // مركز الأتمتة: أوضاع الخدمات + صندوق الموافقات الموحّد
 $router->get('/automation', 'AutomationController', 'index', ['AuthMiddleware']);
+$router->get('/automation/recipes', 'AutomationRecipesController', 'recipesPage', ['AuthMiddleware']);
+$router->get('/automation/runs', 'AutomationRecipesController', 'runsPage', ['AuthMiddleware']);
 $router->get('/ai-assistant', 'AiAssistantController', 'index', ['AuthMiddleware']);
 $router->get('/brain', 'BrainController', 'index', ['AuthMiddleware']);
 $router->get('/website-builder', 'WebsiteBuilderController', 'index', ['AuthMiddleware']);

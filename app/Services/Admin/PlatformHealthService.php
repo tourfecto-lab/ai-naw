@@ -394,7 +394,40 @@ class PlatformHealthService
         foreach ($this->listBounceChecks() as $check) {
             $checks[] = $check;
         }
+        foreach ($this->automationRecipeChecks() as $check) {
+            $checks[] = $check;
+        }
         return ['title' => 'البريد', 'checks' => $checks, 'stats' => $s];
+    }
+
+    /** سطر وصفات الأتمتة: كام وصفة وقفها قاطع الأمان وكام وصفة فيها أخطاء (من غير أي تغيير) */
+    private function automationRecipeChecks(): array
+    {
+        if (!class_exists('AutomationRecipeEngine')) {
+            return [];
+        }
+        try {
+            $s = (new AutomationRecipeEngine($this->db))->platformSummary();
+        } catch (Throwable $e) {
+            return [];
+        }
+        if (empty($s['ready'])) {
+            return [];
+        }
+        $paused = count($s['paused']);
+        $errs = (int) $s['with_errors'];
+        if ($paused === 0 && $errs === 0) {
+            return [$this->c('automation_recipes', 'وصفات الأتمتة', 'ok',
+                'اشتغلت آخر 24 ساعة: ' . $s['sent_24h'] . ' اتنفّذ · ' . $s['skipped_24h'] . ' اتخطى · ' . $s['failed_24h'] . ' فشل · مفيش وصفة موقوفة')];
+        }
+        $names = [];
+        foreach (array_slice($s['paused'], 0, 5) as $p) {
+            $def = AutomationRecipeCatalog::get((string) $p['recipe_key']);
+            $names[] = ($def ? $def['name']['ar'] : $p['recipe_key']) . ' (حساب ' . (int) $p['user_id'] . ')';
+        }
+        return [$this->c('automation_recipes', 'وصفات الأتمتة', 'warn',
+            $paused . ' وصفة موقوفة بقاطع الأمان' . ($names ? ': ' . implode('، ', $names) : '') . ' · ' . $errs . ' وصفة فيها أخطاء متتالية',
+            'العميل اتبلّغ (إشعار + إيميل). لو الوقف متكرر راجع سجل التشغيل لحسابه واتأكد من إعدادات البريد.')];
     }
 
     /** تحذير نسبة الارتداد لكل قائمة بريد (فوق 2% تحذير، فوق 5% خطر؛ القوائم الصغيرة بتتجاهل). */

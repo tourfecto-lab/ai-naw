@@ -31,6 +31,10 @@ return [
         'file' => 'process_booking_drip.php', 'when' => '*/15 * * * *', 'group' => 'core',
         'title' => 'إيميلات ما بعد الحجز (شكر/نصايح/تقييم/رحلة جاية) + حظر الارتداد', 'enabled' => true, 'max_minutes' => 10,
     ],
+    'automation_recipes' => [
+        'file' => 'process_automation_recipes.php', 'when' => '*/15 * * * *', 'group' => 'core',
+        'title' => 'وصفات الأتمتة الجاهزة (إيميلات/مهام/وسوم) مع قاطع الأمان', 'enabled' => true, 'max_minutes' => 10,
+    ],
     'automations' => [
         'file' => 'run_automations.php', 'when' => '*/10 * * * *', 'group' => 'core',
         'title' => 'مركز الأتمتة: الرد على التقييمات وتنفيذ الموافقات', 'enabled' => true, 'max_minutes' => 20,

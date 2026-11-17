@@ -639,6 +639,9 @@ $optionalNewClassFiles = [
     // مركز الأتمتة (2026-10-08)
     APP_PATH . '/Services/Automation/AutomationHandler.php',
     APP_PATH . '/Services/Automation/AutomationCatalog.php',
+    APP_PATH . '/Services/Automation/AutomationRecipeCatalog.php',
+    APP_PATH . '/Services/Automation/AutomationRecipeGuard.php',
+    APP_PATH . '/Services/Automation/AutomationRecipeEngine.php',
     APP_PATH . '/Services/Automation/AutomationEngine.php',
     APP_PATH . '/Services/Automation/ReviewAutoReplyRunner.php',
     APP_PATH . '/Services/Automation/Handlers/ReviewReplyAutomationHandler.php',
@@ -648,6 +651,7 @@ $optionalNewClassFiles = [
     APP_PATH . '/Services/Automation/Handlers/ReviewRequestAutomationHandler.php',
     APP_PATH . '/Services/Automation/Handlers/AdActionAutomationHandler.php',
     APP_PATH . '/Controllers/AutomationController.php',
+    APP_PATH . '/Controllers/AutomationRecipesController.php',
 ];
 // أداء: كل ملف في القائمة فوق كان بيتحمّل ويتعمله compile في كل طلب (~400 ملف حتى لطلب بسيط زي /api/currency).
 // الكلاسات دي كلها مسجّلة في project_classmap فبتتحمّل تلقائيًا عند أول استخدام. بنحمّل بس اللي مش مغطّى

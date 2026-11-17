@@ -16,7 +16,7 @@ class OwnerDigestService
     private const OWNER_WARN = [
         'integrations_required', 'integrations_broken', 'mail_config', 'mail_delivery', 'payments_failed', 'past_due',
         'migrations', 'enums', 'outreach_approval', 'outreach_smtp', 'customer_messages', 'queue_failures', 'queue_lag',
-        'cron_jobs', 'scheduler', 'scheduler_runtime', 'disk', 'integrations_owner_choice', 'admin_2fa',
+        'cron_jobs', 'scheduler', 'scheduler_runtime', 'disk', 'integrations_owner_choice', 'admin_2fa', 'automation_recipes',
     ];
     /** قرارات مالك مش مشكلة: بتتذكّر مرة في الأسبوع بس في الرسالة (لكن دايمًا ظاهرة في الصفحة الرئيسية) */
     private const WEEKLY = ['integrations_owner_choice'];
@@ -25,7 +25,7 @@ class OwnerDigestService
         'mail_config' => '/admin/integrations', 'mail_delivery' => '/admin/emails', 'payments_failed' => '/admin/billing-ops', 'past_due' => '/admin/billing-ops',
         'migrations' => '/admin/health', 'enums' => '/admin/health', 'outreach_approval' => '/admin/growth', 'outreach_smtp' => '/admin/growth',
         'queue_failures' => '/admin/system', 'queue_lag' => '/admin/health', 'cron_jobs' => '/admin/health', 'scheduler' => '/admin/health',
-        'scheduler_runtime' => '/admin/health', 'disk' => '/admin/health', 'customer_messages' => '/admin/health', 'admin_2fa' => '/admin/role-review',
+        'scheduler_runtime' => '/admin/health', 'disk' => '/admin/health', 'customer_messages' => '/admin/health', 'admin_2fa' => '/admin/role-review', 'automation_recipes' => '/admin/health',
     ];
 
     private Database $db;
@@ -71,7 +71,14 @@ class OwnerDigestService
         } catch (Throwable $e) {
             error_log('[OwnerDigest] outreach: ' . $e->getMessage());
         }
+        $automation = null;
+        try {
+            $automation = (new AutomationRecipeEngine($this->db))->platformSummary();
+        } catch (Throwable $e) {
+            error_log('[OwnerDigest] automation: ' . $e->getMessage());
+        }
         return self::compose([
+            'automation' => $automation,
             'outreach' => $outreach,
             'health' => $health,
             'loops' => $loops,
@@ -169,13 +176,18 @@ class OwnerDigestService
         $outreachLine = is_array($o)
             ? '📧 التسويق بالإيميل (آخر 24 ساعة): اتبعت ' . (int) $o['sent'] . ' · اتأجّل من المزوّد ' . (int) $o['deferred'] . ' · راجع ' . (int) $o['bounced'] . ' · الحد الحالي ' . (int) $o['limit'] . ' · حد بكرة ' . (int) $o['tomorrow_limit']
             : '';
-        $text = self::render($ran, $fixed, array_values(array_unique($protected)), $send, $outreachLine);
+        $a = $in['automation'] ?? null;
+        $automationLine = is_array($a) && !empty($a['ready']) && ($a['sent_24h'] + $a['skipped_24h'] + $a['failed_24h'] + count($a['paused'])) > 0
+            ? '⚙️ وصفات الأتمتة (آخر 24 ساعة): اتنفّذ ' . (int) $a['sent_24h'] . ' · اتخطى ' . (int) $a['skipped_24h'] . ' · فشل ' . (int) $a['failed_24h'] . ' · موقوفة بقاطع الأمان ' . count($a['paused']) . ' · فيها أخطاء ' . (int) $a['with_errors']
+            : '';
+        $text = self::render($ran, $fixed, array_values(array_unique($protected)), $send, trim($outreachLine . ($outreachLine !== '' && $automationLine !== '' ? "\n" : '') . $automationLine));
         return [
             'generated_at' => gmdate('Y-m-d H:i:s', $now),
             'ran' => $ran,
             'fixed' => $fixed,
             'protected' => array_values(array_unique($protected)),
             'outreach_line' => $outreachLine,
+            'automation_line' => $automationLine,
             'needs_owner' => $send,          // اللي هيتبعت
             'needs_owner_all' => $all,       // اللي ظاهر في الصفحة الرئيسية (شامل التذكيرات الأسبوعية)
             'has_items' => count($send) > 0, // false = صمت

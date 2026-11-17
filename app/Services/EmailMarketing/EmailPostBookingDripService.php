@@ -403,6 +403,16 @@ class EmailPostBookingDripService
         if ((int) ($booking['user_id'] ?? 0) !== $userId) {
             return 'skipped'; // دفاع: حجز مش بتاع الحساب ده
         }
+        // حد التكرار العام (إيميل تلقائي واحد لكل شخص كل 24 ساعة عبر الوصفات + الرسائل دي + الحملات): نأجّل من غير ما نحرق الخطوة
+        if (class_exists('AutomationRecipeGuard') && $email !== '') {
+            try {
+                if ((new AutomationRecipeGuard($this->db))->capBlockedUntil($userId, $email) !== null) {
+                    return 'deferred';
+                }
+            } catch (\Throwable $e) {
+                // الفحص ماينفعش يوقف الرسالة لو فشل
+            }
+        }
         $logId = $this->claim($userId, $bookingId, $step, $email);
         if ($logId <= 0) {
             return 'duplicate';

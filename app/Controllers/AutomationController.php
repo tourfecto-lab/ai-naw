@@ -655,6 +655,8 @@ class AutomationController extends Controller
         $tServices = $L('الخدمات', 'Services');
         $tIntro = $L('بعد ما تربط حساباتك، المنصة بتشتغل لوحدها. اختار لكل خدمة: تشتغل أوتوماتيك، أو تستنى موافقتك، أو تتعلم من شغلك وبعدين تكمّل لوحدها.', 'After you connect your accounts the platform works on its own. For each service choose: automatic, ask first, or learn from you then take over.');
         $tLoading = $L('بنحمّل...', 'Loading...');
+        $tRecipesLink = $L('وصفات أتمتة جاهزة (بضغطة)', 'Ready-made automations (one click)');
+        $tRunsLink = $L('سجل التشغيل', 'Run log');
 
         $body = <<<HTML
 <style>
@@ -709,6 +711,7 @@ class AutomationController extends Controller
 .am-lk-row small{display:block;color:var(--panel-text-muted);font-size:11.5px;margin-top:2px}
 @media (max-width:520px){.am-grid{grid-template-columns:1fr}.am-seg button{font-size:11.5px;padding:8px 2px}}
 </style>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px"><a class="p-btn xs primary" href="/automation/recipes">{$tRecipesLink}</a><a class="p-btn xs outline" href="/automation/runs">{$tRunsLink}</a></div>
 <p class="am-intro">{$tIntro}</p>
 <div class="am-grid" id="amGrid"><div class="p-card"><div class="p-cell-muted">{$tLoading}</div></div></div>
 <div class="am-tabs">

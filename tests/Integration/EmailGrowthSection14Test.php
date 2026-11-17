@@ -219,7 +219,8 @@ final class EmailGrowthSection14Test extends TestCase
         $this->enableDrip();
         $this->sub(self::U1, 'steps@drip.test');
         $this->booking(self::U1, 'steps@drip.test', $this->day(1), 'confirmed', 100, date('Y-m-d H:i:s', time() - 20 * 86400), $this->day(1)); // بكرة: pre_trip
-        $this->booking(self::U1, 'steps@drip.test', $this->day(-2), 'completed', 100, date('Y-m-d H:i:s', time() - 40 * 86400), $this->day(-1)); // امبارح: review
+        $this->sub(self::U1, 'steps3@drip.test');
+        $this->booking(self::U1, 'steps3@drip.test', $this->day(-2), 'completed', 100, date('Y-m-d H:i:s', time() - 40 * 86400), $this->day(-1)); // امبارح: review
         $this->sub(self::U1, 'steps2@drip.test');
         $this->booking(self::U1, 'steps2@drip.test', $this->day(-31), 'completed', 100, date('Y-m-d H:i:s', time() - 60 * 86400), $this->day(-31)); // 31 يوم: next_trip
         $r = $this->drip()->processDue();
