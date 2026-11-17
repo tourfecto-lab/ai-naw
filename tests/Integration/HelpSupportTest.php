@@ -78,6 +78,9 @@ final class HelpSupportTest extends TestCase
         $this->assertSame('invoices-receipts', HelpCenter::search('where is my invoice', 'en')[0]['slug'] ?? null);
         $this->assertSame('two-factor-auth', HelpCenter::search('تفعيل 2fa', 'ar')[0]['slug'] ?? null);
         $this->assertSame([], HelpCenter::search('zzzz qqqq', 'en'));
+        // كلمة واحدة شائعة لازم ترجّع مقالات (كانت بترجّع فاضي على الموقع الحي)
+        $this->assertNotEmpty(HelpCenter::search('booking', 'en'));
+        $this->assertNotEmpty(HelpCenter::search('حجز', 'ar'));
     }
 
     public function testScreenMapGivesTheContextualArticle(): void

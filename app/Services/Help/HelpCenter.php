@@ -243,8 +243,11 @@ class HelpCenter
     public static function search(string $query, string $lang = 'ar', int $limit = 6): array
     {
         $out = [];
+        // كلمة واحدة شائعة («حجز» / booking) موجودة في مقالات كتير، فمش «قوية» ومطابقتها واحدة: كانت بترجّع ولا مقال. للبحث في الصندوق نقبلها،
+        // والمساعد (retrieve) فاضل صارم.
+        $single = count(self::tokens($query)) === 1;
         foreach (self::rank($query, $lang) as $r) {
-            if ($r['score'] < 3 || !($r['matched'] >= 2 || $r['strong'])) {
+            if ($single ? $r['score'] <= 0 : ($r['score'] < 3 || !($r['matched'] >= 2 || $r['strong']))) {
                 continue;
             }
             $v = self::view(self::all()[$r['slug']], $lang);
