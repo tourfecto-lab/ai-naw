@@ -138,7 +138,7 @@ final class OutreachReportContentTest extends TestCase
 
     public function testGoogleMissingIsWordedAsOurSearchNotAsAFactAboutThem(): void
     {
-        $text = OutreachAudit::gapText(['id' => 'no_google', 'vars' => []], ['company' => 'Nile Tours', 'domain' => 'nile.test'], 'ar');
+        $text = OutreachAudit::gapText(['id' => 'no_google', 'vars' => ['confirmed' => '1']], ['company' => 'Nile Tours', 'domain' => 'nile.test'], 'ar');
         $this->assertStringContainsString('بالاسم ده', $text);
         $this->assertStringContainsString('مالقيناش', $text);
     }

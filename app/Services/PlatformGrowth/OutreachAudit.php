@@ -257,7 +257,10 @@ class OutreachAudit
             }
         }
         if (!$c) {
-            return ['checked' => true, 'found' => false];
+            // «مالهاش ملف» مؤكد بس لو جوجل مرجّعش ولا نتيجة. لو رجّع نشاط باسم مختلف (عربي/إنجليزي، كلمة زيادة) يبقى ماعرفناش:
+            // الرسالة اللي بتقول «مالقيناش ملفكم» لشركة عندها 500 تقييم بتخسّرنا مصداقيتنا من أول سطر
+            $anyCandidate = (bool) ($placesResponse['candidates'][0] ?? null);
+            return ['checked' => true, 'found' => false, 'confirmed' => !$anyCandidate];
         }
         return [
             'checked' => true,
@@ -404,7 +407,9 @@ class OutreachAudit
         // ملف جوجل
         if (!empty($google['checked'])) {
             if (empty($google['found'])) {
-                $add('no_google', 'google', 'seo', 8);
+                if (!empty($google['confirmed'])) {
+                    $add('no_google', 'google', 'seo', 8, ['confirmed' => '1']);
+                }
             } else {
                 if ($reviews >= 30 && (int) $google['reviews'] < $reviews * 0.3) {
                     $add('google_few_reviews', 'google', 'reputation', 6, ['g_reviews' => (int) $google['reviews'], 'ta_reviews' => $reviews]);
@@ -484,7 +489,7 @@ class OutreachAudit
         $g = (array) ($audit['google'] ?? []);
         if (!empty($g['checked'])) {
             $google = empty($g['found'])
-                ? ['status' => 'missing', 'rating' => null, 'reviews' => null, 'hours' => null]
+                ? ['status' => !empty($g['confirmed']) ? 'missing' : 'unknown', 'rating' => null, 'reviews' => null, 'hours' => null]
                 : ['status' => 'found', 'rating' => isset($g['rating']) ? (float) $g['rating'] : null, 'reviews' => (int) ($g['reviews'] ?? 0), 'hours' => !empty($g['hours'])];
         } elseif ($fromGoogle && $rating !== null) {
             $google = ['status' => 'found', 'rating' => $rating, 'reviews' => $reviews ?? 0, 'hours' => null];
@@ -624,6 +629,10 @@ class OutreachAudit
     public static function gapText(array $gap, array $lead, string $lang): string
     {
         $lang = isset(self::TEXT[$lang]) ? $lang : 'en';
+        // فحوصات قديمة سجّلت «مالقيناش ملف جوجل» من غير تأكيد (بحث بالاسم بس): ماننقلهاش للشركة كحقيقة
+        if (($gap['id'] ?? '') === 'no_google' && empty($gap['vars']['confirmed'])) {
+            return '';
+        }
         $tpl = self::TEXT[$lang][$gap['id']] ?? '';
         $v = $gap['vars'] + ['company' => (string) ($lead['company'] ?? ''), 'domain' => (string) ($lead['domain'] ?? '')];
         $net = self::NET_NAMES;

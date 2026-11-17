@@ -103,6 +103,8 @@ final class OutreachScorecardTest extends TestCase
         $this->assertSame('unknown', $sc['instagram']['status']);
         $this->assertSame('unknown', $sc['google']['status']);
         $d['audit']['google'] = ['checked' => true, 'found' => false];
+        $this->assertSame('unknown', OutreachAudit::scorecard($this->taLead(), $d)['google']['status'], 'a name search that found nothing usable is not proof');
+        $d['audit']['google'] = ['checked' => true, 'found' => false, 'confirmed' => true];
         $this->assertSame('missing', OutreachAudit::scorecard($this->taLead(), $d)['google']['status']);
         $d['site'] = ['ok' => false];
         $this->assertSame('unknown', OutreachAudit::scorecard($this->taLead(), $d)['facebook']['status'], 'site down: still unknown');

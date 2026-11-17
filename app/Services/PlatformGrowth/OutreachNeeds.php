@@ -579,19 +579,19 @@ class OutreachNeeds
 
     private const BODIES = [
         'ar' => [
-            'b1' => "أهلًا فريق {{company}}،\n\n{{opener}}{{evidence}}\n\n{{solution}}\n\nجهّزت تقرير مجاني قصير لـ {{company}} فيه اللي لقيناه وإزاي يتصلّح:\n{{report_link}}\n\n{{sender_name}}{{sender_title_line}}",
+            'b1' => "أهلًا فريق {{company}}،\n\n{{opener}}{{evidence}}\n\n{{solution}}\n\nجهّزت تقرير مجاني قصير لـ {{company}} فيه اللي لقيناه وإزاي يتصلّح:\n{{report_link}}\n\nولو تحبوا أبعتلكم الملخص على واتساب، ردّوا على الإيميل ده بكلمة «أيوه».\n\n{{sender_name}}{{sender_title_line}}",
             'b2' => "أهلًا تاني،\n\nمتابعة سريعة. مع Tourfecto، {{company}} تقدر:\n\n{{bullets}}\n\nالتقرير المجاني لسه موجود:\n{{report_link}}\n\nأو ردّوا على الإيميل ده بأي سؤال.\n\n{{sender_name}}",
             's3' => 'آخر رسالة مني ({{company}})',
             'b3' => "أهلًا،\n\nدي آخر رسالة مني، مش عاوز أزحم الإيميل عندكم.\n\nلو حبيتوا مساعدة في {{pitch}} بعدين، تقدروا تبدأوا مجانًا من هنا:\n{{signup_link}}\n\nأو كلّمونا على واتساب ونظبطها معاكم:\n{{whatsapp_link}}\n\nبالتوفيق لـ {{company}}،\n{{sender_name}}",
         ],
         'en' => [
-            'b1' => "Hi {{company}} team,\n\n{{opener}}{{evidence}}\n\n{{solution}}\n\nI prepared a short free report for {{company}} showing what we found and how to fix it:\n{{report_link}}\n\n{{sender_name}}{{sender_title_line}}",
+            'b1' => "Hi {{company}} team,\n\n{{opener}}{{evidence}}\n\n{{solution}}\n\nI prepared a short free report for {{company}} showing what we found and how to fix it:\n{{report_link}}\n\nIf you'd rather get the summary on WhatsApp, just reply \"yes\".\n\n{{sender_name}}{{sender_title_line}}",
             'b2' => "Hi again,\n\nA quick follow-up. With Tourfecto, {{company}} can:\n\n{{bullets}}\n\nYour free report is still here:\n{{report_link}}\n\nOr just reply to this email with any question.\n\n{{sender_name}}",
             's3' => 'Last note ({{company}})',
             'b3' => "Hi,\n\nThis is my last email, I don't want to crowd your inbox.\n\nIf you'd like help with {{pitch}} later, you can start free here:\n{{signup_link}}\n\nOr message us on WhatsApp and we'll set it up with you:\n{{whatsapp_link}}\n\nWishing {{company}} a great season,\n{{sender_name}}",
         ],
         'tr' => [
-            'b1' => "Merhaba {{company}} ekibi,\n\n{{opener}}{{evidence}}\n\n{{solution}}\n\n{{company}} için bulduklarımızı ve nasıl düzeltileceğini gösteren kısa, ücretsiz bir rapor hazırladım:\n{{report_link}}\n\n{{sender_name}}{{sender_title_line}}",
+            'b1' => "Merhaba {{company}} ekibi,\n\n{{opener}}{{evidence}}\n\n{{solution}}\n\n{{company}} için bulduklarımızı ve nasıl düzeltileceğini gösteren kısa, ücretsiz bir rapor hazırladım:\n{{report_link}}\n\nÖzeti WhatsApp'tan isterseniz bu e-postayı \"evet\" diye yanıtlamanız yeterli.\n\n{{sender_name}}{{sender_title_line}}",
             'b2' => "Tekrar merhaba,\n\nKısa bir hatırlatma. Tourfecto ile {{company}} şunları yapabilir:\n\n{{bullets}}\n\nÜcretsiz raporunuz hâlâ burada:\n{{report_link}}\n\nSorunuz varsa bu e-postayı yanıtlamanız yeterli.\n\n{{sender_name}}",
             's3' => 'Son notum ({{company}})',
             'b3' => "Merhaba,\n\nGelen kutunuzu doldurmak istemem, bu son e-postam.\n\nİleride {{pitch}} konusunda yardım isterseniz buradan ücretsiz başlayabilirsiniz:\n{{signup_link}}\n\nYa da WhatsApp'tan yazın, birlikte kuralım:\n{{whatsapp_link}}\n\n{{company}} için harika bir sezon dilerim,\n{{sender_name}}",
@@ -607,7 +607,7 @@ class OutreachNeeds
             'website_down' => 'حاولت أفتح {{domain}} ومافتحش معايا، ولو ده بيحصل مع المسافرين يبقى فيه حجوزات بتضيع.',
             'seo_slow' => '{{domain}} أخد حوالي {{load}} ثانية عشان يفتح لما جرّبته، والصفحة البطيئة بتخسر الزوار وترتيب جوجل مع بعض.',
             'seo_no_blog' => '{{domain}} مافيهوش مدونة أو أدلة سياحية، والمحتوى بيساعد الموقع يظهر في جوجل.',
-            'seo_default' => '{{domain}} ممكن يظهر أعلى بكتير في جوجل للجولات اللي بتبيعوها.',
+            'seo_default' => 'فحصنا {{domain}} ولقينا فرص واضحة يظهر بيها أعلى في جوجل للخدمات اللي بتقدموها.',
             'social' => 'مالقيناش لينكات لإنستجرام أو فيسبوك على {{domain}}.',
             'social_photos' => 'عند {{company}} {{photos}} صورة بس على TripAdvisor، والصور هي أول حاجة المسافر بيشوفها.',
             'ads' => '{{domain}} مافيهوش Meta Pixel ولا كود جوجل، فلو بتعملوا إعلانات مش هتعرفوا أنهي إعلان بيجيب حجوزات.',
@@ -622,7 +622,7 @@ class OutreachNeeds
             'website_down' => "I tried to open {{domain}} and it didn't load for me; if that happens to travellers too, bookings are being lost.",
             'seo_slow' => '{{domain}} took about {{load}} seconds to open when I checked, and slow pages lose both visitors and Google ranking.',
             'seo_no_blog' => '{{domain}} has no blog or travel guides, which is how most tour companies get found on Google.',
-            'seo_default' => '{{domain}} can rank much higher on Google for the tours you sell.',
+            'seo_default' => 'We reviewed {{domain}} and found clear opportunities to rank higher on Google for what you offer.',
             'social' => "I couldn't find links to Instagram or Facebook on {{domain}}, and for tours, social media is where many travellers decide.",
             'social_photos' => '{{company}} has only {{photos}} photos on TripAdvisor, and photos are the first thing travellers look at.',
             'ads' => "{{domain}} has no Meta Pixel or Google tag, so if you run ads you can't see which ones bring bookings.",
@@ -637,7 +637,7 @@ class OutreachNeeds
             'website_down' => '{{domain}} adresini açmaya çalıştım ama yüklenmedi; bu gezginlerin de başına geliyorsa rezervasyon kaybediyorsunuz.',
             'seo_slow' => '{{domain}} denediğimde açılması yaklaşık {{load}} saniye sürdü; yavaş sayfalar hem ziyaretçi hem de Google sıralaması kaybettirir.',
             'seo_no_blog' => "{{domain}} üzerinde blog ya da gezi rehberi yok, oysa tur şirketlerinin çoğu Google'da bu sayede bulunuyor.",
-            'seo_default' => "{{domain}}, sattığınız turlar için Google'da çok daha üst sıralarda yer alabilir.",
+            'seo_default' => "{{domain}} sitenizi inceledik; sunduğunuz hizmetler için Google'da daha üst sıralara çıkmanız için net fırsatlar bulduk.",
             'social' => '{{domain}} üzerinde Instagram ya da Facebook bağlantısı bulamadım; turlarda gezginlerin çoğu kararını sosyal medyada veriyor.',
             'social_photos' => "{{company}} için TripAdvisor'da yalnızca {{photos}} fotoğraf var ve gezginin ilk gördüğü şey fotoğraflar.",
             'ads' => '{{domain}} üzerinde Meta Pixel ya da Google etiketi yok; reklam verirseniz hangisinin rezervasyon getirdiğini göremezsiniz.',
@@ -663,9 +663,9 @@ class OutreachNeeds
             'tr' => ['s1' => '{{company}} için bir web sitesi', 'solution' => 'Tourfecto turlarınız için dakikalar içinde hızlı, çok dilli bir web sitesi kurar; online rezervasyon (ödeme kendi yönteminize) ve yorumlarınız hazır gelir.', 's2' => '{{company}} web sitesi bu hafta hazır', 'bullets' => "• İngilizce, Türkçe, Arapça ve diğer dillerde profesyonel tasarım\n• Online rezervasyon, ödeme kendi yönteminize\n• İlk günden Google'a hazır\n• Kendi alan adınız", 'pitch' => 'web siteniz'],
         ],
         'seo' => [
-            'ar' => ['s1' => '{{website_or_company}} في جوجل', 'solution' => 'Tourfecto بيفحص موقعكم، وبيصلّح المشاكل التقنية أوتوماتيك، وبيجهّز لكم مقالات لجوجل عن جولاتكم.', 's2' => 'إزاي {{website_or_company}} يطلع أعلى في جوجل', 'bullets' => "• فحص الموقع وإصلاحات جاهزة لكل مشكلة\n• تجهيز مقالات لموقعكم\n• خطة تحسين السيو خطوة بخطوة\n• تجهيز الأسئلة اللي بيسألها الناس للذكاء الاصطناعي زي ChatGPT وGemini", 'pitch' => 'الظهور في جوجل'],
-            'en' => ['s1' => '{{website_or_company}} on Google', 'solution' => 'Tourfecto audits your site, fixes the technical issues automatically, and prepares Google-ready articles about your tours.', 's2' => 'Getting {{website_or_company}} higher on Google', 'bullets' => "• A site audit with a ready fix for every problem\n• Article drafts for your site\n• An SEO improvement plan, step by step\n• Preparing the questions people ask AI tools like ChatGPT and Gemini", 'pitch' => 'Google visibility'],
-            'tr' => ['s1' => "{{website_or_company}} ve Google", 'solution' => 'Tourfecto sitenizi tarar, teknik sorunları otomatik düzeltir ve turlarınız hakkında Google\'a uygun makaleler hazırlar.', 's2' => "{{website_or_company}} Google'da nasıl yükselir", 'bullets' => "• Site denetimi ve her sorun için hazır düzeltme\n• Siteniz için makale taslakları\n• Adım adım SEO iyileştirme planı\n• İnsanların ChatGPT ve Gemini gibi yapay zekâ araçlarına sorduğu soruların hazırlanması", 'pitch' => 'Google görünürlüğü'],
+            'ar' => ['s1' => '{{company}}: فحص مجاني لظهوركم على جوجل', 'solution' => 'Tourfecto بيفحص موقعكم، وبيصلّح المشاكل التقنية أوتوماتيك، وبيجهّز لكم مقالات لجوجل عن خدماتكم.', 's2' => 'إزاي {{website_or_company}} يطلع أعلى في جوجل', 'bullets' => "• فحص الموقع وإصلاحات جاهزة لكل مشكلة\n• تجهيز مقالات لموقعكم\n• خطة تحسين السيو خطوة بخطوة\n• تجهيز الأسئلة اللي بيسألها الناس للذكاء الاصطناعي زي ChatGPT وGemini", 'pitch' => 'الظهور في جوجل'],
+            'en' => ['s1' => '{{company}}: a free check of how you show up on Google', 'solution' => 'Tourfecto audits your site, fixes the technical issues automatically, and prepares Google-ready articles about what you offer.', 's2' => 'Getting {{website_or_company}} higher on Google', 'bullets' => "• A site audit with a ready fix for every problem\n• Article drafts for your site\n• An SEO improvement plan, step by step\n• Preparing the questions people ask AI tools like ChatGPT and Gemini", 'pitch' => 'Google visibility'],
+            'tr' => ['s1' => '{{company}}: Google görünürlüğünüz için ücretsiz analiz', 'solution' => 'Tourfecto sitenizi tarar, teknik sorunları otomatik düzeltir ve turlarınız hakkında Google\'a uygun makaleler hazırlar.', 's2' => "{{website_or_company}} Google'da nasıl yükselir", 'bullets' => "• Site denetimi ve her sorun için hazır düzeltme\n• Siteniz için makale taslakları\n• Adım adım SEO iyileştirme planı\n• İnsanların ChatGPT ve Gemini gibi yapay zekâ araçlarına sorduğu soruların hazırlanması", 'pitch' => 'Google görünürlüğü'],
         ],
         'social' => [
             'ar' => ['s1' => '{{company}} على السوشيال ميديا', 'solution' => 'Tourfecto بيعمل لكم بوستات وصور وفيديوهات قصيرة لشهر كامل بلوجو شركتكم في دقايق، وبتبقى جاهزة تنزّلوها على حساباتكم.', 's2' => 'بوستات شهر كامل لـ {{company}} في 10 دقايق', 'bullets' => "• بوستات وكلام جاهز بلغات زباينكم\n• صور وفيديوهات قصيرة بالذكاء الاصطناعي (Reels وShorts)\n• تنسيقات جاهزة لفيسبوك وإنستجرام وتيك توك\n• أفكار على حسب موسمكم وعروضكم", 'pitch' => 'السوشيال ميديا'],
