@@ -76,6 +76,7 @@ class Database
     public function query(string $sql, array $params = [], int $fetchMode = PDO::FETCH_ASSOC)
     {
         $attempt = 0;
+        $deadlockTries = 0;
         $maxRetries = defined('DB_MAX_RETRIES') ? DB_MAX_RETRIES : 2;
         $retryDelay = defined('DB_RETRY_DELAY') ? DB_RETRY_DELAY : 0.2;
 
@@ -123,6 +124,12 @@ class Database
                 return true;
 
             } catch (PDOException $e) {
+                // Deadlock / lock-wait on a single autocommit statement is safe to retry (the statement was rolled back).
+                if ($this->shouldRetryLock($e, $deadlockTries)) {
+                    $deadlockTries++;
+                    $this->lockBackoff($deadlockTries, $sql, $e);
+                    continue;
+                }
                 $canRetry = $attempt <= $maxRetries
                     && !$this->inTransaction
                     && $this->isConnectionLostError($e);
@@ -163,6 +170,7 @@ class Database
     public function exec(string $sql, array $params = []): bool
     {
         $attempt = 0;
+        $deadlockTries = 0;
         $maxRetries = defined('DB_MAX_RETRIES') ? DB_MAX_RETRIES : 2;
         $retryDelay = defined('DB_RETRY_DELAY') ? DB_RETRY_DELAY : 0.2;
 
@@ -181,6 +189,12 @@ class Database
                 return $stmt->execute();
 
             } catch (PDOException $e) {
+                // Deadlock / lock-wait on a single autocommit statement is safe to retry (the statement was rolled back).
+                if ($this->shouldRetryLock($e, $deadlockTries)) {
+                    $deadlockTries++;
+                    $this->lockBackoff($deadlockTries, $sql, $e);
+                    continue;
+                }
                 $canRetry = $attempt <= $maxRetries
                     && !$this->inTransaction
                     && $this->isConnectionLostError($e);
@@ -209,6 +223,32 @@ class Database
                 return false;
             }
         }
+    }
+
+    public static function isLockError(PDOException $e): bool
+    {
+        $code = (int) ($e->errorInfo[1] ?? 0);
+        return in_array($code, [1213, 1205], true)
+            || (string) ($e->errorInfo[0] ?? $e->getCode()) === '40001';
+    }
+
+    private function shouldRetryLock(PDOException $e, int $tries): bool
+    {
+        return $tries < 2 && !$this->inTransaction && self::isLockError($e);
+    }
+
+    /** Short jittered backoff, logged as a single warning (the final failure still goes through Logger::error). */
+    private function lockBackoff(int $try, string $sql, PDOException $e): void
+    {
+        if (class_exists('Logger')) {
+            Logger::warning('DB deadlock/lock-wait, retrying statement', [
+                'try' => $try,
+                'code' => (int) ($e->errorInfo[1] ?? 0),
+                'sql' => mb_substr(preg_replace('/\s+/', ' ', $sql), 0, 160),
+            ]);
+        }
+        $base = defined('DB_LOCK_RETRY_BASE_MS') ? (int) DB_LOCK_RETRY_BASE_MS : 50;
+        usleep(random_int($base, $base * 3 * $try) * 1000);
     }
 
     private function isConnectionLostError(PDOException $e): bool

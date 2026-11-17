@@ -158,8 +158,12 @@ final class CompetitorDigestService
     private function claim(int $uid, string $period): bool
     {
         try {
-            $this->db->query('INSERT INTO competitor_digest_log (user_id, period, status, attempts) VALUES (?, ?, ?, 1)', [$uid, $period, 'sending']);
-            return true;
+            // INSERT IGNORE + rowCount: الصف الموجود (اتبعت قبل كده أو حد شغال عليه) بيتخطى بصمت من غير Query Error في اللوج.
+            $ins = $this->db->getConnection()->prepare('INSERT IGNORE INTO competitor_digest_log (user_id, period, status, attempts) VALUES (?, ?, ?, 1)');
+            $ins->execute([$uid, $period, 'sending']);
+            if ($ins->rowCount() === 1) {
+                return true;
+            }
         } catch (Throwable $e) {
         }
         try {

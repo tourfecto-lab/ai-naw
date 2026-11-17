@@ -236,8 +236,53 @@ class GeminiClient
                 $last = $r;
             }
         }
-        Logger::error('Gemini Image Generation Error', ['message' => $last['error'], 'http' => $last['http'], 'status' => $last['status'], 'models' => $tried]);
-        return ['success' => false, 'error' => $last['error'], 'http_code' => $last['http'], 'api_status' => $last['status']];
+        $contentBlock = $last['http'] === 200 && self::isContentBlockStatus((string) $last['status']);
+        if ($contentBlock && empty($meta['_no_simplify_retry'])) {
+            // حجب محتوى/أمان أو NO_IMAGE: نجرّب مرة واحدة بوصف مبسّط محايد (نفس الموضوع من غير الصفات اللي بتفعّل الرفض).
+            $simple = self::simplifyImagePrompt($prompt);
+            if ($simple !== '' && $simple !== trim($prompt)) {
+                $model = $tried ? end($tried) : (string) ($this->imageModelCandidates()[0] ?? '');
+                $r = $this->imageRequest($model, self::imagePayload($simple, $aspectRatio, $meta['reference'] ?? null));
+                if ($r['success']) {
+                    return $this->imageSuccess($r, $model, $startTime, false);
+                }
+                $last = $r;
+            }
+        }
+        $contentBlock = $last['http'] === 200 && self::isContentBlockStatus((string) $last['status']);
+        $ctx = ['message' => $last['error'], 'http' => $last['http'], 'status' => $last['status'], 'models' => $tried];
+        $out = ['success' => false, 'error' => $last['error'], 'http_code' => $last['http'], 'api_status' => $last['status']];
+        if ($contentBlock) {
+            // مش عطل: جوجل رفضت الوصف. تحذير بسبب الإنهاء، ورسالة عربي للعميل بتقترح إعادة الصياغة. مفيش تكلفة اتسجّلت (logUsage بس عند النجاح).
+            Logger::warning('Gemini image blocked or empty', $ctx);
+            $out['customer_message'] = 'مقدرناش نولّد الصورة بالوصف ده. جرّب تكتب الوصف أبسط وأوضح: اذكر الموضوع الأساسي بس (مثلاً "فندق على البحر وقت الغروب") من غير أشخاص بملامح محددة أو علامات تجارية أو مشاهد حساسة، وحاول تاني. ومحسبناش عليك الصورة دي من رصيدك.';
+            $out['retryable_with_rewording'] = true;
+        } else {
+            Logger::error('Gemini Image Generation Error', $ctx);
+        }
+        return $out;
+    }
+
+    /** finishReason / blockReason اللي معناها "الوصف اتحجب أو الرد من غير صورة" (HTTP 200). */
+    public static function isContentBlockStatus(string $status): bool
+    {
+        $status = strtoupper($status);
+        return $status === 'NO_IMAGE' || $status === 'SAFETY' || $status === 'BLOCKLIST'
+            || $status === 'OTHER' || $status === 'RECITATION'
+            || strpos($status, 'IMAGE_') === 0 || strpos($status, 'PROHIBITED') === 0;
+    }
+
+    /** يشيل الصفات المعروفة بتسبب رفض ويسيب الموضوع. @return string */
+    public static function simplifyImagePrompt(string $prompt): string
+    {
+        $drop = '/\b(sexy|sensual|seductive|nude|naked|erotic|bikini|provocative|revealing|violent|bloody|gory|dead|explosion|weapon|gun|famous|celebrity|realistic faces?|photorealistic portraits?|hyper-?realistic|ultra-?realistic|dramatic|intense|shocking|controversial)\b/iu';
+        $out = (string) preg_replace($drop, '', $prompt);
+        $out = (string) preg_replace('/[\p{Arabic}]*(مثير|عاري|دموي|عنيف|مشهور)[\p{Arabic}]*/u', '', $out);
+        $out = trim((string) preg_replace('/\s{2,}/u', ' ', $out), " \t\n\r,.،");
+        if ($out === '') {
+            return '';
+        }
+        return mb_substr($out, 0, 400) . ' - clean, neutral, family-friendly composition, no people close-up, no text.';
     }
 
     public static function imagePayload(string $prompt,string $aspectRatio,?array $reference=null): array
@@ -258,7 +303,7 @@ class GeminiClient
     }
 
     /** طلب توليد صورة واحد لموديل واحد. @return array{success:bool, http:int, status:string, error:string, image_base64?:string, mime_type?:string, tokens?:int} */
-    private function imageRequest(string $model, array $payload): array
+    protected function imageRequest(string $model, array $payload): array
     {
         // المفتاح في header مش في الرابط: الروابط بتتسجل في logs الـ proxy/السيرفر
         $url = GEMINI_API_URL . '/models/' . rawurlencode($model) . ':generateContent';

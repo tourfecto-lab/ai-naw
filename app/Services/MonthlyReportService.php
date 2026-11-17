@@ -562,8 +562,12 @@ class MonthlyReportService
     private function claim(int $userId, string $period): bool
     {
         try {
-            $this->db->query('INSERT INTO monthly_report_log (user_id, period, status, attempts) VALUES (?, ?, ?, 1)', [$userId, $period, 'sending']);
-            return true;
+            // INSERT IGNORE + rowCount: الصف الموجود (اتبعت قبل كده أو حد شغال عليه) بيتخطى بصمت من غير Query Error في اللوج.
+            $ins = $this->db->getConnection()->prepare('INSERT IGNORE INTO monthly_report_log (user_id, period, status, attempts) VALUES (?, ?, ?, 1)');
+            $ins->execute([$userId, $period, 'sending']);
+            if ($ins->rowCount() === 1) {
+                return true;
+            }
         } catch (Throwable $e) {
             // موجود: ممكن نعيد المحاولة بس لو فشل قبل كده (أو علّق في "sending" أكتر من ساعة)
         }

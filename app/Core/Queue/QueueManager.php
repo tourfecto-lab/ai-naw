@@ -32,6 +32,7 @@ class QueueManager
     private const MAX_ATTEMPTS = 3;
     /** ثواني - أي مهمة "processing" أكتر من كده تعتبر عالقة وترجع pending */
     private const STALE_LOCK_SECONDS = 300;
+    private const RECOVER_BATCH = 50;
 
     /** @var Database */
     private $db;
@@ -229,11 +230,26 @@ class QueueManager
      */
     private function releaseStaleLocks(): void
     {
-        $this->db->query(
-            "UPDATE `" . self::TABLE . "` SET status = CASE WHEN attempts >= " . self::MAX_ATTEMPTS . " THEN 'failed' ELSE 'pending' END
-             WHERE status = 'processing' AND reserved_at < DATE_SUB(NOW(), INTERVAL ? SECOND)",
-            [self::STALE_LOCK_SECONDS]
-        );
+        // دفعات صغيرة مرتبة بالـ id عشان نقفل صفوف قليلة ونقلل الـ deadlock. الفشل هنا مش قاتل:
+        // المهام العالقة هتتجمع في الدورة الجاية، ومينفعش دورة الـ cron كلها تقع بسببه.
+        $batch = self::RECOVER_BATCH;
+        try {
+            for ($i = 0; $i < 20; $i++) {
+                $n = (int) $this->db->query(
+                    "UPDATE `" . self::TABLE . "` SET status = CASE WHEN attempts >= " . self::MAX_ATTEMPTS . " THEN 'failed' ELSE 'pending' END
+                     WHERE status = 'processing' AND reserved_at < DATE_SUB(NOW(), INTERVAL ? SECOND)
+                     ORDER BY id LIMIT " . (int) $batch,
+                    [self::STALE_LOCK_SECONDS]
+                );
+                if ($n < $batch) {
+                    break;
+                }
+            }
+        } catch (Throwable $e) {
+            if (class_exists('Logger')) {
+                Logger::warning('QueueManager: stale-lock recovery skipped this cycle', ['error' => $e->getMessage()]);
+            }
+        }
     }
 
     public function isReady(): bool
