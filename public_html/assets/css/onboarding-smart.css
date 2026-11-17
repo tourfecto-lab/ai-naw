@@ -170,3 +170,9 @@
 .obs-lrow.you{background:color-mix(in srgb,#E4572E 10%,transparent);border:1px solid color-mix(in srgb,#E4572E 35%,transparent)}
 .obs-lrow.you .n{color:#E4572E}
 .obs-retry{display:inline-flex;margin-top:10px;padding:8px 16px;font-size:14px}
+/* موبايل: خط 16px يمنع تكبير iOS عند التركيز، وأهداف لمس 44px */
+@media (max-width:640px){
+.obs-reg .ob-field input,.obs-reg .ob-field textarea,.obs-reg .ob-field select,.obs-reg .obs-add input,.obs-reg .obs-add select,.obs .obs-url input{font-size:16px;min-height:44px}
+.obs-reg .ob-btn,.obs-retry{min-height:44px}
+.obs-reg .obs-link,.obs-link{display:inline-block;padding:12px 4px;min-height:44px}
+}

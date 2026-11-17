@@ -1364,6 +1364,7 @@ HTML;
         $navHome = $this->tr('nav.home');
         $navPricing = $this->tr('nav.pricing');
         $navHelp = $this->tr('nav.help');
+        $pwToggleJs = htmlspecialchars(asset_v('/assets/js/auth-pw-toggle.js'), ENT_QUOTES, 'UTF-8');
 
         return <<<HTML
 <!DOCTYPE html>
@@ -1422,6 +1423,7 @@ HTML;
             {$bodyHtml}
         </div>
     </div>
+    <script defer src="{$pwToggleJs}"></script>
 </body>
 </html>
 HTML;
@@ -1449,7 +1451,7 @@ HTML;
 <form id="forgotForm" novalidate>
     <div class="form-group">
         <label class="form-label" for="email">{$emailLabel}</label>
-        <input type="email" id="email" name="email" class="form-control" required>
+        <input type="email" id="email" name="email" class="form-control" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" enterkeyhint="send" required>
     </div>
     <button type="submit" class="btn btn-primary btn-block" id="submitBtn">{$submitLabel}</button>
 </form>
@@ -1540,12 +1542,12 @@ HTML;
     <input type="hidden" id="token" value="{$tokenEsc}">
     <div class="form-group">
         <label class="form-label" for="password">{$newPasswordLabel}</label>
-        <input type="password" id="password" class="form-control" minlength="8" required>
+        <input type="password" id="password" class="form-control" minlength="8" autocomplete="new-password" enterkeyhint="next" required>
         <small class="form-text">{$minCharsHint}</small>
     </div>
     <div class="form-group">
         <label class="form-label" for="password_confirm">{$confirmLabel}</label>
-        <input type="password" id="password_confirm" class="form-control" minlength="8" required>
+        <input type="password" id="password_confirm" class="form-control" minlength="8" autocomplete="new-password" enterkeyhint="go" required>
     </div>
     <button type="submit" class="btn btn-primary btn-block" id="submitBtn">{$submitLabel}</button>
 </form>
@@ -1811,17 +1813,20 @@ HTML;
             $extraFields = <<<HTML
                 <div class="form-group">
                     <label class="form-label" for="company_name">{$this->tr('auth.company_name')}</label>
-                    <input type="text" id="company_name" name="company_name" class="form-control" required>
+                    <input type="text" id="company_name" name="company_name" class="form-control" autocomplete="organization" enterkeyhint="next" required>
                 </div>
                 <div class="form-group">
                     <label class="form-label" for="phone">{$this->tr('auth.phone_optional')}</label>
-                    <input type="tel" id="phone" name="phone" class="form-control">
+                    <input type="tel" id="phone" name="phone" class="form-control" autocomplete="tel" inputmode="tel" enterkeyhint="next">
                 </div>
 HTML;
         }
 
         if ($isRegister) $extraFields .= InternationalSettingsController::registrationFields();
 
+        $emailAutocomplete = $isRegister ? 'email' : 'username';
+        $passwordAutocomplete = $isRegister ? 'new-password' : 'current-password';
+        $pwToggleJs = htmlspecialchars(asset_v('/assets/js/auth-pw-toggle.js'), ENT_QUOTES, 'UTF-8');
         $passwordHint = $isRegister
             ? '<small class="form-text">' . $this->tr('auth.password_hint') . '</small>'
             : '<small class="form-text"><a href="/forgot-password">' . $this->tr('auth.forgot_password_link') . '</a></small>';
@@ -1961,11 +1966,11 @@ HTML;
                 {$extraFields}
                 <div class="form-group">
                     <label class="form-label" for="email">{$this->tr('auth.email')}</label>
-                    <input type="email" id="email" name="email" class="form-control" required>
+                    <input type="email" id="email" name="email" class="form-control" autocomplete="{$emailAutocomplete}" inputmode="email" autocapitalize="none" spellcheck="false" enterkeyhint="next" required>
                 </div>
                 <div class="form-group">
                     <label class="form-label" for="password">{$this->tr('auth.password')}</label>
-                    <input type="password" id="password" name="password" class="form-control" required>
+                    <input type="password" id="password" name="password" class="form-control" autocomplete="{$passwordAutocomplete}" enterkeyhint="go" required>
                     {$passwordHint}
                 </div>
                 <button type="submit" class="btn btn-primary btn-block" id="submitBtn">{$title}</button>
@@ -1990,6 +1995,7 @@ HTML;
         </div>
     </div>
 
+    <script defer src="{$pwToggleJs}"></script>
     <script>
         const AUTH_I18N = { processing: {$this->trJs('auth.processing')}, generic: {$this->trJs('auth.error.generic')}, network: {$this->trJs('auth.error.network')}, server: {$this->trJs('auth.error.server')} };
         const REDIRECT_PATH = {$redirectPathJson};

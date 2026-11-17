@@ -648,3 +648,28 @@ summary:focus-visible,
     outline-offset: 2px;
     border-radius: 4px;
 }
+
+/* ============================================
+   صفحات الدخول/التسجيل على الموبايل: أهداف لمس 44px، خط 16px (يمنع تكبير iOS)،
+   إيميل/باسورد LTR داخل صفحة RTL، وزر إظهار/إخفاء كلمة المرور
+   ============================================ */
+.auth-card .form-control { min-height: 46px; font-size: 16px; }
+.auth-card input[type="email"],
+.auth-card input[type="password"],
+.auth-card input[type="tel"] { direction: ltr; text-align: start; }
+[dir="rtl"] .auth-card input[type="email"],
+[dir="rtl"] .auth-card input[type="password"],
+[dir="rtl"] .auth-card input[type="tel"] { text-align: right; }
+.auth-card .btn-block { min-height: 46px; width: 100%; }
+.auth-card .form-text a,
+.auth-card .auth-switch a { display: inline-block; padding: 12px 4px; }
+.navbar .navbar-nav .nav-link { display: inline-flex; align-items: center; min-height: 44px; }
+.pw-wrap { position: relative; display: block; }
+.pw-wrap > input { padding-inline-end: 48px; }
+.pw-toggle {
+    position: absolute; inset-block: 0; inset-inline-end: 0; width: 46px;
+    display: flex; align-items: center; justify-content: center;
+    background: transparent; border: 0; cursor: pointer; color: inherit; opacity: .75;
+}
+.pw-toggle:hover { opacity: 1; }
+.pw-toggle svg { width: 20px; height: 20px; pointer-events: none; }

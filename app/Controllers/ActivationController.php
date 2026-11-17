@@ -46,7 +46,7 @@ class ActivationController extends Controller
             . ($ar ? 'إيه نوع نشاطك؟' : 'What is your business?') . '</title><style>'
             . 'body{font-family:Segoe UI,Tahoma,Arial,sans-serif;background:#f4f6f8;margin:0;padding:24px;color:#0f172a}.w{max-width:760px;margin:auto}h1{font-size:26px}'
             . '.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:20px 0}.bt{background:#fff;border:2px solid #e2e8f0;border-radius:14px;padding:18px;cursor:pointer;text-align:start;font:inherit}'
-            . '.bt:hover,.bt[aria-pressed=true]{border-color:#2563eb}.bt .ic{font-size:28px;display:block}.bt b{display:block;margin:6px 0 2px}.bt small{color:#64748b}a{color:#64748b}'
+            . '.bt:hover,.bt[aria-pressed=true]{border-color:#2563eb}.bt .ic{font-size:28px;display:block}.bt b{display:block;margin:6px 0 2px}.bt small{color:#475569}a{color:#475569;display:inline-block;padding:12px 4px}.bt:focus-visible,a:focus-visible{outline:2px solid #2563eb;outline-offset:2px}.bt{min-height:44px}@media(max-width:480px){body{padding:16px}.g{grid-template-columns:1fr}}'
             . '</style></head><body><div class="w"><h1>' . ($ar ? 'إيه نوع نشاطك؟' : 'What is your business?') . '</h1><p>'
             . ($ar ? 'هنظبطلك الخطوات والافتراضيات على حسب نشاطك. تقدر تغيّره بعدين.' : 'We will tailor your steps and defaults. You can change this later.')
             . '</p><div class="g">' . $cards . '</div><p id="err" style="color:#b91c1c" hidden></p><a href="/website-templates" style="margin-inline-end:16px">' . ($ar ? 'ابدأ بموقع جاهز من قالب' : 'Start from a ready-made site template') . '</a><a href="' . htmlspecialchars($next, ENT_QUOTES, 'UTF-8') . '">' . ($ar ? 'تخطي دلوقتي' : 'Skip for now') . '</a></div>'

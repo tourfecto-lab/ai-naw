@@ -12,7 +12,7 @@ class MagicLinkController extends Controller
         header('Content-Type: text/html; charset=utf-8');
         header('Cache-Control: no-store');
         header('Referrer-Policy: no-referrer');
-        echo '<!doctype html><html lang="' . ($ar ? 'ar' : 'en') . '" dir="' . ($ar ? 'rtl' : 'ltr') . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>'
+        echo '<!doctype html><html lang="' . ($ar ? 'ar' : 'en') . '" dir="' . ($ar ? 'rtl' : 'ltr') . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><style>input,button{font-family:inherit}input[type=email]{font-size:16px;min-height:46px;direction:ltr;text-align:start}[dir=rtl] input[type=email]{text-align:right}button{min-height:46px}a{display:inline-block;padding:10px 6px}:focus-visible{outline:2px solid #2563eb;outline-offset:2px}</style><title>'
             . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</title></head><body style="font-family:Segoe UI,Tahoma,Arial,sans-serif;background:#f4f6f8;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0"><div style="background:#fff;padding:32px;border-radius:14px;max-width:420px;width:90%;box-shadow:0 4px 20px #0001"><h1 style="font-size:21px;margin-top:0">'
             . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</h1>' . $body . '</div></body></html>';
         exit;
@@ -38,7 +38,7 @@ class MagicLinkController extends Controller
             $ar ? 'الدخول برابط على إيميلك' : 'Sign in with an email link',
             '<p style="color:#555;line-height:1.7">' . ($ar ? 'اكتب إيميلك وهنبعتلك رابط يدخّلك من غير باسورد.' : 'Enter your email and we will send you a link that signs you in without a password.') . '</p>'
             . '<form method="post" action="/login/magic">' . $this->csrfField()
-            . '<input type="email" name="email" required autocomplete="email" style="width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:12px;box-sizing:border-box">'
+            . '<input type="email" name="email" required autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" enterkeyhint="send" style="width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:12px;box-sizing:border-box">'
             . '<button style="' . self::BTN . '">' . ($ar ? 'ابعتلي الرابط' : 'Email me the link') . '</button></form>'
             . '<p style="text-align:center"><a href="/login">' . ($ar ? 'الدخول بالباسورد' : 'Use password instead') . '</a></p>'
         );

@@ -268,3 +268,23 @@ a.side-card:hover{border-color:var(--line-strong);}
 .site .legal h1{font-size:clamp(28px,3.4vw,40px);font-weight:600;letter-spacing:-.02em;margin:0 0 6px;}
 .site .legal .updated{color:var(--muted);font-size:13.5px;margin-bottom:28px;}
 .site .legal h2{color:var(--text);}
+
+/* موبايل: خط 16px في الحقول (يمنع تكبير iOS)، وأهداف لمس 44px للهيدر والفوتر */
+@media (max-width:760px){
+.site .field input,.site .field select,.site .field textarea{font-size:16px;min-height:44px;}
+.site .field textarea{min-height:130px;}
+.site .field input[type="tel"]{direction:ltr;}
+.compass .mobile-menu-btn,.compass .ap-theme-btn{width:44px;height:44px;}
+.site .nav-right .nav-login{min-height:44px;}
+.compass .brand{min-height:44px;}
+.site .footer-col a:not(.btn-primary){display:inline-block;padding:8px 0;}
+}
+@media (max-width:760px){#tfCur{min-height:44px;font-size:16px;padding:8px 12px!important;}}
+
+/* تابلت (761-960px): روابط الهيدر + أزرار الدخول كانت أعرض من الشاشة (سكرول أفقي)؛ نستخدم قائمة الموبايل لحد 960px */
+@media (min-width:761px) and (max-width:960px){
+.compass .navlinks{display:none;}
+.compass .mobile-menu-btn{display:flex;width:44px;height:44px;}
+.site .nav-right .btn-primary.sm,.site .nav-right .lang-switch{display:none;}
+.compass nav.topnav{padding:12px 5vw;}
+}
