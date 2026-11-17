@@ -1,0 +1,43 @@
+<?php
+return [
+    [
+        'slug' => 'add-trip', 'service' => 'bookings', 'version' => 1, 'screen' => '/website-builder', 'related' => ['set-availability', 'take-booking-deposit'],
+        'keywords' => ['رحلة', 'رحلات', 'اضافة', 'trip', 'tour', 'add', 'package'],
+        'ar' => ['title' => 'إضافة رحلة', 'tldr' => 'من «بناء الموقع» ← الرحلات ← «رحلة جديدة»: الاسم، السعر، الوصف، الصور، ومدتها. احفظ وهتظهر على موقع الحجز.',
+            'steps' => ['افتح «بناء الموقع» واختار موقعك.', 'روح تبويب الرحلات واضغط «رحلة جديدة».', 'اكتب اسم الرحلة ووصف قصير بيقول إيه المميز فيها.', 'حدد السعر للفرد (وللأطفال لو مختلف) والمدة.', 'ارفع 3 صور على الأقل واضغط «حفظ».', 'حدد المواعيد المتاحة من «المواعيد والتوفر».'],
+            'tips' => ['الوصف الواضح بيزوّد الحجز وبيحسّن ظهورك في جوجل.', 'ماتسيبش سعر صفر: الرحلة بتتخبّي.']],
+        'en' => ['title' => 'Add a trip', 'tldr' => 'Website Builder → Trips → New trip: name, price, description, photos and duration. Save and it appears on your booking site.',
+            'steps' => ['Open Website Builder and choose your site.', 'Go to the Trips tab and press New trip.', 'Write the trip name and a short description of what makes it special.', 'Set the per-person price (children too if different) and duration.', 'Upload at least 3 photos and press Save.', 'Then set dates in Availability.'],
+            'tips' => ['A clear description increases bookings and helps Google ranking.', 'A zero price hides the trip.']],
+    ],
+    [
+        'slug' => 'set-availability', 'service' => 'bookings', 'version' => 1, 'screen' => '/availability', 'related' => ['add-trip', 'take-booking-deposit'],
+        'keywords' => ['مواعيد', 'توفر', 'متاح', 'مقاعد', 'عدد', 'availability', 'seats', 'dates', 'calendar', 'capacity', 'overbooking'],
+        'ar' => ['title' => 'تحديد المواعيد والعدد المتاح', 'tldr' => 'من «المواعيد والتوفر» اختار الرحلة وحدد الأيام والعدد المتاح؛ المنصة بتقفل الحجز لوحدها لما العدد يخلص.',
+            'steps' => ['افتح «المواعيد والتوفر».', 'اختار الرحلة من القائمة.', 'علّم الأيام المتاحة في التقويم، أو اختار «كل أسبوع» وحدد الأيام.', 'اكتب العدد المتاح لكل يوم (المقاعد).', 'لو عايز تقفل يوم: افتحه واضغط «مقفول».', 'شوف «رحلات النهارده» عشان تعرف مين جاي.'],
+            'tips' => ['لو حجزت على واتساب بنفسك، سجّل الحجز اليدوي عشان العدد ميتخطاش.']],
+        'en' => ['title' => 'Set dates and seats available', 'tldr' => 'In Availability pick the trip, set the days and seat count; the platform closes booking automatically when it sells out.',
+            'steps' => ['Open Availability.', 'Pick the trip.', 'Mark available days in the calendar, or choose Weekly and select weekdays.', 'Enter seats available per day.', 'To close a day: open it and press Closed.', 'Use Trips today to see who is coming.'],
+            'tips' => ['If you book someone by WhatsApp yourself, record a manual booking so the count stays correct.']],
+    ],
+    [
+        'slug' => 'take-booking-deposit', 'service' => 'bookings', 'version' => 1, 'screen' => '/bookings', 'related' => ['set-availability', 'invoices-receipts'],
+        'keywords' => ['حجز', 'عربون', 'دفع', 'دفعة', 'رابط دفع', 'booking', 'deposit', 'payment', 'pay', 'link'],
+        'ar' => ['title' => 'استلام حجز وعربون', 'tldr' => 'الحجز بيوصل لصفحة «الحجوزات»؛ ابعت للعميل رابط دفع العربون وأول ما يدفع الحجز بيتأكد لوحده.',
+            'steps' => ['افتح «الحجوزات» وشوف الطلب الجديد.', 'راجع التاريخ والعدد وبيانات العميل.', 'اضغط «طلب عربون» وهيتعمل رابط دفع.', 'ابعت الرابط للعميل على واتساب من نفس الشاشة.', 'بعد الدفع الحالة بتتحول «مؤكد» والعميل بيستلم تأكيد.', 'الباقي بيتحصّل يوم الرحلة وتسجّله بزرار «تم تحصيل الباقي».'],
+            'tips' => ['نسبة العربون بتتظبط من إعدادات الحجز.', 'لو الدفع فشل: شوف «أخطاء شائعة وحلولها».']],
+        'en' => ['title' => 'Take a booking and a deposit', 'tldr' => 'Bookings arrive in Bookings; send the customer a deposit link and the booking confirms itself once paid.',
+            'steps' => ['Open Bookings and find the new request.', 'Check date, party size and customer details.', 'Press Request deposit to create a payment link.', 'Send the link to the customer by WhatsApp from the same screen.', 'After payment the status becomes Confirmed and the customer gets a confirmation.', 'Collect the balance on the day and mark it with Balance collected.'],
+            'tips' => ['The deposit percentage is set in booking settings.', 'If a payment fails, read Common errors.']],
+    ],
+    [
+        'slug' => 'invoices-receipts', 'service' => 'billing', 'version' => 1, 'screen' => '/subscription', 'related' => ['plans-billing'],
+        'keywords' => ['فاتورة', 'فواتير', 'إيصال', 'ضريبة', 'invoice', 'receipt', 'tax', 'pdf'],
+        'ar' => ['title' => 'الفواتير والإيصالات', 'tldr' => 'فواتير اشتراكك في صفحة «الاشتراك» ← الفواتير، وتقدر تنزّل أي فاتورة PDF أو تبعتها لإيميل المحاسب.',
+            'steps' => ['افتح «الاشتراك».', 'انزل لقسم «الفواتير».', 'دوس على الفاتورة اللي عايزها ونزّلها PDF.', 'لتغيير الاسم أو الرقم الضريبي: عدّله من بيانات الفوترة قبل الدفع التالي.'],
+            'tips' => ['الفاتورة بتتصدر على بيانات الفوترة وقت الدفع، ومش بتتغير بأثر رجعي.']],
+        'en' => ['title' => 'Invoices and receipts', 'tldr' => 'Your subscription invoices are in Subscription → Invoices; download any as PDF or email it to your accountant.',
+            'steps' => ['Open Subscription.', 'Scroll to Invoices.', 'Click the invoice and download the PDF.', 'To change the name or tax number, update billing details before the next payment.'],
+            'tips' => ['An invoice is issued with the billing details at payment time and is not changed retroactively.']],
+    ],
+];

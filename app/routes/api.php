@@ -522,6 +522,10 @@ $router->post('/api/websites/{id}/competitors', 'WebsiteController', 'updateComp
 // ============================================
 // مسارات الاشتراكات (Subscription)
 // ============================================
+$router->get('/api/help/search', 'HelpCenterController', 'search');
+$router->get('/api/help/article/{slug}', 'HelpCenterController', 'articleJson');
+$router->get('/api/help/context', 'HelpCenterController', 'context');
+$router->post('/api/help/assistant', 'HelpCenterController', 'assistant', ['AuthMiddleware']);
 $router->get('/api/support/tickets', 'SupportController', 'index', ['AuthMiddleware']);
 $router->post('/api/support/tickets', 'SupportController', 'create', ['AuthMiddleware']);
 $router->get('/api/support/tickets/{id}', 'SupportController', 'show', ['AuthMiddleware']);

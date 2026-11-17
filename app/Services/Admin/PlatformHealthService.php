@@ -587,7 +587,25 @@ class PlatformHealthService
                 "{$failed} فشلت من " . ($failed + $sent) . ' آخر 24 ساعة', $failed >= 5 ? 'غالبًا أرقام غلط أو الواتساب مش متظبط عند بعض العملاء.' : null);
         }
         $checks[] = $this->monthlyReportCheck();
+        $checks[] = $this->supportCheck();
         return ['title' => 'الأخطاء ورسايل العملاء', 'checks' => $checks];
+    }
+
+    /** تذكرة دعم أولوية عالية مستنية أول رد أكتر من 4 ساعات */
+    private function supportCheck(): array
+    {
+        try {
+            $h = SupportTicketService::HIGH_PRIORITY_SLA_HOURS;
+            $r = SupportTicketService::staleHighPriority($h);
+            if ($r['count'] > 0) {
+                return $this->c('support_high_priority', 'تذاكر الدعم العاجلة', 'warn',
+                    $r['count'] . " تذكرة أولوية عالية مستنية رد من أكتر من {$h} ساعات (الأقدم من " . substr((string) $r['oldest'], 0, 16) . ')',
+                    'الأدمن ← تذاكر الدعم: فلتر «أولوية عالية» وردّ عليها الأول (دفع فاشل أو عميل مش قادر يدخل).');
+            }
+            return $this->c('support_high_priority', 'تذاكر الدعم العاجلة', 'ok', 'مفيش تذكرة عاجلة متأخرة');
+        } catch (Throwable $e) {
+            return $this->c('support_high_priority', 'تذاكر الدعم العاجلة', 'ok', 'مقدرناش نفحص');
+        }
     }
 
     /** التقرير الشهري للعملاء: الجدول موجود؟ وإرسال الشهر اللي فات (خصوصًا في أول أيام الشهر) */

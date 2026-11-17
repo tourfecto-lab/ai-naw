@@ -41,6 +41,7 @@ class AdminSupportController extends Controller
             'stats' => SupportTicketService::stats(), 'staff' => SupportTicketService::assignableStaff(), 'me' => (int) ($this->user['id'] ?? 0),
             'can_manage' => AdminAccess::can($this->user, 'tickets.manage'),
             'categories' => SupportTicketService::CATEGORIES, 'statuses' => SupportTicketService::STATUSES, 'priorities' => SupportTicketService::PRIORITIES,
+            'canned' => SupportTicketService::cannedReplies(), 'help_gaps' => SupportAssistant::topMisses(30, 8),
             'csrf_token' => Csrf::token(),
         ]);
     }

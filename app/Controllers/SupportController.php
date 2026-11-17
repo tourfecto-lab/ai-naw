@@ -48,7 +48,7 @@ class SupportController extends Controller
             return $e;
         }
         try {
-            $id = SupportTicketService::create($this->uid(), (string) $this->get('subject', ''), (string) $this->get('message', ''), (string) $this->get('category', 'question'), (string) $this->get('priority', 'normal'));
+            $id = SupportTicketService::create($this->uid(), (string) $this->get('subject', ''), (string) $this->get('message', ''), (string) $this->get('category', 'question'), (string) $this->get('priority', 'normal'), (string) $this->get('context', ''));
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
         } catch (Throwable $e) {

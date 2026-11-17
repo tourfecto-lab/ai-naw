@@ -372,6 +372,8 @@ $router->group('/reports', function ($router) {
 // ============================================
 $router->get('/help', 'HelpController', 'index');
 $router->get('/help/faq', 'HelpController', 'faq');
+$router->get('/help/center', 'HelpCenterController', 'index');
+$router->get('/help/center/{slug}', 'HelpCenterController', 'article');
 $router->get('/help/contact', 'HelpController', 'contact');
 $router->post('/help/contact', 'HelpController', 'sendContact');
 $router->get('/docs', 'DocumentationController', 'index');

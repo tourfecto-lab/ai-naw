@@ -964,6 +964,11 @@ abstract class Controller
         }
 
         $customerReadinessAssets = '';
+        // زرار «؟» للمساعدة في سياق الصفحة (لوحة جانبية بمقال الصفحة + مساعد الدعم) لعملاء اللوحة؛ الأدمن عنده admin-help.js
+        $helpPanelAsset = '';
+        if (!empty($this->user['id']) && !in_array($this->user['role'] ?? '', ['admin', 'super_admin'], true)) {
+            $helpPanelAsset = '<link rel="stylesheet" href="' . asset_v('/assets/css/help-panel.css') . '"><script src="' . asset_v('/assets/js/help-panel.js') . '" defer></script>';
+        }
         // زرار «؟» لشرح صفحات الأدمن اللي معمولة بالشِل ده (growth, support, voice...)
         if (in_array($this->user['role'] ?? '', ['admin','super_admin'], true) && preg_match('#^/admin(/|$)#', (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH))) {
             $customerReadinessAssets = '<script src="'.asset_v('/assets/js/admin-help.js').'"></script>';
@@ -1272,6 +1277,7 @@ abstract class Controller
     {$this->i18nScriptTag()}
 {$chartJsTag}    <script src="{$panelJsUrl}"></script>
 {$customerReadinessAssets}
+{$helpPanelAsset}
     <script src="{$tfThemeJsUrl}"></script>
 {$chatAssetsFoot}    <script>{$scriptJs}</script>
 {$arTranslateTags}

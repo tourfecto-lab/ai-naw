@@ -335,6 +335,14 @@ HTML;
     /** POST /help/contact */
     public function sendContact(array $params = []): array
     {
+        // فخ البوتات: حقل مخفي عن البشر. لو اتملا نرد بنجاح وهمي ومنحفظش حاجة
+        if (trim((string) $this->get('website_url', '')) !== '') {
+            return $this->success([], 'تم استلام رسالتك وسنتواصل معك قريبًا');
+        }
+        // حد للإرسال من نفس الـ IP (5 رسايل/ساعة) عشان السبام
+        if ($e = $this->rateLimitGuard('ip', 'help_contact', 5, 3600)) {
+            return $e;
+        }
         if (!$this->validate([
             'name' => 'required',
             'email' => 'required|email',
