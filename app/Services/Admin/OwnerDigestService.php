@@ -65,7 +65,14 @@ class OwnerDigestService
         }
         $q = $this->db->query("SELECT COALESCE(SUM(status='completed' AND completed_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)),0) done FROM jobs")[0] ?? [];
         $auto = $this->db->query("SELECT COUNT(*) v FROM admin_alerts WHERE status = 'resolved' AND resolved_by IS NULL AND resolved_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)")[0] ?? [];
+        $outreach = null;
+        try {
+            $outreach = (new PlatformOutreachService($this->db->getConnection()))->dailySummary();
+        } catch (Throwable $e) {
+            error_log('[OwnerDigest] outreach: ' . $e->getMessage());
+        }
         return self::compose([
+            'outreach' => $outreach,
             'health' => $health,
             'loops' => $loops,
             'journal' => $journal,
@@ -158,12 +165,17 @@ class OwnerDigestService
             $fixed[] = (int) $in['alerts_auto_resolved'] . ' تنبيه اتقفل لوحده بعد ما المشكلة اتحلت';
         }
 
-        $text = self::render($ran, $fixed, array_values(array_unique($protected)), $send);
+        $o = $in['outreach'] ?? null;
+        $outreachLine = is_array($o)
+            ? '📧 التسويق بالإيميل (آخر 24 ساعة): اتبعت ' . (int) $o['sent'] . ' · اتأجّل من المزوّد ' . (int) $o['deferred'] . ' · راجع ' . (int) $o['bounced'] . ' · الحد الحالي ' . (int) $o['limit'] . ' · حد بكرة ' . (int) $o['tomorrow_limit']
+            : '';
+        $text = self::render($ran, $fixed, array_values(array_unique($protected)), $send, $outreachLine);
         return [
             'generated_at' => gmdate('Y-m-d H:i:s', $now),
             'ran' => $ran,
             'fixed' => $fixed,
             'protected' => array_values(array_unique($protected)),
+            'outreach_line' => $outreachLine,
             'needs_owner' => $send,          // اللي هيتبعت
             'needs_owner_all' => $all,       // اللي ظاهر في الصفحة الرئيسية (شامل التذكيرات الأسبوعية)
             'has_items' => count($send) > 0, // false = صمت
@@ -171,9 +183,12 @@ class OwnerDigestService
         ];
     }
 
-    private static function render(array $ran, array $fixed, array $protected, array $items): string
+    private static function render(array $ran, array $fixed, array $protected, array $items, string $outreachLine = ''): string
     {
         $o = ["صباح الخير 👋 ملخص Tourfecto"];
+        if ($outreachLine !== '') {
+            $o[] = $outreachLine;
+        }
         if ($ran) {
             $o[] = "✅ اشتغل لوحده: " . implode(' · ', $ran);
         }

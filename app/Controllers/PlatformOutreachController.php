@@ -983,6 +983,23 @@ class PlatformOutreachController extends Controller
         return $s->deleteSender((string) ($params['id'] ?? '')) ? $this->success(['senders' => $s->listSenders()], 'اتمسح') : $this->error('الصندوق مش موجود', 404);
     }
 
+    /** POST /api/admin/growth/senders/{id}/check - اختبار اتصال وتسجيل دخول SMTP (id = main أو صندوق إضافي) من غير ما يتبعت إيميل */
+    public function checkSender(array $params = []): array
+    {
+        if ($e = $this->guard()) {
+            return $e;
+        }
+        try {
+            $r = $this->service()->checkSenderConnection((string) ($params['id'] ?? ''));
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 404);
+        } catch (Throwable $e) {
+            return $this->error('تعذر اختبار الاتصال', 422);
+        }
+        // رسالة الخطأ من السيرفر بس (مفيش باسورد أو بيانات دخول فيها)
+        return !empty($r['success']) ? $this->success([], 'الاتصال والدخول شغالين ✅') : $this->error('فشل الاتصال: ' . mb_substr((string) ($r['error'] ?? ''), 0, 250), 422);
+    }
+
     /** POST /api/admin/growth/senders/{id}/test - رسالة تجربة لإيميلك من الصندوق ده */
     public function testSender(array $params = []): array
     {

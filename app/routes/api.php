@@ -2057,6 +2057,7 @@ $router->post('/api/admin/growth/settings', 'PlatformOutreachController', 'saveS
 $router->post('/api/admin/growth/senders', 'PlatformOutreachController', 'saveSender', ['AuthMiddleware','AdminMiddleware']);
 $router->post('/api/admin/growth/senders/{id}/delete', 'PlatformOutreachController', 'deleteSender', ['AuthMiddleware','AdminMiddleware']);
 $router->post('/api/admin/growth/senders/{id}/test', 'PlatformOutreachController', 'testSender', ['AuthMiddleware','AdminMiddleware']);
+$router->post('/api/admin/growth/senders/{id}/check', 'PlatformOutreachController', 'checkSender', ['AuthMiddleware','AdminMiddleware']);
 $router->post('/api/admin/growth/import','PlatformOutreachController', 'import', ['AuthMiddleware','AdminMiddleware']);
 $router->post('/api/admin/growth/leads/{id}/status', 'PlatformOutreachController', 'leadStatus', ['AuthMiddleware','AdminMiddleware']);
 $router->post('/api/admin/growth/preview', 'PlatformOutreachController', 'preview', ['AuthMiddleware','AdminMiddleware']);

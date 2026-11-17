@@ -269,7 +269,26 @@ class PlatformHealthService
             $first = $set['first_send_date'];
             $days = $first !== '' ? max(0, (int) floor((time() - strtotime($first)) / 86400)) : 0;
             $limit = min(max(1, (int) $set['daily_limit']), 15 + 10 * $days);
-            $add('limit', 'الحد اليومي والتسخين', (int) $m['today_sent'] >= $limit ? 'warn' : 'ok', 'اتبعت النهارده: ' . $m['today_sent'] . ' من ' . $limit . '؛ المتبقي: ' . max(0, $limit - (int) $m['today_sent']) . '.', 'لو الحد خلص، انتظر اليوم الجاي؛ الحد بيزيد تدريجيًا لحماية سمعة البريد.');
+            $sentToday = (int) $m['today_sent'];
+            $why = 'الحد بيزيد تدريجيًا لحماية سمعة البريد.';
+            $cooling = 0;
+            $deferred = 0;
+            try {
+                // نفس الحساب اللي بيطبّقه الإرسال فعلًا (كل الصناديق + التسخين التلقائي + حد الساعة)، مش حد الصندوق الأساسي بس
+                $cap = (new PlatformOutreachService($this->db->getConnection()))->capacity($set + ['timezone' => 'Africa/Cairo']);
+                $limit = (int) $cap['limit'];
+                $sentToday = (int) $cap['sent_today'];
+                $why = $cap['why'] . '؛ حد بكرة المتوقع: ' . $cap['tomorrow_limit'] . '.';
+                $cooling = (int) $cap['cooldown_until'];
+                $deferred = (int) $cap['deferred_today'];
+            } catch (Throwable $e) {
+                error_log('[PlatformHealthService] capacity fallback: ' . $e->getMessage());
+            }
+            $add('limit', 'الحد اليومي والتسخين', $sentToday >= $limit ? 'warn' : 'ok', 'اتبعت النهارده: ' . $sentToday . ' من ' . $limit . '؛ المتبقي: ' . max(0, $limit - $sentToday) . '. ' . $why, 'لو الحد خلص، انتظر اليوم الجاي؛ الحد بيزيد تدريجيًا لحماية سمعة البريد.');
+            if ($cooling > time()) {
+                // مزوّد الإيميل حدّ السرعة (Rate limit): حماية مؤقتة مش عطل. إيميلات النظام والعملاء مش متأثرة
+                $add('cooldown', 'تبريد الإرسال التسويقي', 'protected', 'مزوّد الإيميل رد بـ Rate limit (' . $deferred . ' رسالة اتأجلت النهارده) فالإرسال التسويقي واقف لحد ' . date('H:i', $cooling) . ' وبيرجع لوحده. الرسائل المؤجلة مش بتتحسب فشل ولا راجع، وإيميلات النظام والعملاء (باسورد، دخول، تفعيل) ماتتأخرش.', 'مفيش مطلوب منك. لو بيتكرر: زوّد صناديق الإرسال الإضافية أو قلّل حد الساعة من إعدادات تسويق المنصة.');
+            }
             $add('delivery', 'محاولات الإرسال الفاشلة', (int) $m['failed_day'] > 0 ? 'warn' : 'ok', 'محاولات فاشلة خلال آخر ٢٤ ساعة: ' . $m['failed_day'] . '. قبول SMTP لا يثبت الوصول لصندوق الوارد.', 'راجع سجل البريد وسجل platform_outreach لمعرفة سبب الفشل؛ الفحص لا يرسل رسائل تجربة.');
             $bounces = $read("SELECT COUNT(*) n FROM platform_leads WHERE status='bounced' AND updated_at>=DATE_SUB(NOW(), INTERVAL 7 DAY)")[0]['n'];
             $blocked = (int) $m['sent_week'] >= 30 && (int) $bounces / max(1, (int) $m['sent_week']) > 0.08;

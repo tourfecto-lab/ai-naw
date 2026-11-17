@@ -148,6 +148,8 @@ class PlatformOutreachService
         ]);
         // to_email وbody_html: نسخة من الرسالة زي ما اتبعتت (للقسم «الحملات»)، والرسايل القديمة بتفضل من غيرهم
         $this->addColumns('platform_lead_messages', ['track' => 'VARCHAR(30) NULL', 'to_email' => 'VARCHAR(255) NULL', 'body_html' => 'MEDIUMTEXT NULL', 'sender' => 'VARCHAR(190) NULL']);
+        // تأجيل مؤقت من مزوّد الإيميل (Rate limit): الشركة ترجع الطابور بعد مهلة أُسّية من غير ما تتحسب فشل أو ارتداد
+        $this->addColumns('platform_leads', ['defer_until' => 'DATETIME NULL', 'defer_count' => 'TINYINT UNSIGNED NOT NULL DEFAULT 0']);
         // مكتب التواصل (موظفة المبيعات): آخر نتيجة تواصل يدوي لكل شركة + سجل بكل المحاولات
         // priority: أولوية الإرسال 0-100 (مين محتاج فعلًا ومين شغّال فعلًا)، بتتحسب وقت الفحص وبتترتّب بيها قايمة المكتب
         $this->addColumns('platform_leads', ['desk_action' => 'VARCHAR(20) NULL', 'desk_note' => 'VARCHAR(500) NULL', 'desk_at' => 'DATETIME NULL', 'desk_by' => 'VARCHAR(120) NULL', 'priority' => 'TINYINT UNSIGNED NULL', 'desk_social' => 'VARCHAR(255) NULL', 'desk_weak' => 'TINYINT UNSIGNED NULL', 'desk_user_id' => 'BIGINT NULL', 'desk_reason' => 'VARCHAR(20) NULL', 'desk_followup_at' => 'DATETIME NULL', 'desk_tag' => 'VARCHAR(20) NULL', 'signup_user_id' => 'BIGINT NULL', 'desk_msg_ai' => 'TEXT NULL', 'desk_msg_ai_at' => 'DATETIME NULL']);
@@ -325,6 +327,15 @@ class PlatformOutreachService
             'brand_logo_url' => '',
             // أسلوب أول رسالة واتساب مخصّصة: long (700-1300 حرف + لينك) | short (قصيرة وسؤال واحد، من غير لينك) | ab (الشركات برقم فردي short والباقي long للمقارنة)
             'msg_style' => 'ab',
+            // سعة الإرسال: حد الساعة لكل صندوق (محافظ)، ومهلة التبريد بالدقايق بعد تأجيل المزوّد (Rate limit)
+            'hourly_limit' => '15',
+            'cooldown_minutes' => '30',
+            // 1 = التسويق يبعت من الصناديق الإضافية بس، والبريد الأساسي للنظام والعملاء مايتلمسش (يتفعّل بس لو فيه صندوق إضافي شغّال)
+            'only_extras' => '0',
+            // تسخين تلقائي تدريجي للحد اليومي (مقفول لحد ما الأدمن يفعّله): نسبة الزيادة اليومية، وأقصى حد (0 = مجموع حدود الصناديق)
+            'ramp_enabled' => '0',
+            'ramp_pct' => '20',
+            'ramp_max' => '0',
         ];
     }
 
@@ -372,6 +383,27 @@ class PlatformOutreachService
             }
             if ($k === 'daily_limit') {
                 $v = (string) max(1, min(300, (int) $v));
+            }
+            if ($k === 'hourly_limit') {
+                $v = (string) max(1, min(300, (int) $v));
+            }
+            if ($k === 'cooldown_minutes') {
+                $v = (string) max(5, min(720, (int) $v));
+            }
+            if ($k === 'ramp_pct') {
+                $v = (string) max(1, min(100, (int) $v));
+            }
+            if ($k === 'ramp_max') {
+                $v = (string) max(0, min(2000, (int) $v));
+            }
+            if (in_array($k, ['only_extras', 'ramp_enabled'], true)) {
+                $v = in_array(strtolower((string) $v), ['1', 'true', 'on', 'yes'], true) ? '1' : '0';
+                if ($k === 'ramp_enabled' && $v === '1' && $this->settings->get('outreach_ramp_enabled', '0') !== '1') {
+                    // تفعيل جديد: التسخين يبدأ من الحد الفعلي الحالي (مش من رقم تاني)
+                    $this->settings->set('outreach_ramp_limit', '');
+                    $this->settings->set('outreach_ramp_day', '');
+                    $this->settings->set('outreach_ramp_reason', '');
+                }
             }
             if ($k === 'whatsapp_number') {
                 $v = preg_replace('/\D/', '', (string) $v);
@@ -1806,6 +1838,8 @@ class PlatformOutreachService
             'smtp_username' => trim((string) ($in['smtp_username'] ?? '')) ?: $email,
             'smtp_encryption' => $enc,
             'daily_limit' => (string) max(1, min(300, (int) ($in['daily_limit'] ?? 40))),
+            // حد الساعة للصندوق ده (0 = نفس الحد العام في إعدادات التسويق)
+            'hourly_limit' => (string) max(0, min(300, (int) ($in['hourly_limit'] ?? 0))),
             'enabled' => !empty($in['enabled']) && $in['enabled'] !== '0' ? '1' : '0',
             'smtp_password' => $idx === null ? '' : (string) ($list[$idx]['smtp_password'] ?? ''),
         ];
@@ -1883,65 +1917,355 @@ class PlatformOutreachService
     }
 
     /** حد النهارده لصندوق إضافي: نفس تسخين الأساسي (15 وبيزيد 10 كل يوم) بس من أول يوم بعت فيه هو */
-    private function senderCap(array $s): int
+    private function senderCap(array $s, int $dayOffset = 0): int
     {
         $first = $this->q("SELECT MIN(sent_at) FROM platform_lead_messages WHERE status='sent' AND sender=?", [(string) $s['from_email']])->fetchColumn();
         $days = $first ? max(0, (int) floor((time() - strtotime((string) $first)) / 86400)) : 0;
-        return min(max(1, (int) $s['daily_limit']), 15 + 10 * $days);
+        return min(max(1, (int) $s['daily_limit']), 15 + 10 * ($days + $dayOffset));
     }
+
+    private function dayStart(array $set): string
+    {
+        $tz = new DateTimeZone($set['timezone'] ?: 'Africa/Cairo');
+        return (new DateTimeImmutable('today', $tz))->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s');
+    }
+
+    /** الرسالة اللي اتبعتت + اللي محجوزة دلوقتي (بتتبعت من أقل من 15 دقيقة): الحجز هو اللي بيمنع تجاوز الحد بين عمليات متوازية */
+    private const COUNTED = "(status='sent' OR (status='sending' AND sent_at>=DATE_SUB(NOW(),INTERVAL 15 MINUTE)))";
 
     private function sentTodayBy(string $email, bool $primary, array $set): int
     {
-        $tz = new DateTimeZone($set['timezone'] ?: 'Africa/Cairo');
-        $start = (new DateTimeImmutable('today', $tz))->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s');
         $where = $primary ? '(sender IS NULL OR sender=?)' : 'sender=?';
-        return (int) $this->q("SELECT COUNT(*) FROM platform_lead_messages WHERE status='sent' AND sent_at>=? AND {$where}", [$start, $email])->fetchColumn();
+        return (int) $this->q('SELECT COUNT(*) FROM platform_lead_messages WHERE ' . self::COUNTED . " AND sent_at>=? AND {$where}", [$this->dayStart($set), $email])->fetchColumn();
+    }
+
+    private function sentLastHourBy(string $email, bool $primary): int
+    {
+        $where = $primary ? '(sender IS NULL OR sender=?)' : 'sender=?';
+        return (int) $this->q('SELECT COUNT(*) FROM platform_lead_messages WHERE ' . self::COUNTED . " AND sent_at>=DATE_SUB(NOW(),INTERVAL 60 MINUTE) AND {$where}", [$email])->fetchColumn();
+    }
+
+    private function lastUsedBy(string $email, bool $primary): int
+    {
+        $where = $primary ? '(sender IS NULL OR sender=?)' : 'sender=?';
+        return (int) $this->q('SELECT COALESCE(MAX(id),0) FROM platform_lead_messages WHERE ' . self::COUNTED . " AND {$where}", [$email])->fetchColumn();
+    }
+
+    // ---- التبريد بعد تأجيل المزوّد (لكل صندوق)
+
+    /** @return array<string,int> id الصندوق => وقت انتهاء التبريد (unix) للصناديق اللي لسه مبرّدة */
+    public function cooldowns(): array
+    {
+        $j = json_decode((string) $this->settings->get('outreach_cooldowns', ''), true);
+        $out = [];
+        foreach (is_array($j) ? $j : [] as $id => $until) {
+            if ((int) $until > time()) {
+                $out[(string) $id] = (int) $until;
+            }
+        }
+        return $out;
+    }
+
+    private function setCooldown(string $id, int $minutes): int
+    {
+        $c = $this->cooldowns();
+        $until = time() + 60 * max(5, $minutes);
+        $c[$id] = max($until, $c[$id] ?? 0);
+        $this->settings->set('outreach_cooldowns', json_encode($c));
+        return $c[$id];
+    }
+
+    /** تأجيل رسالة شركة: ترجع الطابور بعد مهلة أُسّية (مش فشل ومش ارتداد) */
+    private function deferLead(int $leadId): void
+    {
+        if (!$this->hasDeferColumns()) {
+            return;
+        }
+        $n = 1 + (int) $this->q('SELECT COALESCE(defer_count,0) FROM platform_leads WHERE id=?', [$leadId])->fetchColumn();
+        $this->q('UPDATE platform_leads SET defer_count=?, defer_until=? WHERE id=?', [min(250, $n), date('Y-m-d H:i:s', time() + 60 * OutreachCapacity::backoffMinutes($n)), $leadId]);
+    }
+
+    private ?bool $deferCols = null;
+
+    private function hasDeferColumns(): bool
+    {
+        if ($this->deferCols === null) {
+            try {
+                $have = $this->q("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'platform_leads' AND COLUMN_NAME IN ('defer_until','defer_count')")->fetchAll(PDO::FETCH_COLUMN);
+                $this->deferCols = count($have) === 2;
+            } catch (Throwable $e) {
+                $this->deferCols = false;
+            }
+        }
+        return $this->deferCols;
+    }
+
+    // ---- الصناديق والحدود
+
+    private function rampOn(array $set): bool
+    {
+        return ($set['ramp_enabled'] ?? '0') === '1';
     }
 
     /**
-     * كل الصناديق اللي ممكن نبعت منها النهارده (الأساسي + الإضافية المفعّلة) ومتبقّي كل واحد.
-     * @return list<array{id:string,name:string,from_email:string,reply_to:string,smtp:?array,cap:int,left:int}>
+     * الصناديق وحدودها اليومية. من غير تسخين تلقائي: الحد = تسخين الصندوق (15 + 10 كل يوم) لحد حده الأقصى (زي ما كان).
+     * مع التسخين التلقائي: الحد = الحد الأقصى للصندوق (والإجمالي بيتحكم فيه الـ ramp).
+     * @return list<array{id:string,name:string,from_email:string,reply_to:string,smtp:?array,cap:int,primary:bool,hourly_cap:int}>
      */
-    public function senderPool(array $set): array
+    private function poolBase(array $set, bool $ramp, int $dayOffset = 0): array
     {
+        $hourly = max(1, (int) ($set['hourly_limit'] ?? 15));
+        $extras = array_values(array_filter($this->rawSenders(), static fn ($s) => ($s['enabled'] ?? '1') === '1'));
         $pool = [];
-        $cap = $this->todayLimit($set);
-        $pool[] = ['id' => 'main', 'name' => (string) $set['sender_name'], 'from_email' => (string) $set['from_email'], 'reply_to' => (string) $set['reply_to'], 'smtp' => null,
-            'cap' => $cap, 'left' => max(0, $cap - $this->sentTodayBy((string) $set['from_email'], true, $set))];
-        foreach ($this->rawSenders() as $s) {
-            if (($s['enabled'] ?? '1') !== '1') {
-                continue;
-            }
-            $c = $this->senderCap($s);
-            $pool[] = ['id' => (string) $s['id'], 'name' => (string) ($s['name'] ?: $set['sender_name']), 'from_email' => (string) $s['from_email'], 'reply_to' => (string) $s['from_email'], 'smtp' => $this->senderSmtp($s),
-                'cap' => $c, 'left' => max(0, $c - $this->sentTodayBy((string) $s['from_email'], false, $set))];
+        if (($set['only_extras'] ?? '0') !== '1' || !$extras) {
+            $first = (string) $set['first_send_date'];
+            $days = $first !== '' ? max(0, (int) floor((time() - strtotime($first)) / 86400)) : 0;
+            $max = max(1, (int) $set['daily_limit']);
+            $pool[] = ['id' => 'main', 'name' => (string) $set['sender_name'], 'from_email' => (string) $set['from_email'], 'reply_to' => (string) $set['reply_to'], 'smtp' => null, 'primary' => true,
+                'cap' => $ramp ? $max : min($max, 15 + 10 * ($days + $dayOffset)), 'hourly_cap' => $hourly];
+        }
+        foreach ($extras as $s) {
+            $hc = (int) ($s['hourly_limit'] ?? 0);
+            $pool[] = ['id' => (string) $s['id'], 'name' => (string) ($s['name'] ?: $set['sender_name']), 'from_email' => (string) $s['from_email'], 'reply_to' => (string) $s['from_email'], 'smtp' => $this->senderSmtp($s), 'primary' => false,
+                'cap' => $ramp ? max(1, (int) $s['daily_limit']) : $this->senderCap($s, $dayOffset), 'hourly_cap' => $hc > 0 ? $hc : $hourly];
         }
         return $pool;
     }
 
-    /** نفس صندوق الرسالة اللي فاتت للشركة (الرد يوصل لنفس الشخص) لو لسه عنده مكان، وإلا الأفضى */
-    private function pickSender(array $pool, array $lead): ?int
+    /**
+     * كل الصناديق اللي ممكن نبعت منها النهارده ومتبقّي كل واحد (يومي وساعة) وهل هو مبرّد.
+     * @return list<array{id:string,name:string,from_email:string,reply_to:string,smtp:?array,cap:int,left:int,hourly_cap:int,hourly_left:int,cooling_until:int,last_id:int,primary:bool}>
+     */
+    public function senderPool(array $set): array
     {
-        $prev = $this->q("SELECT sender FROM platform_lead_messages WHERE lead_id=? AND status='sent' ORDER BY id DESC LIMIT 1", [$lead['id']])->fetchColumn();
-        if ($prev !== false) {
+        $cool = $this->cooldowns();
+        $out = [];
+        foreach ($this->poolBase($set, $this->rampOn($set)) as $p) {
+            $sent = $this->sentTodayBy($p['from_email'], $p['primary'], $set);
+            $hs = $this->sentLastHourBy($p['from_email'], $p['primary']);
+            $p['left'] = max(0, $p['cap'] - $sent);
+            $p['hourly_left'] = max(0, $p['hourly_cap'] - $hs);
+            $p['cooling_until'] = $cool[$p['id']] ?? 0;
+            $p['last_id'] = $this->lastUsedBy($p['from_email'], $p['primary']);
+            $out[] = $p;
+        }
+        return $out;
+    }
+
+    /** سقف التسخين التلقائي: أقل من (الحد الأقصى اللي حطّه الأدمن لو موجود) و(مجموع حدود الصناديق) */
+    public function rampCeiling(array $set): int
+    {
+        $sum = array_sum(array_column($this->poolBase($set, true), 'cap'));
+        $max = (int) ($set['ramp_max'] ?? 0);
+        return max(1, $max > 0 ? min($max, $sum) : $sum);
+    }
+
+    /** الحد الحالي للتسخين التلقائي (بيبدأ من الحد الفعلي وقت التفعيل) */
+    public function rampLimit(array $set): int
+    {
+        $cur = (int) $this->settings->get('outreach_ramp_limit', '0');
+        if ($cur <= 0) {
+            $cur = max(1, array_sum(array_column($this->poolBase($set, false), 'cap')));
+        }
+        return max(1, min($cur, $this->rampCeiling($set)));
+    }
+
+    /** الحد الإجمالي اليومي الفعلي لكل الصناديق (ده اللي بيتطبّق على أي إرسال: كرون، مكتب، متابعات) */
+    public function globalLimit(array $set, ?array $pool = null): int
+    {
+        $sum = array_sum(array_column($pool ?? $this->senderPool($set), 'cap'));
+        return $this->rampOn($set) ? max(1, min($sum, $this->rampLimit($set))) : $sum;
+    }
+
+    private function bounceRateOk(): bool
+    {
+        [$sent, $bounced] = $this->recentBounceCounts();
+        // التسخين بيقف قبل ما حماية الإيقاف (8%) تشتغل: عند 75% منها
+        return !($sent >= OutreachCapacity::BOUNCE_MIN_SENT && $bounced / max(1, $sent) >= OutreachCapacity::BOUNCE_LIMIT * 0.75);
+    }
+
+    private function deferredCount(string $fromSql, ?string $toSql = null): int
+    {
+        return (int) $this->q("SELECT COUNT(*) FROM platform_lead_messages WHERE status='deferred' AND sent_at>=?" . ($toSql ? ' AND sent_at<?' : ''), $toSql ? [$fromSql, $toSql] : [$fromSql])->fetchColumn();
+    }
+
+    /** مرة في اليوم: يرفع الحد تدريجيًا لو الراجع تحت الحد ومفيش تأجيل من المزوّد إمبارح. الحماية (إيقاف الارتداد) مش بتتلمس. */
+    public function advanceRamp(array $set): ?array
+    {
+        if (!$this->rampOn($set)) {
+            return null;
+        }
+        $tz = new DateTimeZone($set['timezone'] ?: 'Africa/Cairo');
+        $today = (new DateTimeImmutable('now', $tz))->format('Y-m-d');
+        if ($this->settings->get('outreach_ramp_day', '') === $today) {
+            return null;
+        }
+        $ceiling = $this->rampCeiling($set);
+        $stored = (int) $this->settings->get('outreach_ramp_limit', '0');
+        if ($stored <= 0) {
+            $res = ['limit' => $this->rampLimit($set), 'changed' => false, 'reason' => 'بداية التسخين من الحد الحالي'];
+        } else {
+            $dayStart = $this->dayStart($set);
+            $yStart = (new DateTimeImmutable($dayStart))->modify('-1 day')->format('Y-m-d H:i:s');
+            $res = OutreachCapacity::rampStep($stored, (int) $set['ramp_pct'], $ceiling, $this->bounceRateOk() && !$this->tooManyBounces(), $this->deferredCount($yStart, $dayStart) > 0);
+        }
+        $this->settings->set('outreach_ramp_limit', (string) $res['limit']);
+        $this->settings->set('outreach_ramp_day', $today);
+        $this->settings->set('outreach_ramp_reason', $res['reason']);
+        return $res;
+    }
+
+    /** حد بكرة (توقّع): نفس قاعدة التسخين على حالة النهارده، من غير ما يغيّر أي حاجة */
+    public function tomorrowLimit(array $set): int
+    {
+        if ($this->rampOn($set)) {
+            $cur = $this->rampLimit($set);
+            $ok = $this->bounceRateOk() && !$this->tooManyBounces() && $this->deferredCount($this->dayStart($set)) === 0;
+            return OutreachCapacity::rampStep($cur, (int) $set['ramp_pct'], $this->rampCeiling($set), $ok, false)['limit'];
+        }
+        return array_sum(array_column($this->poolBase($set, false, 1), 'cap'));
+    }
+
+    /**
+     * صورة السعة الكاملة للوحة الأدمن وفحص الصحة والملخص اليومي (من غير أي أسرار).
+     * @return array<string,mixed>
+     */
+    public function capacity(array $set): array
+    {
+        $pool = $this->senderPool($set);
+        $limit = $this->globalLimit($set, $pool);
+        $sent = $this->sentToday($set);
+        $cool = array_values(array_filter(array_column($pool, 'cooling_until')));
+        $allCooling = $pool && count($cool) === count($pool);
+        $ramp = $this->rampOn($set);
+        $why = $ramp
+            ? 'تسخين تلقائي: ' . ($this->settings->get('outreach_ramp_reason', '') ?: 'بيبدأ من الحد الحالي') . ' (السقف ' . $this->rampCeiling($set) . ')'
+            : 'تسخين ثابت: 15 في اليوم الأول وبيزيد 10 كل يوم لحد أقصى حد كل صندوق';
+        return [
+            'limit' => $limit,
+            'sent_today' => $sent,
+            'left' => max(0, $limit - $sent),
+            'tomorrow_limit' => $this->tomorrowLimit($set),
+            'deferred_today' => $this->deferredCount($this->dayStart($set)),
+            'cooldown_until' => $allCooling ? (int) max($cool) : 0,
+            'cooldown_minutes' => max(5, (int) ($set['cooldown_minutes'] ?? 30)),
+            'ramp' => ['enabled' => $ramp, 'current' => $ramp ? $this->rampLimit($set) : null, 'ceiling' => $this->rampCeiling($set), 'pct' => (int) $set['ramp_pct'], 'max' => (int) $set['ramp_max']],
+            'why' => $why,
+            'accounts' => array_map(static fn ($p) => ['id' => $p['id'], 'from_email' => $p['from_email'], 'cap' => $p['cap'], 'left' => $p['left'], 'hourly_cap' => $p['hourly_cap'], 'hourly_left' => $p['hourly_left'], 'cooling_until' => $p['cooling_until']], $pool),
+        ];
+    }
+
+    /** السطر اليومي للمالك: آخر 24 ساعة */
+    public function dailySummary(?array $set = null): array
+    {
+        $set ??= $this->getSettings();
+        $r = $this->q("SELECT COALESCE(SUM(status='sent'),0) sent, COALESCE(SUM(status='deferred'),0) deferred FROM platform_lead_messages WHERE sent_at>=DATE_SUB(NOW(),INTERVAL 24 HOUR)")->fetch(PDO::FETCH_ASSOC);
+        $bounced = (int) $this->q("SELECT COUNT(*) FROM platform_leads WHERE status='bounced' AND COALESCE(last_sent_at,updated_at)>=DATE_SUB(NOW(),INTERVAL 24 HOUR)")->fetchColumn();
+        return ['sent' => (int) $r['sent'], 'deferred' => (int) $r['deferred'], 'bounced' => $bounced, 'limit' => $this->globalLimit($set), 'tomorrow_limit' => $this->tomorrowLimit($set)];
+    }
+
+    private const SLOT_TEXT = [
+        'daily_limit' => 'وصلنا للحد اليومي للإرسال',
+        'hourly_limit' => 'وصلنا لحد الساعة: جرّبي بعد شوية',
+        'cooldown' => 'مزوّد الإيميل حدّ سرعة الإرسال: الإرسال واقف شوية (تبريد) وبيرجع لوحده',
+        'busy' => 'الإرسال مشغول دلوقتي: جرّبي تاني بعد ثواني',
+    ];
+
+    /**
+     * يحجز مكان إرسال بشكل ذري قبل الإرسال الفعلي (صف status='sending' في platform_lead_messages):
+     * بيطبّق الحد اليومي الإجمالي وحد كل صندوق (يومي وساعة) والتبريد، تحت قفل قاعدة بيانات واحد،
+     * فعمليتين متوازيتين (كرون + زرار الأدمن + موظفة) مايقدروش يتجاوزوا الحد.
+     * اختيار الصندوق: نفس صندوق الرسالة السابقة للشركة لو متاح، وإلا الأقدم استخدامًا (دوران).
+     * @return array{id:int,snd:array}|array{reason:string}
+     */
+    private function reserveSlot(array $set, array $lead, int $step): array
+    {
+        $lock = 'tourfecto_outreach_slots';
+        if (!(int) $this->q('SELECT GET_LOCK(?, 10)', [$lock])->fetchColumn()) {
+            return ['reason' => 'busy'];
+        }
+        try {
+            $pool = $this->senderPool($set);
+            if ($this->sentToday($set) >= $this->globalLimit($set, $pool)) {
+                return ['reason' => 'daily_limit'];
+            }
+            $now = time();
+            $eligible = [];
             foreach ($pool as $i => $p) {
-                if ($p['left'] > 0 && (strcasecmp((string) $p['from_email'], (string) $prev) === 0 || ($prev === null && $p['id'] === 'main'))) {
-                    return $i;
+                if ($p['left'] > 0 && $p['hourly_left'] > 0 && $p['cooling_until'] <= $now) {
+                    $eligible[$i] = $p;
                 }
             }
+            if (!$eligible) {
+                $anyDaily = array_filter($pool, static fn ($p) => $p['left'] > 0);
+                $anyOpen = array_filter($anyDaily, static fn ($p) => $p['cooling_until'] <= $now);
+                return ['reason' => !$anyDaily ? 'daily_limit' : (!$anyOpen ? 'cooldown' : 'hourly_limit')];
+            }
+            $pick = null;
+            $prev = $this->q("SELECT sender FROM platform_lead_messages WHERE lead_id=? AND status='sent' ORDER BY id DESC LIMIT 1", [$lead['id']])->fetchColumn();
+            if ($prev !== false) {
+                foreach ($eligible as $i => $p) {
+                    if (strcasecmp((string) $p['from_email'], (string) $prev) === 0 || ($prev === null && $p['primary'])) {
+                        $pick = $i;
+                        break;
+                    }
+                }
+            }
+            if ($pick === null) {
+                foreach ($eligible as $i => $p) {
+                    if ($pick === null || $p['last_id'] < $eligible[$pick]['last_id']) {
+                        $pick = $i;
+                    }
+                }
+            }
+            $snd = $pool[$pick];
+            $this->q("INSERT INTO platform_lead_messages(lead_id,step,subject,status,sender) VALUES(?,?,?,'sending',?)", [(int) $lead['id'], $step, '', $snd['from_email'] !== '' ? $snd['from_email'] : null]);
+            return ['id' => (int) $this->pdo->lastInsertId(), 'snd' => $snd];
+        } finally {
+            $this->q('SELECT RELEASE_LOCK(?)', [$lock])->fetchColumn();
         }
-        $best = null;
-        foreach ($pool as $i => $p) {
-            if ($p['left'] > 0 && ($best === null || $p['left'] > $pool[$best]['left'])) {
-                $best = $i;
+    }
+
+    private function finishSlot(int $id, string $status, string $subject, ?string $error, ?string $track, string $to, string $html): void
+    {
+        $this->q('UPDATE platform_lead_messages SET status=?, subject=?, error=?, track=?, to_email=?, body_html=? WHERE id=?', [$status, mb_substr($subject, 0, 255), $error !== null ? mb_substr($error, 0, 500) : null, $track, $to, $html, $id]);
+    }
+
+    private function releaseSlot(int $id): void
+    {
+        $this->q("DELETE FROM platform_lead_messages WHERE id=? AND status='sending'", [$id]);
+    }
+
+    /** Mailer مظبوط على صندوق إرسال تسويق: الأساسي (أو بياناته من إعدادات التسويق) أو إضافي. النظام والعملاء بيستخدموا Mailer لوحده ومابيتأثروش. */
+    private function mailerFor(array $snd, array $set): Mailer
+    {
+        $m = new Mailer();
+        $smtp = $snd['smtp'] ?? ($set['smtp_host'] !== '' ? ['host' => $set['smtp_host'], 'port' => (int) $set['smtp_port'], 'username' => $set['smtp_username'], 'password' => $set['smtp_password'], 'encryption' => $set['smtp_encryption']] : null);
+        if ($smtp) {
+            $m->configure($smtp);
+        }
+        $m->configure(['from_email' => $snd['from_email'], 'from_name' => $snd['name']]);
+        if (method_exists($m, 'context')) {
+            $m->context('platform_outreach');
+        }
+        return $m;
+    }
+
+    /** اختبار اتصال وتسجيل دخول SMTP لصندوق تسويق من غير ما يتبعت أي إيميل. id = main أو id الصندوق الإضافي */
+    public function checkSenderConnection(string $id): array
+    {
+        $set = $this->getSettings();
+        foreach ($this->poolBase($set, false) as $p) {
+            if ($p['id'] === $id) {
+                return $this->mailerFor($p, $set)->testConnection();
             }
         }
-        return $best;
+        throw new InvalidArgumentException('الصندوق مش موجود أو متوقف');
     }
 
     // ------------------------------------------------------------------ الإرسال
 
-    /** الحد المسموح النهارده (بيزيد تدريجيًا عشان الإيميل مايتعلّمش سبام) */
+    /** الحد المسموح للصندوق الأساسي النهارده (بيزيد تدريجيًا عشان الإيميل مايتعلّمش سبام) */
     public function todayLimit(array $set): int
     {
         $max = max(1, (int) $set['daily_limit']);
@@ -1950,11 +2274,10 @@ class PlatformOutreachService
         return min($max, 15 + 10 * $days);
     }
 
+    /** اللي اتبعت النهارده من كل الصناديق (شامل اللي محجوز دلوقتي) */
     public function sentToday(array $set): int
     {
-        $tz = new DateTimeZone($set['timezone'] ?: 'Africa/Cairo');
-        $start = (new DateTimeImmutable('today', $tz))->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('Y-m-d H:i:s');
-        return (int) $this->q("SELECT COUNT(*) FROM platform_lead_messages WHERE status='sent' AND sent_at>=?", [$start])->fetchColumn();
+        return (int) $this->q('SELECT COUNT(*) FROM platform_lead_messages WHERE ' . self::COUNTED . ' AND sent_at>=?', [$this->dayStart($set)])->fetchColumn();
     }
 
     public function inWindow(array $set, ?DateTimeImmutable $now = null): bool
@@ -1998,7 +2321,7 @@ class PlatformOutreachService
         if ($send === null) {
             $this->sweepBouncesIfDue();
         }
-        $res = ['sent' => 0, 'failed' => 0, 'reason' => null, 'enriched' => 0];
+        $res = ['sent' => 0, 'failed' => 0, 'deferred' => 0, 'reason' => null, 'enriched' => 0];
         if ($set['enabled'] !== '1' && !$force) {
             // اتوقف قبل كدة بسبب الارتداد بس دلوقتي النسبة بقت آمنة (القائمة اتنضفت/الوقت عدّى): رجّعه لوحده من غير تدخل بشري
             if ($this->settings->get('outreach_paused_reason', '') === 'bounces' && !$this->tooManyBounces()) {
@@ -2030,11 +2353,21 @@ class PlatformOutreachService
                 Logger::warning('Outreach auto-approve failed', ['error' => $e->getMessage()]); // فشلها مايوقفش الإرسال
             }
         }
-        // الأساسي + الصناديق الإضافية: كل واحد له حد يومي وتسخين لوحده، والإجمالي هو مجموعهم
+        // التسخين التلقائي (مرة في اليوم) ثم صورة السعة: الحد الإجمالي + حد كل صندوق + التبريد
+        try {
+            $this->advanceRamp($set);
+        } catch (Throwable $e) {
+            Logger::warning('Outreach ramp failed', ['error' => $e->getMessage()]);
+        }
         $pool = $this->senderPool($set);
-        $left = array_sum(array_column($pool, 'left'));
+        $left = max(0, $this->globalLimit($set, $pool) - $this->sentToday($set));
         if ($left <= 0) {
             $res['reason'] = 'daily_limit';
+            return $res;
+        }
+        if ($pool && !array_filter($pool, static fn ($p) => $p['cooling_until'] <= time())) {
+            // المزوّد حدّ السرعة: بنوقف الإرسال التسويقي بس. إيميلات النظام والعملاء مش بتعدّي من هنا ومابتتأخرش
+            $res['reason'] = 'cooldown';
             return $res;
         }
         $mailers = [];
@@ -2044,16 +2377,7 @@ class PlatformOutreachService
                 return $injected($to, $name, $subject, $html, $headers, $snd);
             }
             if (!isset($mailers[$snd['id']])) {
-                $m = new Mailer();
-                $smtp = $snd['smtp'] ?? ($set['smtp_host'] !== '' ? ['host' => $set['smtp_host'], 'port' => (int) $set['smtp_port'], 'username' => $set['smtp_username'], 'password' => $set['smtp_password'], 'encryption' => $set['smtp_encryption']] : null);
-                if ($smtp) {
-                    $m->configure($smtp);
-                }
-                $m->configure(['from_email' => $snd['from_email'], 'from_name' => $snd['name']]);
-                if (method_exists($m, 'context')) {
-                    $m->context('platform_outreach');
-                }
-                $mailers[$snd['id']] = $m;
+                $mailers[$snd['id']] = $this->mailerFor($snd, $set);
             }
             return $mailers[$snd['id']]->send($to, $name, $subject, $html, $headers);
         };
@@ -2061,7 +2385,9 @@ class PlatformOutreachService
         $batch = min($left, max(1, (int) $set['per_run']));
         // أول رسالة: لازم الشركة تكون اتشخّصت (عشان الرسالة تبقى عن مشكلتها) واتوافق عليها لو الموافقة مفعّلة
         $approval = ($set['require_approval'] ?? '1') !== '0' ? ' AND approved=1' : '';
-        $rows = array_map([self::class, 'tidy'], $this->q("SELECT * FROM platform_leads WHERE email IS NOT NULL AND ((status='new' AND step=0 AND track IS NOT NULL{$approval}) OR (status='contacted' AND step BETWEEN 1 AND 4 AND next_send_at<=NOW())) ORDER BY step DESC, (rating IS NULL), reviews DESC, id LIMIT " . (int) $batch)->fetchAll(PDO::FETCH_ASSOC));
+        // الشركة اللي المزوّد أجّل رسالتها (Rate limit) بترجع بعد مهلة الانتظار الأُسّية بس
+        $deferred = $this->hasDeferColumns() ? ' AND (defer_until IS NULL OR defer_until<=NOW())' : '';
+        $rows = array_map([self::class, 'tidy'], $this->q("SELECT * FROM platform_leads WHERE email IS NOT NULL{$deferred} AND ((status='new' AND step=0 AND track IS NOT NULL{$approval}) OR (status='contacted' AND step BETWEEN 1 AND 4 AND next_send_at<=NOW())) ORDER BY step DESC, (rating IS NULL), reviews DESC, id LIMIT " . (int) $batch)->fetchAll(PDO::FETCH_ASSOC));
         foreach ($rows as $lead) {
             $step = (int) $lead['step'] + 1;
             // نفس الشركة (نفس الدومين) ردّت أو سجّلت أو ألغت: مانكمّلش على باقي إيميلاتها
@@ -2074,27 +2400,43 @@ class PlatformOutreachService
                 $res['rejected'] = ($res['rejected'] ?? 0) + 1;
                 continue;
             }
-            $si = $this->pickSender($pool, $lead);
-            if ($si === null) {
-                break; // كل الصناديق وصلت حدها النهارده
+            // حجز ذري قبل الإرسال: الحد اليومي/الساعة/التبريد بيتطبّقوا تحت قفل، فمفيش سباق بين عمليات متوازية
+            $slot = $this->reserveSlot($set, $lead, $step);
+            if (isset($slot['reason'])) {
+                $res['reason'] = $slot['reason'];
+                break; // كل الصناديق وصلت حدها (يومي/ساعة) أو مبرّدة
             }
-            $snd = $pool[$si];
-            // الرسالة بتتكتب باسم وإيميل الصندوق اللي هيبعتها (التوقيع والرد)
-            $sset = array_merge($set, ['sender_name' => $snd['name'] !== '' ? $snd['name'] : $set['sender_name'], 'from_email' => $snd['from_email'], 'reply_to' => $snd['reply_to']]);
-            $msg = $this->compose($lead, $step, $sset, $ai);
-            $headers = [
-                'List-Unsubscribe' => '<' . $msg['unsubscribe'] . '>' . ($sset['reply_to'] || $sset['from_email'] ? ', <mailto:' . ($sset['reply_to'] ?: $sset['from_email']) . '?subject=unsubscribe>' : ''),
-                'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
-            ];
-            if ($sset['reply_to'] !== '') {
-                $headers['Reply-To'] = $sset['reply_to'];
+            $snd = $slot['snd'];
+            try {
+                // الرسالة بتتكتب باسم وإيميل الصندوق اللي هيبعتها (التوقيع والرد)
+                $sset = array_merge($set, ['sender_name' => $snd['name'] !== '' ? $snd['name'] : $set['sender_name'], 'from_email' => $snd['from_email'], 'reply_to' => $snd['reply_to']]);
+                $msg = $this->compose($lead, $step, $sset, $ai);
+                $headers = [
+                    'List-Unsubscribe' => '<' . $msg['unsubscribe'] . '>' . ($sset['reply_to'] || $sset['from_email'] ? ', <mailto:' . ($sset['reply_to'] ?: $sset['from_email']) . '?subject=unsubscribe>' : ''),
+                    'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
+                ];
+                if ($sset['reply_to'] !== '') {
+                    $headers['Reply-To'] = $sset['reply_to'];
+                }
+                $r = $send($snd, (string) $lead['email'], (string) $lead['company'], $msg['subject'], $msg['html'], $headers);
+            } catch (Throwable $e) {
+                $this->releaseSlot($slot['id']);
+                throw $e;
             }
-            $r = $send($snd, (string) $lead['email'], (string) $lead['company'], $msg['subject'], $msg['html'], $headers);
             $ok = !empty($r['success']);
-            $this->q('INSERT INTO platform_lead_messages(lead_id,step,subject,status,error,track,to_email,body_html,sender) VALUES(?,?,?,?,?,?,?,?,?)', [$lead['id'], $step, mb_substr($msg['subject'], 0, 255), $ok ? 'sent' : 'failed', $ok ? null : mb_substr((string) ($r['error'] ?? ''), 0, 500), $msg['track'] ?? null, (string) $lead['email'], (string) $msg['html'], $snd['from_email'] !== '' ? $snd['from_email'] : null]);
+            $err = $ok ? '' : (string) ($r['error'] ?? '');
+            $cls = $ok ? '' : OutreachCapacity::classify($err);
+            if ($cls === OutreachCapacity::DEFERRAL) {
+                // المزوّد قال "استنى" (451 Ratelimit وأشباهه): مش فشل ومش ارتداد. الشركة ترجع الطابور بمهلة أُسّية والصندوق يتبرّد
+                $this->finishSlot($slot['id'], 'deferred', (string) $msg['subject'], $err, $msg['track'] ?? null, (string) $lead['email'], (string) $msg['html']);
+                $this->deferLead((int) $lead['id']);
+                $this->setCooldown($snd['id'], (int) ($set['cooldown_minutes'] ?? 30));
+                $res['deferred']++;
+                continue;
+            }
+            $this->finishSlot($slot['id'], $ok ? 'sent' : 'failed', (string) $msg['subject'], $ok ? null : $err, $msg['track'] ?? null, (string) $lead['email'], (string) $msg['html']);
             if ($ok) {
                 $res['sent']++;
-                $pool[$si]['left']--;
                 $last = self::lastStep($lead);
                 if ($step >= $last) {
                     $next = null;
@@ -2104,18 +2446,15 @@ class PlatformOutreachService
                 } else {
                     $next = date('Y-m-d H:i:s', time() + 86400 * max(1, $gaps[$step === 4 ? 1 : $step - 1] ?? 3));
                 }
-                $this->q('UPDATE platform_leads SET step=?,status=?,phase=?,last_sent_at=NOW(),next_send_at=? WHERE id=?', [$step, $step < $last ? 'contacted' : 'finished', $step >= 3 && $last === 5 ? 2 : 1, $next, $lead['id']]);
+                $this->q('UPDATE platform_leads SET step=?,status=?,phase=?,last_sent_at=NOW(),next_send_at=?' . ($this->hasDeferColumns() ? ',defer_count=0,defer_until=NULL' : '') . ' WHERE id=?', [$step, $step < $last ? 'contacted' : 'finished', $step >= 3 && $last === 5 ? 2 : 1, $next, $lead['id']]);
                 if ($set['first_send_date'] === '') {
                     $this->settings->set('outreach_first_send_date', date('Y-m-d'));
                     $set['first_send_date'] = date('Y-m-d');
                 }
             } else {
                 $res['failed']++;
-                // السيرفر رفض الإيميل نفسه (مش موجود): مانبعتلوش تاني
-                $err = (string) ($r['error'] ?? '');
-                // رفض بسبب المرسل نفسه (باسورد غلط، العنوان مش بتاعه، relay): مش ذنب الشركة، مانركنهاش
-                $senderProblem = (bool) preg_match('/authenticat|sender|from address|relay|credentials|login|535\b/i', $err);
-                if (!$senderProblem && preg_match('/\b(550|551|553|554)\b|user unknown|does not exist|no such user|mailbox unavailable|invalid recipient/i', $err)) {
+                // السيرفر رفض الإيميل نفسه (مش موجود): مانبعتلوش تاني. رفض بسبب المرسل نفسه (باسورد غلط/relay) مش ذنب الشركة: مانركنهاش
+                if ($cls === OutreachCapacity::PERMANENT) {
                     $this->validator()->suppress((string) $lead['email'], 'smtp_rejected');
                     $this->q("UPDATE platform_leads SET status='bounced' WHERE id=?", [$lead['id']]);
                 }
@@ -5009,30 +5348,35 @@ class PlatformOutreachService
             throw new InvalidArgumentException(self::PRE_SEND_TEXT[$why] ?? 'الإيميل مش صالح');
         }
         $set = $this->getSettings();
-        $msg = $this->compose($l, 1, $set, static fn () => null);
-        $subject = trim(preg_replace('/\s+/u', ' ', $subject));
-        $subject = $subject !== '' ? mb_substr($subject, 0, 200) : (string) $msg['subject'];
-        if ($send === null) {
-            $mailer = new Mailer();
-            if ($set['smtp_host'] !== '') {
-                $mailer->configure(['host' => $set['smtp_host'], 'port' => (int) $set['smtp_port'], 'username' => $set['smtp_username'], 'password' => $set['smtp_password'], 'encryption' => $set['smtp_encryption']]);
-            }
-            $mailer->configure(['from_email' => $set['from_email'], 'from_name' => $set['sender_name']]);
-            if (method_exists($mailer, 'context')) {
-                $mailer->context('platform_outreach');
-            }
-            $send = static fn ($to, $name, $subj, $html, $headers) => $mailer->send($to, $name, $subj, $html, $headers);
+        // حجز ذري: نفس الحدود (يومي/ساعة/تبريد) اللي على الكرون بتتطبّق على إرسال الموظفة، ومحسوب على الصندوق اللي هيبعت
+        $slot = $this->reserveSlot($set, $l, 1);
+        if (isset($slot['reason'])) {
+            throw new InvalidArgumentException(self::SLOT_TEXT[$slot['reason']] ?? 'الإرسال متوقف دلوقتي');
         }
-        $headers = [
-            'List-Unsubscribe' => '<' . $msg['unsubscribe'] . '>' . ($set['reply_to'] || $set['from_email'] ? ', <mailto:' . ($set['reply_to'] ?: $set['from_email']) . '?subject=unsubscribe>' : ''),
-            'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
-        ];
-        if ($set['reply_to'] !== '') {
-            $headers['Reply-To'] = $set['reply_to'];
-        }
-        // حجز ذري: ضغطتين متتاليتين (أو موظفين) ماينفعش يبعتوا الإيميل مرتين
-        if ($this->q('UPDATE platform_leads SET step=1 WHERE id=? AND step=0', [$leadId])->rowCount() < 1) {
-            throw new InvalidArgumentException('اتبعتلها إيميل قبل كده');
+        $snd = $slot['snd'];
+        try {
+            $sset = array_merge($set, ['sender_name' => $snd['name'] !== '' ? $snd['name'] : $set['sender_name'], 'from_email' => $snd['from_email'], 'reply_to' => $snd['reply_to']]);
+            $msg = $this->compose($l, 1, $sset, static fn () => null);
+            $subject = trim(preg_replace('/\s+/u', ' ', $subject));
+            $subject = $subject !== '' ? mb_substr($subject, 0, 200) : (string) $msg['subject'];
+            if ($send === null) {
+                $mailer = $this->mailerFor($snd, $set);
+                $send = static fn ($to, $name, $subj, $html, $headers) => $mailer->send($to, $name, $subj, $html, $headers);
+            }
+            $headers = [
+                'List-Unsubscribe' => '<' . $msg['unsubscribe'] . '>' . ($sset['reply_to'] || $sset['from_email'] ? ', <mailto:' . ($sset['reply_to'] ?: $sset['from_email']) . '?subject=unsubscribe>' : ''),
+                'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
+            ];
+            if ($sset['reply_to'] !== '') {
+                $headers['Reply-To'] = $sset['reply_to'];
+            }
+            // حجز ذري: ضغطتين متتاليتين (أو موظفين) ماينفعش يبعتوا الإيميل مرتين
+            if ($this->q('UPDATE platform_leads SET step=1 WHERE id=? AND step=0', [$leadId])->rowCount() < 1) {
+                throw new InvalidArgumentException('اتبعتلها إيميل قبل كده');
+            }
+        } catch (Throwable $e) {
+            $this->releaseSlot($slot['id']);
+            throw $e;
         }
         try {
             $res = $send((string) $l['email'], (string) $l['company'], $subject, (string) $msg['html'], $headers);
@@ -5042,14 +5386,23 @@ class PlatformOutreachService
             $res = ['success' => false, 'error' => 'provider error'];
         }
         $ok = !empty($res['success']);
-        $this->q('INSERT INTO platform_lead_messages(lead_id,step,subject,status,error,track,to_email,body_html) VALUES(?,?,?,?,?,?,?,?)', [$leadId, 1, mb_substr($subject, 0, 255), $ok ? 'sent' : 'failed', $ok ? null : mb_substr((string) ($res['error'] ?? ''), 0, 500), $msg['track'] ?? null, (string) $l['email'], (string) $msg['html']]);
+        $err = $ok ? '' : (string) ($res['error'] ?? '');
+        $cls = $ok ? '' : OutreachCapacity::classify($err);
+        if ($cls === OutreachCapacity::DEFERRAL) {
+            // المزوّد حدّ السرعة: مش فشل ومش ارتداد. نرجّع الشركة لمكانها ونبرّد الصندوق
+            $this->finishSlot($slot['id'], 'deferred', $subject, $err, $msg['track'] ?? null, (string) $l['email'], (string) $msg['html']);
+            $this->q('UPDATE platform_leads SET step=0 WHERE id=? AND step=1 AND last_sent_at IS NULL', [$leadId]);
+            $this->setCooldown($snd['id'], (int) ($set['cooldown_minutes'] ?? 30));
+            throw new InvalidArgumentException(self::SLOT_TEXT['cooldown'] . ' (الشركة لسه في مكانها ومحدش اتخصم منها)');
+        }
+        $this->finishSlot($slot['id'], $ok ? 'sent' : 'failed', $subject, $ok ? null : $err, $msg['track'] ?? null, (string) $l['email'], (string) $msg['html']);
         if (!$ok) {
             $this->q('UPDATE platform_leads SET step=0 WHERE id=? AND step=1 AND last_sent_at IS NULL', [$leadId]);
-            if (preg_match('/\b(550|551|553|554)\b|user unknown|does not exist|no such user|mailbox unavailable|invalid recipient/i', (string) ($res['error'] ?? ''))) {
+            if ($cls === OutreachCapacity::PERMANENT) {
                 $this->validator()->suppress((string) $l['email'], 'smtp_rejected');
                 $this->q("UPDATE platform_leads SET status='bounced' WHERE id=?", [$leadId]);
             }
-            throw new InvalidArgumentException('الإيميل ماتبعتش: ' . mb_substr((string) ($res['error'] ?? 'خطأ في الإرسال'), 0, 200));
+            throw new InvalidArgumentException('الإيميل ماتبعتش: ' . mb_substr($err !== '' ? $err : 'خطأ في الإرسال', 0, 200));
         }
         $this->q("UPDATE platform_leads SET step=1,status='contacted',phase=1,last_sent_at=NOW(),next_send_at=NULL WHERE id=?", [$leadId]);
         if ($set['first_send_date'] === '') {
@@ -5286,7 +5639,8 @@ class PlatformOutreachService
             'by_status' => array_map('intval', $by),
             'funnel' => $this->unifiedFunnel(),
             'messages' => ['sent' => (int) $msgs['sent'], 'opened' => (int) $msgs['opened'], 'clicked' => (int) $msgs['clicked']],
-            'today' => ['sent' => $this->sentToday($set), 'limit' => array_sum(array_column($this->senderPool($set), 'cap'))],
+            'today' => ['sent' => $this->sentToday($set), 'limit' => $this->globalLimit($set)],
+            'capacity' => $this->capacity($set),
             'pending' => $pending,
             'countries' => $countries,
             'country_stats' => $this->countryStats(),

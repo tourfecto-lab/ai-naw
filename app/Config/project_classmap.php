@@ -237,6 +237,7 @@ return [
     'PlanExtras' => dirname(__DIR__,2).'/app/Services/Subscription/PlanExtras.php',
     'CurrencyService' => dirname(__DIR__,2).'/app/Services/Payment/CurrencyService.php',
     'PlatformOutreachController' => dirname(__DIR__,2).'/app/Controllers/PlatformOutreachController.php',
+    'OutreachCapacity' => dirname(__DIR__,2).'/app/Services/PlatformGrowth/OutreachCapacity.php',
     'OutreachEmailValidator' => dirname(__DIR__,2).'/app/Services/PlatformGrowth/OutreachEmailValidator.php',
     'PlatformOutreachService' => dirname(__DIR__,2).'/app/Services/PlatformGrowth/PlatformOutreachService.php',
     'SiteContactScanner' => dirname(__DIR__,2).'/app/Services/PlatformGrowth/SiteContactScanner.php',

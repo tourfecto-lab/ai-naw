@@ -139,7 +139,8 @@
 <section class="gr-mini">
  ${[['مستنية موافقتك', s.awaiting_approval || 0], ['مالهاش إيميل', by.no_email || 0], ['واقفة (Paused)', by.paused || 0], ['ألغوا الاشتراك', by.unsubscribed || 0], ['إيميل راجع', by.bounced || 0]].map(([l, n]) => `<div><span>${l}</span><b>${n}</b></div>`).join('')}
 </section>
-<section class="gr-today"><div><b>النهارده:</b> اتبعت ${s.today.sent} من ${s.today.limit} <span class="gr-muted">(الحد بيزيد كل يوم لحد ${esc(st.daily_limit)} عشان الإيميل مايدخلش سبام)</span></div><div><b>مستني الإرسال:</b> ${s.pending} رسالة · <span class="gr-muted">آخر تشغيل: ${esc(s.last_run || 'لسه')}</span></div>
+<section class="gr-today"><div><b>النهارده:</b> اتبعت ${s.today.sent} من ${s.today.limit} <span class="gr-muted">(${esc((s.capacity || {}).why || 'الحد بيزيد كل يوم عشان الإيميل مايدخلش سبام')})</span></div>
+${(() => { const c = s.capacity; if (!c) return ''; const cool = c.cooldown_until ? `<div class="gr-warn">⏸ المزوّد حدّ السرعة (Rate limit): الإرسال التسويقي واقف لحد ${esc(new Date(c.cooldown_until * 1000).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }))} وبيرجع لوحده. الرسائل المؤجلة مش فشل، وإيميلات النظام والعملاء مش متأثرة.</div>` : ''; return `<div><b>الحد الحالي:</b> ${c.limit} · <b>حد بكرة (متوقع):</b> ${c.tomorrow_limit} · <b>اتأجّل النهارده من المزوّد:</b> ${c.deferred_today}${c.ramp.enabled ? ` · <span class="gr-muted">تسخين تلقائي ${c.ramp.pct}% في اليوم، السقف ${c.ramp.ceiling}</span>` : ''}</div>${cool}<div class="gr-muted">${(c.accounts || []).map(a => `${esc(a.from_email || 'الأساسي')}: متبقي ${a.left} اليوم / ${a.hourly_left} الساعة${a.cooling_until ? ' (تبريد)' : ''}`).join(' · ')}</div>`; })()}<div><b>مستني الإرسال:</b> ${s.pending} رسالة · <span class="gr-muted">آخر تشغيل: ${esc(s.last_run || 'لسه')}</span></div>
 <div class="gr-actions"><button class="p-btn outline sm" data-scan>افحص المواقع وحدد الاحتياج (${s.unscanned || 0})</button><button class="p-btn sm" data-approve-tours ${s.awaiting_tours ? '' : 'disabled'} title="اللي تصنيفها فيه Tours أو رحلات أو كروز أو سفاري - من غير السبا والملاهي والمطاعم والنقل">وافق على شركات الرحلات بس (${s.awaiting_tours || 0})</button><button class="p-btn outline sm" data-approve-all ${s.awaiting_approval ? '' : 'disabled'}>وافق على كل اللي مستنية (${s.awaiting_approval || 0})</button><button class="p-btn outline sm" data-run="send">ابعت دفعة دلوقتي</button><button class="p-btn outline sm" data-run="clean_queue" ${s.pending ? '' : 'disabled'} title="بيفحص عناوين طابور الانتظار فعليًا (مش بس شكل الإيميل) ويستبعد اللي مش موجود فعلًا قبل ما يتبعتله حاجة، عشان نقلل نسبة الارتداد">نضّف طابور الانتظار دلوقتي (${s.pending || 0})</button><button class="p-btn outline sm" data-run="enrich">دوّر على إيميلات الشركات الناقصة (${by.no_email || 0})</button><button class="p-btn outline sm" data-run="bounces" title="بيقرا إشعارات الإيميلات الراجعة من صندوق المُرسِل ويوقف المتابعة لعناوينها">افحص الإيميلات الراجعة</button></div>
 ${st.require_approval !== '0' && s.awaiting_approval ? `<p class="gr-muted">⏳ ${s.awaiting_approval} شركة مستنية موافقتك قبل أول رسالة. افتح «معاينة» جنب أي شركة تحت، وشوف الرسالة بالظبط، وبعدين وافق.</p>` : ''}${weekendWarn}</section>
 
@@ -178,7 +179,7 @@ ${cs.length ? `<div class="gr-scroll"><table class="gr-table gr-countries"><thea
 ${f('sender_name', 'اسم المرسل (اسمك)')}${f('sender_title', 'المسمى (مثلًا: مؤسس Tourfecto)')}${f('from_email', 'إيميل المرسل', 'email')}${f('reply_to', 'الردود تروح على', 'email')}
 ${f('smtp_host', 'SMTP Host (للتسويق)')}${f('smtp_port', 'Port', 'number')}${f('smtp_username', 'SMTP Username')}<label class="gr-f">SMTP Password<input id="s_smtp_password" type="password" class="p-select" placeholder="${st.smtp_password_set ? '•••••• (محفوظ)' : ''}"></label>
 <label class="gr-f">التشفير<select id="s_smtp_encryption" class="p-select">${['tls', 'ssl', ''].map(x => `<option value="${x}" ${st.smtp_encryption === x ? 'selected' : ''}>${x || 'بدون'}</option>`).join('')}</select></label>
-${f('daily_limit', 'أقصى عدد في اليوم (بعد التسخين)', 'number')}${f('hour_from', 'يبعت من الساعة', 'number')}${f('hour_to', 'لحد الساعة', 'number')}${f('timezone', 'المنطقة الزمنية')}
+${f('daily_limit', 'أقصى عدد في اليوم (بعد التسخين)', 'number')}${f('hourly_limit', 'أقصى عدد في الساعة لكل صندوق', 'number')}${f('cooldown_minutes', 'مدة تبريد الإرسال بعد Rate limit (دقايق)', 'number')}${f('hour_from', 'يبعت من الساعة', 'number')}${f('hour_to', 'لحد الساعة', 'number')}${f('timezone', 'المنطقة الزمنية')}
 <label class="gr-f">أيام مايبعتش فيها<div class="gr-days">${DAYS.map((d, i) => `<label><input type="checkbox" data-day="${i}" ${st.skip_days.split(',').includes(String(i)) ? 'checked' : ''}>${d}</label>`).join('')}</div></label>
 ${f('step_gaps', 'الأيام بين الرسايل (مثلًا 3,4)')}${f('phase2_gap', 'بعد كام يوم يبدأ مسار الاحتياج التاني', 'number')}${f('signup_url', 'لينك التسجيل')}${f('company_address', 'عنوان الشركة (لازم في آخر الإيميل)')}
 ${f('whatsapp_number', 'رقم واتساب (بكود الدولة، أرقام بس)')}
@@ -186,12 +187,16 @@ ${f('sender_photo_url', 'صورة المرسل في التوقيع (رابط htt
 <label class="gr-f gr-chk"><input type="checkbox" id="s_require_approval" ${st.require_approval !== '0' ? 'checked' : ''}> أوافق بنفسي على أول رسالة لكل شركة قبل ما تتبعت (مستحسن في الأول)</label>
 <label class="gr-f gr-chk"><input type="checkbox" id="s_auto_approve_low_risk" ${st.auto_approve_low_risk === '1' ? 'checked' : ''}> وافق تلقائيًا على الشركات منخفضة الخطورة بس (إيميل عام سليم + منطقة أكدتي أساسها القانوني؛ ألمانيا والنمسا وكندا مستثناة دايمًا)</label>
 <label class="gr-f gr-chk"><input type="checkbox" id="s_ai_opener" ${st.ai_opener !== '0' ? 'checked' : ''}> الذكاء الصناعي يكتب أول سطر مخصوص لكل شركة</label>
+<label class="gr-f gr-chk"><input type="checkbox" id="s_only_extras" ${st.only_extras === '1' ? 'checked' : ''}> التسويق يبعت من الصناديق الإضافية بس (بريد النظام والعملاء يفضل على الحساب الأساسي لوحده؛ بيشتغل بس لو فيه صندوق إضافي شغّال)</label>
+<label class="gr-f gr-chk"><input type="checkbox" id="s_ramp_enabled" ${st.ramp_enabled === '1' ? 'checked' : ''}> تسخين تلقائي: يزوّد الحد اليومي تدريجيًا لو الراجع تحت الحد ومفيش Rate limit (بيبدأ من الحد الحالي)</label>
+${f('ramp_pct', 'نسبة الزيادة اليومية للتسخين (%)', 'number')}${f('ramp_max', 'أقصى حد يومي للتسخين (0 = مجموع حدود الصناديق)', 'number')}
+<button class="p-btn outline sm" data-sender-check="main" title="بيجرّب الاتصال وتسجيل الدخول بحساب SMTP بتاع التسويق من غير ما يبعت إيميل">اختبر اتصال الصندوق الأساسي</button>
 <label class="gr-f gr-chk"><input type="checkbox" id="s_track_opens" ${st.track_opens === '1' ? 'checked' : ''}> تتبع فتح الرسالة (بيقلل الوصول للـ Inbox شوية - الأفضل مقفول)</label>
 </div><button class="p-btn" data-save-settings>حفظ الإعدادات</button></section>
 
 <section class="gr-box"><h2>📮 صناديق إرسال إضافية</h2>
 <p class="gr-muted">كل صندوق إضافي بيزوّد عدد اللي بيتبعتلهم يوميًا: الإجمالي = مجموع حدود الصناديق، وكل صندوق بيسخّن لوحده (يبدأ بـ 15 في اليوم ويزيد 10 كل يوم لحد الحد اللي تحطه). الشركة اللي بعتنا لها من صندوق بتكمّل متابعتها من نفس الصندوق. ممنوع تستخدم الصندوق الشخصي بتاعك.</p>
-${(data.senders || []).length ? `<table class="gr-table"><thead><tr><th>الصندوق</th><th>النهارده</th><th>الحد</th><th></th></tr></thead><tbody>${data.senders.map(x => `<tr${x.id === editSenderId ? ' class="gr-sel"' : ''}><td dir="ltr"><b>${esc(x.name || '')}</b> ${esc(x.from_email)}<div class="gr-muted">${esc(x.smtp_host)}:${esc(x.smtp_port)}${x.enabled === '1' ? '' : ' · متوقف'}</div></td><td>${x.sent_today}/${x.cap_today}</td><td>${esc(x.daily_limit)}</td><td class="gr-nowrap"><button class="p-btn outline xs" data-sender-test="${esc(x.id)}">ابعت تجربة لإيميلي</button> <button class="p-btn outline xs" data-sender-edit="${esc(x.id)}">تعديل</button> <button class="p-btn outline xs" data-sender-toggle="${esc(x.id)}">${x.enabled === '1' ? 'وقّف' : 'شغّل'}</button> <button class="p-btn outline xs" data-sender-del="${esc(x.id)}">امسح</button></td></tr>`).join('')}</tbody></table>` : '<p class="gr-muted">لسه مفيش صناديق إضافية. الإرسال دلوقتي من الصندوق الأساسي بس.</p>'}
+${(data.senders || []).length ? `<table class="gr-table"><thead><tr><th>الصندوق</th><th>النهارده</th><th>الحد (يوم / ساعة)</th><th></th></tr></thead><tbody>${data.senders.map(x => `<tr${x.id === editSenderId ? ' class="gr-sel"' : ''}><td dir="ltr"><b>${esc(x.name || '')}</b> ${esc(x.from_email)}<div class="gr-muted">${esc(x.smtp_host)}:${esc(x.smtp_port)}${x.enabled === '1' ? '' : ' · متوقف'}</div></td><td>${x.sent_today}/${x.cap_today}</td><td>${esc(x.daily_limit)} / ${esc(x.hourly_limit && x.hourly_limit !== '0' ? x.hourly_limit : 'عام')}</td><td class="gr-nowrap"><button class="p-btn outline xs" data-sender-check="${esc(x.id)}">اختبر الاتصال</button> <button class="p-btn outline xs" data-sender-test="${esc(x.id)}">ابعت تجربة لإيميلي</button> <button class="p-btn outline xs" data-sender-edit="${esc(x.id)}">تعديل</button> <button class="p-btn outline xs" data-sender-toggle="${esc(x.id)}">${x.enabled === '1' ? 'وقّف' : 'شغّل'}</button> <button class="p-btn outline xs" data-sender-del="${esc(x.id)}">امسح</button></td></tr>`).join('')}</tbody></table>` : '<p class="gr-muted">لسه مفيش صناديق إضافية. الإرسال دلوقتي من الصندوق الأساسي بس.</p>'}
 ${(() => {
     const ed = editSenderId ? (data.senders || []).find(x => x.id === editSenderId) : null;
     const gv = (k, dft = '') => esc(String(ed ? (ed[k] ?? dft) : dft));
@@ -203,7 +208,8 @@ ${(() => {
 <label class="gr-f">التشفير<select id="sn_enc" class="p-select"><option value="ssl" ${(!ed || ed.smtp_encryption === 'ssl') ? 'selected' : ''}>SSL (465)</option><option value="tls" ${ed && ed.smtp_encryption === 'tls' ? 'selected' : ''}>TLS (587)</option></select></label>
 <label class="gr-f">اسم المستخدم (فاضي = الإيميل)<input id="sn_user" class="p-select" dir="ltr" value="${ed && ed.smtp_username !== ed.from_email ? gv('smtp_username') : ''}"></label>
 <label class="gr-f">الباسورد ${ed ? '(سيبه فاضي يفضل القديم زي ما هو)' : '(للجيميل: App Password)'}<input id="sn_pass" type="password" class="p-select" dir="ltr" autocomplete="new-password" placeholder="${ed ? '•••••• (محفوظ)' : ''}"></label>
-<label class="gr-f">الحد اليومي الأقصى<input id="sn_limit" class="p-select" dir="ltr" value="${gv('daily_limit', '40')}"></label></div>
+<label class="gr-f">الحد اليومي الأقصى<input id="sn_limit" class="p-select" dir="ltr" value="${gv('daily_limit', '40')}"></label>
+<label class="gr-f">حد الساعة (0 = الحد العام)<input id="sn_hourly" class="p-select" dir="ltr" value="${gv('hourly_limit', '0')}"></label></div>
 <button class="p-btn" data-sender-add>${ed ? 'حفظ التعديل' : 'أضف الصندوق'}</button> ${ed ? '<button class="p-btn outline" data-sender-edit-cancel>إلغاء</button>' : ''}`;
 })()}</section>
 
@@ -259,12 +265,14 @@ ${filters.country && Object.keys(cities).length > 1 ? `<select id="grFCity" clas
     };
     const settingsFromForm = () => {
         const out = {};
-        ['sender_name', 'sender_title', 'from_email', 'reply_to', 'smtp_host', 'smtp_port', 'smtp_username', 'smtp_password', 'smtp_encryption', 'daily_limit', 'hour_from', 'hour_to', 'timezone', 'step_gaps', 'phase2_gap', 'signup_url', 'company_address', 'whatsapp_number', 'sender_photo_url', 'brand_logo_url'].forEach(k => { const el = v('s_' + k); if (el) out[k] = el.value.trim(); });
+        ['sender_name', 'sender_title', 'from_email', 'reply_to', 'smtp_host', 'smtp_port', 'smtp_username', 'smtp_password', 'smtp_encryption', 'daily_limit', 'hourly_limit', 'cooldown_minutes', 'ramp_pct', 'ramp_max', 'hour_from', 'hour_to', 'timezone', 'step_gaps', 'phase2_gap', 'signup_url', 'company_address', 'whatsapp_number', 'sender_photo_url', 'brand_logo_url'].forEach(k => { const el = v('s_' + k); if (el) out[k] = el.value.trim(); });
         out.skip_days = [...root.querySelectorAll('[data-day]:checked')].map(x => x.dataset.day).join(',');
         out.ai_opener = v('s_ai_opener').checked ? '1' : '0';
         out.require_approval = v('s_require_approval').checked ? '1' : '0';
         out.auto_approve_low_risk = v('s_auto_approve_low_risk').checked ? '1' : '0';
         out.track_opens = v('s_track_opens').checked ? '1' : '0';
+        out.only_extras = v('s_only_extras').checked ? '1' : '0';
+        out.ramp_enabled = v('s_ramp_enabled').checked ? '1' : '0';
         return out;
     };
     const reload = async () => { data = { ...(await api('/api/admin/growth')), }; render(); };
@@ -391,7 +399,7 @@ ${cs.length ? `<div class="gr-scroll"><table class="gr-table"><thead><tr><th>ا�
                 toast(t.dataset.run === 'enrich' ? 'بندوّر في مواقع الشركات… (حوالي دقيقة)' : t.dataset.run === 'bounces' ? 'بنقرا صندوق الإيميل…' : t.dataset.run === 'clean_queue' ? 'بنفحص عناوين الطابور فعليًا… (ممكن ياخد دقيقة)' : 'بنبعت دفعة…');
                 const r = await api('/api/admin/growth/run', { what: t.dataset.run });
                 await reload();
-                toast(t.dataset.run === 'bounces' ? (r.error ? 'تعذّر قراءة الصندوق: ' + r.error : `فحصنا ${r.scanned} رسالة · رجع ${r.bounced} إيميل${r.blocked ? ' (منهم ' + r.blocked + ' محجوب بسبب سمعة الدومين)' : ''}.`) : t.dataset.run === 'enrich' ? `لقينا ${r.found} إيميل جديد.` : t.dataset.run === 'clean_queue' ? `فحصنا ${r.checked} عنوان · استبعدنا ${r.rejected} مش موجود فعليًا قبل ما نبعتله. باقي ${r.remaining} في الطابور - اضغطي تاني لو لسه فيه.` : r.reason === 'daily_limit' ? 'وصلت للحد اليومي النهارده.' : r.reason === 'paused_bounces' ? 'متوقف بسبب الإيميلات الراجعة.' : `اتبعت ${r.sent}${r.failed ? ` · فشل ${r.failed}` : ''}.`);
+                toast(t.dataset.run === 'bounces' ? (r.error ? 'تعذّر قراءة الصندوق: ' + r.error : `فحصنا ${r.scanned} رسالة · رجع ${r.bounced} إيميل${r.blocked ? ' (منهم ' + r.blocked + ' محجوب بسبب سمعة الدومين)' : ''}.`) : t.dataset.run === 'enrich' ? `لقينا ${r.found} إيميل جديد.` : t.dataset.run === 'clean_queue' ? `فحصنا ${r.checked} عنوان · استبعدنا ${r.rejected} مش موجود فعليًا قبل ما نبعتله. باقي ${r.remaining} في الطابور - اضغطي تاني لو لسه فيه.` : r.reason === 'daily_limit' ? 'وصلت للحد اليومي النهارده.' : r.reason === 'hourly_limit' ? 'وصلت لحد الساعة: جرّب بعد شوية.' : r.reason === 'cooldown' ? 'المزوّد حدّ السرعة: الإرسال واقف شوية وبيرجع لوحده.' : r.reason === 'paused_bounces' ? 'متوقف بسبب الإيميلات الراجعة.' : `اتبعت ${r.sent}${r.failed ? ` · فشل ${r.failed}` : ''}${r.deferred ? ` · اتأجّل ${r.deferred} (Rate limit)` : ''}.`);
             });
             if (t.dataset.import !== undefined) return run(t, async () => {
                 toast('بنستورد… لو الملف كبير ممكن ياخد دقيقة');
@@ -429,12 +437,13 @@ ${cs.length ? `<div class="gr-scroll"><table class="gr-table"><thead><tr><th>ا�
             if (t.dataset.senderAdd !== undefined) return run(t, async () => {
                 const g = id => (document.getElementById(id)?.value || '').trim();
                 const editing = editSenderId;
-                const r = await api('/api/admin/growth/senders', { sender: { id: editing || undefined, name: g('sn_name'), from_email: g('sn_email'), smtp_host: g('sn_host'), smtp_port: g('sn_port'), smtp_encryption: g('sn_enc'), smtp_username: g('sn_user'), smtp_password: document.getElementById('sn_pass')?.value || '', daily_limit: g('sn_limit'), enabled: '1' } });
+                const r = await api('/api/admin/growth/senders', { sender: { id: editing || undefined, name: g('sn_name'), from_email: g('sn_email'), smtp_host: g('sn_host'), smtp_port: g('sn_port'), smtp_encryption: g('sn_enc'), smtp_username: g('sn_user'), smtp_password: document.getElementById('sn_pass')?.value || '', daily_limit: g('sn_limit'), hourly_limit: g('sn_hourly'), enabled: '1' } });
                 data.senders = r.senders; editSenderId = null; render();
                 toast(editing ? 'اتحفظ التعديل ✅ ابعت تجربة لإيميلك عشان تتأكد إنه شغال' : 'الصندوق اتضاف ✅ ابعت تجربة لإيميلك الأول عشان تتأكد إنه شغال');
             });
             if (t.dataset.senderEdit) return run(t, async () => { editSenderId = t.dataset.senderEdit; render(); v('snFormHead')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); });
             if (t.dataset.senderEditCancel !== undefined) return run(t, async () => { editSenderId = null; render(); });
+            if (t.dataset.senderCheck) return run(t, async () => { await api('/api/admin/growth/senders/' + encodeURIComponent(t.dataset.senderCheck) + '/check', {}); toast('الاتصال وتسجيل الدخول شغالين ✅ (من غير ما يتبعت إيميل)'); });
             if (t.dataset.senderTest) return run(t, async () => { await api('/api/admin/growth/senders/' + encodeURIComponent(t.dataset.senderTest) + '/test', { email: data.admin_email || '' }); toast('اتبعتت لإيميلك ✅ شوف الـ Inbox (ولو في Spam يبقى الدومين محتاج SPF/DKIM)'); });
             if (t.dataset.senderDel) return run(t, async () => {
                 if (!armTwice(t, 'اضغط تاني للتأكيد')) return;
