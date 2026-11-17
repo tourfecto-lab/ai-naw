@@ -51,6 +51,28 @@ class TotpService
         return false;
     }
 
+    /**
+     * نفس verify() لكن بترجّع رقم الخطوة الزمنية (counter) اللي اتطابقت، أو null.
+     * بنستخدمها لمنع إعادة استخدام نفس الكود (replay): بنحفظ آخر خطوة اتقبلت
+     * ونرفض أي كود خطوته أقدم من أو تساوي المحفوظة.
+     */
+    public static function matchStep(string $secretBase32, string $code, int $windowSteps = 1, ?int $now = null): ?int
+    {
+        $code = preg_replace('/\s+/', '', $code);
+        if (!preg_match('/^\d{6}$/', $code)) {
+            return null;
+        }
+        $now = $now ?? time();
+        $windowSteps = max(0, min(2, $windowSteps)); // نافذة صغيرة بس: ±2 خطوة (60 ثانية) حد أقصى
+        for ($i = -$windowSteps; $i <= $windowSteps; $i++) {
+            $step = intdiv($now, self::PERIOD) + $i;
+            if (hash_equals(self::hotp($secretBase32, $step), $code)) {
+                return $step;
+            }
+        }
+        return null;
+    }
+
     /** رابط otpauth:// عشان تطبيقات الـ Authenticator تقرأه كـ QR */
     public static function provisioningUri(string $secretBase32, string $accountEmail, string $issuer = 'Tourfecto'): string
     {
@@ -90,13 +112,40 @@ class TotpService
      */
     public static function verifyRecoveryCode(array $hashedCodes, string $rawCode): ?int
     {
-        $rawCode = strtoupper(trim($rawCode));
+        $rawCode = self::normalizeRecoveryCode($rawCode);
+        if ($rawCode === '') {
+            return null;
+        }
         foreach ($hashedCodes as $i => $hash) {
-            if (password_verify($rawCode, $hash)) {
+            if (password_verify($rawCode, (string) $hash)) {
                 return $i;
             }
         }
         return null;
+    }
+
+    /** XXXX-XXXX بحروف كبيرة؛ بنقبل الكود من غير الشرطة أو بمسافات */
+    public static function normalizeRecoveryCode(string $raw): string
+    {
+        $c = strtoupper(preg_replace('/[\s\-]+/', '', $raw));
+        if (!preg_match('/^[0-9A-F]{8}$/', $c)) {
+            return '';
+        }
+        return substr($c, 0, 4) . '-' . substr($c, 4, 4);
+    }
+
+    /**
+     * يستهلك كود طوارئ: لو صح بيرجّع القائمة المتبقية (من غير الكود ده)، وإلا null.
+     * @return array<int,string>|null
+     */
+    public static function consumeRecoveryCode(array $hashedCodes, string $rawCode): ?array
+    {
+        $i = self::verifyRecoveryCode($hashedCodes, $rawCode);
+        if ($i === null) {
+            return null;
+        }
+        unset($hashedCodes[$i]);
+        return array_values($hashedCodes);
     }
 
     // ============ HOTP / Base32 - تفاصيل داخلية ============

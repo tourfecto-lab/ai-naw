@@ -148,7 +148,10 @@ class SeoContentController extends Controller
                 if (/price is not in confirmed/i.test(s)) return 'المقال ذكر سعر مش موجود في بيانات شركتك. ضيف أسعارك في بيانات الشركة وجرّب تاني. <a href="/seo-expert?page=settings">بيانات الشركة</a>';
                 if (/budget|SERP brief unavailable/i.test(s)) return 'مصدر بيانات البحث مكانش متاح وقت التجهيز، فالمقال اتأجل. جرّب تاني بعد شوية.';
                 if (/Internal article link/i.test(s)) return 'المقال فيه رابط لصفحة في موقعك ما قدرناش نتأكد إنها موجودة. جرّب تاني.';
-                return sccEsc(s); };
+                if (/عربي وسط لغة/.test(s)) return 'المقال طلع فيه كلام عربي وسط لغة تانية فاتلغى بدل ما يتنشر مشوّه. جرّب التوليد تاني.';
+                if (/رصيد|wallet|quota|insufficient/i.test(s)) return 'رصيدك أو حصة المقالات في باقتك مش كافية. اشحن المحفظة أو رقّي الباقة وجرّب تاني.';
+                if (/الاتصال بمحرك|timeout|timed out|connection|rate limit/i.test(s)) return 'محرك الكتابة مكانش متاح لحظة التوليد. جرّب تاني بعد دقايق.';
+                return 'حصلت مشكلة وقت توليد المقال. جرّب تاني، ولو اتكرر ابعت لنا رسالة من الدعم.'; };
             box.innerHTML = items.data.items.map(it => `<div class="scc-item"><div class="scc-item-head"><span class="scc-item-title">${sccEsc(it.topic || it.title || '')}</span><span class="scc-pill ${it.status==='generated'||it.status==='indexed'?'green':(it.status==='testing'?'orange':(it.status==='failed'?'red':'gray'))}">${sccSt(it.status)}</span></div><div class="scc-item-meta">${it.title ? ('العنوان: '+sccEsc(it.title)) : ''} ${it.indexnow_code ? ('| IndexNow '+sccEsc(it.indexnow_code)) : ''}${it.status==='failed' && it.error_message ? ('<br><span style="color:#d92d20">'+sccWhy(it.error_message)+'</span>') : ''}</div><div class="scc-row" style="margin-top:6px;">${it.status==='queued'||it.status==='failed'?`<button class="p-btn" onclick="sccGenerateItem(${+it.id}, this)">توليد</button>`:''}${it.status==='generated'?`<button class="p-btn" onclick="sccIndexItem(${+it.id}, this)">فهرسة</button>`:''}${it.status==='indexed'?`<button class="p-btn" onclick="sccAbTest(${+it.id}, this)">A/B عنوان</button>`:''}</div></div>`).join('');
         }
         async function sccGenerateItem(id, btn) { await sccAct(btn, `/api/seo-content/items/${id}/generate`, 'تم توليد المقال'); sccSelectCampaign(sccCampaign); }

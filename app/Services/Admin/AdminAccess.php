@@ -354,6 +354,7 @@ class AdminAccess
         if (strpos($rel, '/governance/activity') === 0) return 'audit.view';
         if (preg_match('#^/governance/roles/\d+/demote$#', $rel)) return 'team.manage';
         if ($rel === '/governance/roles') return 'team.view';
+        if ($rel === '/governance/2fa-policy' || preg_match('#^/governance/roles/\d+/reset-2fa$#', $rel)) return 'team.manage';
         if (strpos($rel, '/governance/') === 0) return 'system.manage';
 
         // ---- Admin Pro / Ops
@@ -590,6 +591,24 @@ class AdminAccess
             $ip = function_exists('get_client_ip') ? get_client_ip() : ($_SERVER['REMOTE_ADDR'] ?? '');
             if (!self::ipAllowed($ip, $cfg['ip_allowlist'])) {
                 return $deny('الدخول من الشبكة دي مش مسموح', 'لوحة الأدمن مقفولة على عناوين IP محددة، وعنوانك (' . htmlspecialchars($ip) . ') مش منهم.');
+            }
+        }
+
+        // سياسة 2FA للأدمن (off/warn/enforce)
+        if (class_exists('AdminTwoFactorPolicy')) {
+            $eval = AdminTwoFactorPolicy::evaluate($user, $path);
+            if ($eval['state'] === 'block') {
+                http_response_code(403);
+                if ($isApi || stripos((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json') !== false) {
+                    return ['success' => false, 'error' => 'لوحة الأدمن بتطلب التحقق بخطوتين (2FA). فعّله من إعدادات حسابك.', 'code' => 403,
+                        'reason' => 'admin_2fa_required', 'setup_url' => AdminTwoFactorPolicy::SETUP_URL];
+                }
+                return $deny('فعّل التحقق بخطوتين الأول', 'لوحة الأدمن بتطلب التحقق بخطوتين (2FA) لكل الفريق. فعّله من إعدادات حسابك وارجع.', AdminTwoFactorPolicy::SETUP_URL, 'فعّل 2FA دلوقتي');
+            }
+            if ($eval['state'] === 'warn' && !$isApi && strtoupper($method) === 'GET' && empty($_COOKIE[AdminTwoFactorPolicy::DISMISS_COOKIE])) {
+                ob_start(static function ($buf) use ($eval) {
+                    return AdminTwoFactorPolicy::injectBanner((string) $buf, $eval);
+                });
             }
         }
 

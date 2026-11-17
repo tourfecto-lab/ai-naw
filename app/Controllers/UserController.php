@@ -1048,7 +1048,11 @@ JS;
             return $this->error('أدخل كود التحقق', 422, $this->getErrors());
         }
 
-        if (!AuthController::verifyTotpCode($secret, (string) $this->get('code'))) {
+        // نفس الكود اللي اتستخدم في التفعيل مايتقبلش تاني في تسجيل الدخول (replay)
+        $okCode = class_exists('AdminTwoFactorPolicy')
+            ? AdminTwoFactorPolicy::verifyTotpOnce((int) $user->getAttribute('id'), $secret, (string) $this->get('code'))
+            : AuthController::verifyTotpCode($secret, (string) $this->get('code'));
+        if (!$okCode) {
             return $this->error('كود التحقق غير صحيح', 401);
         }
 
@@ -1136,7 +1140,7 @@ JS;
         // نعتمد على كلمة المرور لوحدها).
         $verified = false;
         $secret = (string) $user->getAttribute('two_factor_secret');
-        if ($secret !== '' && AuthController::verifyTotpCode($secret, (string) $this->get('code', ''))) {
+        if ($secret !== '' && class_exists('AdminTwoFactorPolicy') && AdminTwoFactorPolicy::verifyTotpOnce((int) $user->getAttribute('id'), $secret, (string) $this->get('code', ''))) {
             $verified = true;
         } else {
             $oldJson = $user->getAttribute('two_factor_recovery_codes');

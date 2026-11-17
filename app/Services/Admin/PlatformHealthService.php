@@ -42,7 +42,7 @@ class PlatformHealthService
             'admin_security' => $this->adminSecurity(),
         ];
         // protected = حماية تلقائية شغالة (زي إيقاف الحملة بسبب الراجع): مش مشكلة ومش بتأثر على الحالة العامة
-        $counts = ['ok' => 0, 'warn' => 0, 'fail' => 0, 'protected' => 0];
+        $counts = ['ok' => 0, 'warn' => 0, 'fail' => 0, 'protected' => 0, 'info' => 0];
         foreach ($sections as $s) {
             foreach ($s['checks'] as $c) {
                 $counts[$c['status']] = ($counts[$c['status']] ?? 0) + 1;
@@ -445,7 +445,31 @@ class PlatformHealthService
         } catch (Throwable $e) {
             $checks[] = $this->c('queue_lag', 'طابور المهام', 'warn', 'تعذر القراءة');
         }
+        if (($seo = $this->seoGenerationFailure()) !== null) {
+            $checks[] = $seo;
+        }
         return ['title' => 'طابور المهام', 'checks' => $checks];
+    }
+
+    /**
+     * آخر فشل توليد مقالات السيو (آخر 3 أيام) بأكتر سبب تكرارًا. info لو الرفض مقصود من حارس الجودة
+     * (سعر/مدة غير مؤكدة...) و warn لأي سبب تاني. null لو مفيش فشل.
+     */
+    public function seoGenerationFailure(): ?array
+    {
+        try {
+            $rows = $this->db->query("SELECT error_message FROM seo_content_items WHERE status = 'failed' AND updated_at >= DATE_SUB(NOW(), INTERVAL 3 DAY)") ?: [];
+        } catch (Throwable $e) {
+            return null;
+        }
+        if (!$rows || !class_exists('SeoFailureReasons')) {
+            return null;
+        }
+        $top = SeoFailureReasons::summarize(array_column($rows, 'error_message'), 1, 120)[0];
+        $guard = $top['guard'];
+        return $this->c('seo_generate_failure', 'فشل توليد مقالات السيو', $guard ? 'info' : 'warn',
+            'آخر فشل توليد مقالات السيو: ' . $top['reason'] . ' (' . $top['count'] . ' عنصر)',
+            $guard ? 'رفض مقصود من حارس الجودة (مش عطل): العميل يؤكد السعر/المدة في بيانات شركته.' : 'راجع الأدمن ← المهام الخلفية وسجل الأخطاء.');
     }
 
     // ------------------------------------------------------------------ المدفوعات

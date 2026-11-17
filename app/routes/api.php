@@ -737,6 +737,8 @@ $router->group('/api/admin', function ($router) {
     $router->get('/governance/activity', 'AdminGovernanceController', 'activity', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/governance/activity/export', 'AdminGovernanceController', 'activityExport', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/governance/roles', 'AdminGovernanceController', 'roles', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/governance/roles/{id}/reset-2fa', 'AdminGovernanceController', 'reset2fa', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/governance/2fa-policy', 'AdminGovernanceController', 'setPolicy', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/governance/roles/{id}/demote', 'AdminGovernanceController', 'demote', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/insights/cleanup', 'AdminInsightsController', 'cleanupPreview', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/insights/cleanup', 'AdminInsightsController', 'cleanupRun', ['AuthMiddleware', 'AdminMiddleware']);

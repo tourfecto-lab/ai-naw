@@ -91,7 +91,35 @@ class AdminGovernanceController extends Controller
             'can_demote' => ($this->user['role'] ?? '') === 'super_admin',
             'me' => (int) ($this->user['id'] ?? 0),
             'log_available' => AdminActivityLog::tableExists(),
+            'policy' => AdminTwoFactorPolicy::snapshot(),
         ]);
+    }
+
+    /** POST /api/admin/governance/2fa-policy {mode, grace_days} - Super Admin فقط */
+    public function setPolicy(array $params = []): array
+    {
+        if ($deny = $this->verifyCsrf()) {
+            return $deny;
+        }
+        $g = $this->get('grace_days');
+        $r = AdminTwoFactorPolicy::setPolicy($this->user ?? [], (string) $this->get('mode', ''), ($g === null || $g === '') ? null : (int) $g);
+        if (empty($r['ok'])) {
+            return $this->error($r['error'] ?? 'تعذر الحفظ', (int) ($r['code'] ?? 400));
+        }
+        return $this->success(AdminTwoFactorPolicy::snapshot(), 'اتحفظت سياسة 2FA');
+    }
+
+    /** POST /api/admin/governance/roles/{id}/reset-2fa {password} */
+    public function reset2fa(array $params = []): array
+    {
+        if ($deny = $this->verifyCsrf()) {
+            return $deny;
+        }
+        $r = AdminTwoFactorPolicy::resetFor($this->user ?? [], (int) ($params['id'] ?? 0), (string) $this->get('password', ''));
+        if (empty($r['ok'])) {
+            return $this->error($r['error'] ?? 'تعذر إعادة الضبط', (int) ($r['code'] ?? 400));
+        }
+        return $this->success(['alerted' => !empty($r['alerted'])], 'اتلغى 2FA للحساب ده وهيحتاج يفعّله من جديد');
     }
 
     /** POST /api/admin/governance/roles/{id}/demote {password} */
@@ -199,6 +227,10 @@ HTML;
     {
         return <<<'HTML'
 <div id="msg"></div>
+<div class="card" id="pol" style="margin-bottom:14px"><b>سياسة التحقق بخطوتين للأدمن</b>
+  <p class="sub" id="polsum" style="margin:6px 0 10px"></p>
+  <div class="bar" id="polform" style="display:none"><select id="pmode"><option value="off">off — مقفول (زي دلوقتي)</option><option value="warn">warn — بانر تحذير</option><option value="enforce">enforce — إلزام</option></select>
+  <label>فترة السماح (أيام) <input type="number" id="pgrace" min="0" max="90" style="width:80px"></label><button class="p" id="psave">حفظ السياسة</button></div></div>
 <div class="card"><table><thead><tr><th>الحساب</th><th>الدور</th><th>اتعمل في</th><th>أنشأه / رقّاه</th><th>آخر دخول</th><th>2FA</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
 <p class="sub" style="margin-top:12px">التنزيل لـ «مدير» (manager) بيشيل كل صلاحيات الأدمن ويقفل جلساته. متاح للـ Super Admin بس، بعد إعادة كتابة باسورد حسابك، ومينفعش لآخر Super Admin ولا للمالك الأساسي. كل محاولة بتتسجّل في سجل النشاط.</p>
 <script>
@@ -208,10 +240,23 @@ HTML;
   function td(t,cls){var c=document.createElement('td');if(cls)c.className=cls;if(t instanceof Node)c.appendChild(t);else c.textContent=t==null||t===''?'—':String(t);return c}
   function utc(s){if(!s)return 'ما دخلش';var d=new Date(String(s).replace(' ','T')+'Z');return isNaN(d)?s:d.toLocaleString('ar-EG')}
   function say(t,cls){$('msg').innerHTML='';var m=document.createElement('div');m.className='msg '+(cls||'');m.textContent=t;$('msg').appendChild(m)}
+  function renderPolicy(d){
+    var p=d.policy;if(!p)return;
+    var names={off:'مقفولة (off)',warn:'تحذير فقط (warn)',enforce:'إلزامية (enforce)'};
+    var t='الوضع الحالي: '+names[p.mode]+' · فترة السماح '+p.grace_days+' يوم';
+    if(p.mode==='enforce'&&p.enforce_since)t+=' · بدأت '+p.enforce_since+(p.in_grace?' · لسه في فترة السماح لحد '+p.grace_ends:' · انتهت');
+    t+=' · Super Admin مفعّل عليهم 2FA: '+p.super_admins_with_2fa+(p.can_enforce?'':' (لازم واحد على الأقل قبل الإلزام)');
+    $('polsum').textContent=t;
+    if(d.can_demote){$('polform').style.display='flex';$('pmode').value=p.mode;$('pgrace').value=p.grace_days}
+  }
+  $('psave').onclick=function(){
+    fetch('/api/admin/governance/2fa-policy',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf,Accept:'application/json'},body:JSON.stringify({mode:$('pmode').value,grace_days:$('pgrace').value,csrf_token:csrf})})
+      .then(function(r){return r.json()}).then(function(r){say(r.success?(r.message||'تم'):(r.error||'فشل'),r.success?'ok':'bad');load()}).catch(function(){say('تعذر الاتصال','bad')});
+  };
   function load(){
     fetch('/api/admin/governance/roles',{credentials:'same-origin',headers:{Accept:'application/json'}}).then(function(r){return r.json()}).then(function(r){
       if(!r.success){say(r.error||'تعذر التحميل','bad');return}
-      var d=r.data,tb=$('rows');tb.innerHTML='';
+      var d=r.data,tb=$('rows');tb.innerHTML='';renderPolicy(d);
       if(d.without_2fa)say(d.without_2fa+' أدمن من غير تحقق بخطوتين — فعّل 2FA أو نزّلهم.','warn');
       d.admins.forEach(function(a){
         var tr=document.createElement('tr');
@@ -221,19 +266,20 @@ HTML;
         var f=document.createElement('span');f.className=a.two_factor?'ok':'bad';f.textContent=a.two_factor?'مفعّل':'غير مفعّل';tr.appendChild(td(f));
         var act=document.createElement('td');
         if(d.can_demote&&!a.is_primary_owner&&a.id!==d.me){var b=document.createElement('button');b.className='d';b.textContent='نزّل لمدير';b.onclick=function(){demote(a,b)};act.appendChild(b)}
+        if(d.can_demote&&a.two_factor&&a.id!==d.me){var rb=document.createElement('button');rb.textContent='صفّر 2FA';rb.style.marginInlineStart='6px';rb.onclick=function(){demote(a,rb,true)};act.appendChild(rb)}
         tr.appendChild(act);tb.appendChild(tr)});
     });
   }
-  function demote(a,btn){
+  function demote(a,btn,reset){
     var bg=document.createElement('div');bg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;z-index:9';
     var box=document.createElement('div');box.className='card';box.style.cssText='max-width:380px;width:92%';
-    var h=document.createElement('p');h.textContent='هتنزّل '+a.email+' لمدير وتقفل جلساته. اكتب باسورد حسابك أنت للتأكيد:';box.appendChild(h);
+    var h=document.createElement('p');h.textContent=reset?('هتلغي 2FA لحساب '+a.email+' وهيتبعت تنبيه للمالك. اكتب باسورد حسابك أنت للتأكيد:'):('هتنزّل '+a.email+' لمدير وتقفل جلساته. اكتب باسورد حسابك أنت للتأكيد:');box.appendChild(h);
     var pw=document.createElement('input');pw.type='password';pw.autocomplete='current-password';pw.style.cssText='width:100%;box-sizing:border-box;margin-bottom:10px';box.appendChild(pw);
     var row=document.createElement('div');row.className='bar';var ok=document.createElement('button');ok.className='d';ok.textContent='نزّل';var no=document.createElement('button');no.textContent='إلغاء';row.appendChild(ok);row.appendChild(no);box.appendChild(row);bg.appendChild(box);document.body.appendChild(bg);pw.focus();
     no.onclick=function(){bg.remove()};
     ok.onclick=function(){
       if(!pw.value)return;ok.disabled=true;
-      fetch('/api/admin/governance/roles/'+a.id+'/demote',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf,Accept:'application/json'},body:JSON.stringify({password:pw.value,csrf_token:csrf})})
+      fetch('/api/admin/governance/roles/'+a.id+(reset?'/reset-2fa':'/demote'),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf,Accept:'application/json'},body:JSON.stringify({password:pw.value,csrf_token:csrf})})
         .then(function(r){return r.json()}).then(function(r){bg.remove();say(r.success?(r.message||'تم'):(r.error||'فشل'),r.success?'ok':'bad');load()})
         .catch(function(){bg.remove();say('تعذر الاتصال','bad')});
     };

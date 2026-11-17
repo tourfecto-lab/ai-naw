@@ -550,20 +550,20 @@ HTML;
 
         $code = trim((string) $this->get('code'));
         $secret = (string) $user->getAttribute('two_factor_secret');
-        $valid = $secret !== '' && self::verifyTotpCode($secret, $code);
+        // كود TOTP مايتقبلش مرتين (replay)، وكود الطوارئ بيتستهلك من أول استخدام
+        $valid = $secret !== '' && class_exists('AdminTwoFactorPolicy')
+            ? AdminTwoFactorPolicy::verifyTotpOnce((int) $user->getAttribute('id'), $secret, $code)
+            : ($secret !== '' && self::verifyTotpCode($secret, $code));
 
         if (!$valid) {
             // نجرّب Recovery Code لو الكود مش TOTP صحيح
             $recoveryCodesJson = $user->getAttribute('two_factor_recovery_codes');
             $recoveryCodes = $recoveryCodesJson ? (json_decode((string) $recoveryCodesJson, true) ?: []) : [];
-            foreach ($recoveryCodes as $i => $hashedCode) {
-                if (password_verify($code, (string) $hashedCode)) {
-                    unset($recoveryCodes[$i]);
-                    $user->setAttribute('two_factor_recovery_codes', json_encode(array_values($recoveryCodes)));
-                    $user->save();
-                    $valid = true;
-                    break;
-                }
+            $remaining = TotpService::consumeRecoveryCode($recoveryCodes, $code);
+            if ($remaining !== null) {
+                $user->setAttribute('two_factor_recovery_codes', json_encode($remaining));
+                $user->save();
+                $valid = true;
             }
         }
 

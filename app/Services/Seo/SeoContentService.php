@@ -262,15 +262,21 @@ class SeoContentService
 
         $ok = 0;
         $fail = 0;
+        $errors = [];
         foreach ($items as $it) {
             $res = $this->generateItem((int) $it['id']);
-            $res['success'] ? $ok++ : $fail++;
+            if ($res['success']) {
+                $ok++;
+            } else {
+                $fail++;
+                $errors[] = (string) ($res['error'] ?? '');
+            }
         }
 
         // لو خلّصنا كل العناصر بنجاح، نعلّم الحملة ready
         $this->touchCampaignCounters($campaignId);
 
-        return ['success' => true, 'generated' => $ok, 'failed' => $fail];
+        return ['success' => true, 'generated' => $ok, 'failed' => $fail, 'errors' => $errors];
     }
 
     /** فهرسة مقال العنصر فورًا عبر IndexNow */

@@ -2025,6 +2025,15 @@ class AdminController extends Controller
             return $this->error('المستخدم غير موجود', 404);
         }
 
+        // حساب أدمن: Super Admin فقط + باسورده + سجل النشاط + تنبيه للمالك (AdminTwoFactorPolicy::resetFor)
+        if (in_array((string) $user->getAttribute('role'), ['admin', 'super_admin'], true) && class_exists('AdminTwoFactorPolicy')) {
+            $r = AdminTwoFactorPolicy::resetFor(['id' => (int) $_SESSION['user_id']], (int) $user->getAttribute('id'), (string) $this->get('password'));
+            if (empty($r['ok'])) {
+                return $this->error($r['error'] ?? 'تعذر إعادة الضبط', (int) ($r['code'] ?? 400));
+            }
+            return $this->success([], 'تم إلغاء التحقق بخطوتين لهذا الأدمن - سيحتاج لإعادة تفعيله من جديد');
+        }
+
         if (!(bool) $user->getAttribute('two_factor_enabled')) {
             return $this->error('التحقق بخطوتين مش مُفعّل أصلًا لهذا المستخدم', 422);
         }

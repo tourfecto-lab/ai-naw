@@ -167,6 +167,8 @@ return [
     'AdVariantReportService' => dirname(__DIR__,2).'/app/Services/Ads/AdVariantReportService.php',
     'AdminAccess' => dirname(__DIR__,2).'/app/Services/Admin/AdminAccess.php',
     'AdminActivityLog' => dirname(__DIR__,2).'/app/Services/Admin/AdminActivityLog.php',
+    'AdminTwoFactorPolicy' => dirname(__DIR__,2).'/app/Services/Admin/AdminTwoFactorPolicy.php',
+    'SeoFailureReasons' => dirname(__DIR__,2).'/app/Services/Seo/SeoFailureReasons.php',
     'AdminRoleReview' => dirname(__DIR__,2).'/app/Services/Admin/AdminRoleReview.php',
     'SchemaApplyGuard' => dirname(__DIR__,2).'/app/Services/Admin/SchemaApplyGuard.php',
     'AdminGovernanceController' => dirname(__DIR__,2).'/app/Controllers/AdminGovernanceController.php',

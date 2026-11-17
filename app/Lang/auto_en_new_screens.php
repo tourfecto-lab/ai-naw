@@ -295,4 +295,14 @@ return [
     'تعذر تغيير الإشعارات' => 'Could not change notifications',
     'التثبيت' => 'Install',
     'تعذر التحميل - اتأكد من الاتصال' => 'Could not load - check your connection',
+
+    // ---- admin 2FA policy
+    'سياسة التحقق بخطوتين للأدمن' => 'Admin two-factor policy',
+    'مقفول (زي دلوقتي' => 'disabled (current behaviour',
+    'بانر تحذير' => 'warning banner',
+    'إلزام' => 'required',
+    'فترة السماح (أيام' => 'Grace period (days',
+    'حفظ السياسة' => 'Save policy',
+    'لازم واحد على الأقل قبل الإلزام' => 'at least one is required before enforcing',
+    'صفّر' => 'Reset',
 ];

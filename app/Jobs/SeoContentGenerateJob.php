@@ -18,6 +18,7 @@ class SeoContentGenerateJob implements QueueJobInterface
         $deps = [
             '/Services/AI/ArticleGenerator.php',
             '/Services/Seo/SeoContentService.php',
+            '/Services/Seo/SeoFailureReasons.php',
         ];
         foreach ($deps as $rel) {
             $file = APP_PATH . $rel;
@@ -25,6 +26,17 @@ class SeoContentGenerateJob implements QueueJobInterface
                 require_once $file;
             }
         }
+    }
+
+    /** @param array<int,string> $errors رسالة لكل عنصر فشل */
+    public static function failureMessage(array $errors, int $failed): string
+    {
+        $msg = 'SeoContentGenerateJob: all items failed';
+        if (!class_exists('SeoFailureReasons')) {
+            return $msg;
+        }
+        $why = $errors ? SeoFailureReasons::describe($errors, 2, 140) : '';
+        return $why !== '' ? $msg . ' (' . $failed . '): ' . $why : $msg;
     }
 
     public function handle(array $payload): void
@@ -52,7 +64,8 @@ class SeoContentGenerateJob implements QueueJobInterface
         $res = $service->generateCampaign($campaignId);
         if (!empty($res['success']) && $res['failed'] > 0 && $res['generated'] === 0) {
             // كل العناصر فشلت - نعتبرها فشل للطابور عشان يعيد المحاولة
-            throw new RuntimeException('SeoContentGenerateJob: all items failed');
+            // الرسالة بتتخزن في jobs.last_error: فيها أكتر سببين تكرارًا (من غير أسرار) بدل "all items failed" لوحدها
+            throw new RuntimeException(self::failureMessage((array) ($res['errors'] ?? []), (int) $res['failed']));
         }
     }
 }
