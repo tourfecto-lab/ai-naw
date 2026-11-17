@@ -1128,6 +1128,9 @@ class PlatformOutreachService
         $key = '';
         try {
             $s = new SystemSettingsService();
+            if ($s->get('outreach_google_lookup', '') !== '1') {
+                return null; // موقوف: كل نداء Places بيتحاسب. يتفعّل بـ outreach_google_lookup=1
+            }
             $key = $s->get('google_maps_api_key', '') ?: $s->get('integration_google_maps_api_key', '');
         } catch (Throwable $e) {
         error_log('[PlatformOutreachService] ignored error: ' . $e->getMessage());
