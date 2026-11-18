@@ -468,7 +468,7 @@ class MarketingController extends Controller
             'top' => $this->t(['أهم حاجات بتضيّع عليك حجوزات', 'What is costing you bookings']),
             'all' => $this->t(['كل الفحوصات', 'All checks']),
             'fix' => $this->t(['الحل: ', 'Fix: ']),
-            'cta' => $this->t(['صلّح ده مع Tourfecto - جرّب 3 أيام مجانًا', 'Fix this with Tourfecto - try 3 days free']),
+            'cta' => $this->t(['صلّح ده مع Tourfecto - جرّب مجانًا من غير كارت', 'Fix this with Tourfecto - try it free, no card']),
             'nocard' => $this->t(['من غير كارت · إلغاء في أي وقت', 'No card · cancel any time']),
             'passed' => $this->t(['فحص ناجح من', 'checks passed out of']),
             'great' => $this->t(['موقعك في حالة كويسة. Tourfecto تقدر تجيبلك حجوزات أكتر بالردود على التقييمات والشات والسيو كل أسبوع.', 'Your website is in good shape. Tourfecto can bring you more bookings with review replies, chat and weekly SEO.']),
