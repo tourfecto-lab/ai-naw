@@ -191,7 +191,8 @@ final class SalesEngine
         $rows = $this->db->query("SELECT l.id, l.country, l.source, l.status, l.approved, l.step, l.email IS NOT NULL AS has_email,
                 (l.opened_at IS NOT NULL OR l.clicked_at IS NOT NULL OR l.report_viewed_at IS NOT NULL OR l.whatsapp_at IS NOT NULL) AS engaged
             FROM platform_leads l") ?: [];
-        $paying = $this->payingLeadIds();
+        $paidIds = (new PlatformOutreachService())->confirmedPaidLeadIds();
+        $paying = array_fill_keys($paidIds ?? [], true);
         $stages = ['discovered', 'contactable', 'approved', 'contacted', 'engaged', 'interested', 'signed_up', 'paying'];
         $blank = array_fill_keys($stages, 0);
         $total = $blank;
@@ -208,11 +209,18 @@ final class SalesEngine
             foreach ($hit as $k => $v) if ($v) { $total[$k]++; $byRegion[$reg][$k]++; $bySource[$src][$k]++; }
         }
         $s = $this->settings();
+        if ($paidIds === null) {
+            $total['paying'] = null;
+            foreach ($byRegion as &$r) $r['paying'] = null;
+            unset($r);
+            foreach ($bySource as &$r) $r['paying'] = null;
+            unset($r);
+        }
         $cac = $s['spend_usd_month'] !== null && $total['paying'] > 0 ? round($s['spend_usd_month'] / $total['paying'], 2) : null;
         $rate = static fn ($a, $b) => $b > 0 ? round($a / $b * 100, 1) : null;
         return ['stages' => $total, 'by_region' => $byRegion, 'by_source' => $bySource,
             'conversion' => ['contacted_to_engaged' => $rate($total['engaged'], $total['contacted']), 'contacted_to_interested' => $rate($total['interested'], $total['contacted']),
-                'contacted_to_signed_up' => $rate($total['signed_up'], $total['contacted']), 'signed_up_to_paying' => $rate($total['paying'], $total['signed_up'])],
+                'contacted_to_signed_up' => $rate($total['signed_up'], $total['contacted']), 'signed_up_to_paying' => $paidIds === null ? null : $rate($total['paying'], $total['signed_up'])],
             'cac_usd' => $cac, 'cac_note' => $s['spend_usd_month'] === null ? 'Enter monthly sales & marketing spend to compute CAC.' : 'Approximate: monthly spend ÷ paying customers that came from outreach.',
             'crm_pending' => $this->crmPending()];
     }
@@ -220,11 +228,8 @@ final class SalesEngine
     /** شركات من القايمة بقت عملاء بيدفعوا (مطابقة الإيميل أو الدومين، قراية بس) */
     private function payingLeadIds(): array
     {
-        $out = [];
-        $q = "SELECT DISTINCT l.id FROM platform_leads l JOIN users u ON LOWER(u.email) = LOWER(l.email)
-              JOIN subscriptions s ON s.user_id = u.id AND s.status IN ('active','past_due') AND COALESCE(s.price, 0) > 0 WHERE l.status = 'signed_up'";
-        try { foreach ($this->db->query($q) ?: [] as $r) $out[(int) $r['id']] = true; } catch (Throwable $e) {}
-        return $out;
+        $ids = (new PlatformOutreachService())->confirmedPaidLeadIds();
+        return array_fill_keys($ids ?? [], true);
     }
 
     // ------------------------------------------------------------------ CRM
@@ -305,3 +310,4 @@ final class SalesEngine
             . "Companies imported: {$r['imported']}";
     }
 }
+

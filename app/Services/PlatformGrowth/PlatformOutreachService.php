@@ -152,7 +152,7 @@ class PlatformOutreachService
         $this->addColumns('platform_leads', ['defer_until' => 'DATETIME NULL', 'defer_count' => 'TINYINT UNSIGNED NOT NULL DEFAULT 0']);
         // مكتب التواصل (موظفة المبيعات): آخر نتيجة تواصل يدوي لكل شركة + سجل بكل المحاولات
         // priority: أولوية الإرسال 0-100 (مين محتاج فعلًا ومين شغّال فعلًا)، بتتحسب وقت الفحص وبتترتّب بيها قايمة المكتب
-        $this->addColumns('platform_leads', ['desk_action' => 'VARCHAR(20) NULL', 'desk_note' => 'VARCHAR(500) NULL', 'desk_at' => 'DATETIME NULL', 'desk_by' => 'VARCHAR(120) NULL', 'priority' => 'TINYINT UNSIGNED NULL', 'desk_social' => 'VARCHAR(255) NULL', 'desk_weak' => 'TINYINT UNSIGNED NULL', 'desk_user_id' => 'BIGINT NULL', 'desk_reason' => 'VARCHAR(20) NULL', 'desk_followup_at' => 'DATETIME NULL', 'desk_tag' => 'VARCHAR(20) NULL', 'signup_user_id' => 'BIGINT NULL', 'desk_msg_ai' => 'TEXT NULL', 'desk_msg_ai_at' => 'DATETIME NULL']);
+        $this->addColumns('platform_leads', ['desk_action' => 'VARCHAR(20) NULL', 'desk_note' => 'VARCHAR(500) NULL', 'desk_at' => 'DATETIME NULL', 'desk_by' => 'VARCHAR(120) NULL', 'priority' => 'TINYINT UNSIGNED NULL', 'desk_social' => 'VARCHAR(255) NULL', 'desk_weak' => 'TINYINT UNSIGNED NULL', 'desk_user_id' => 'BIGINT NULL', 'desk_reason' => 'VARCHAR(20) NULL', 'desk_followup_at' => 'DATETIME NULL', 'desk_tag' => 'VARCHAR(20) NULL', 'signup_user_id' => 'BIGINT NULL', 'desk_msg_ai' => 'TEXT NULL', 'desk_msg_ai_at' => 'DATETIME NULL', 'desk_msg_key' => 'CHAR(64) NULL', 'desk_claim_user' => 'BIGINT NULL', 'desk_claim_at' => 'DATETIME NULL', 'desk_claim_variant' => 'VARCHAR(24) NULL', 'desk_variant' => 'VARCHAR(24) NULL', 'desk_first_sent_at' => 'DATETIME NULL']);
         $this->pdo->exec("CREATE TABLE IF NOT EXISTS platform_desk_actions (
             id INT AUTO_INCREMENT PRIMARY KEY,
             lead_id INT NOT NULL,
@@ -325,8 +325,8 @@ class PlatformOutreachService
             // صورة المرسل في التوقيع (رابط https لصورة مربعة) واللوجو في الهيدر - فاضي = لوجو المنصة
             'sender_photo_url' => '',
             'brand_logo_url' => '',
-            // أسلوب أول رسالة واتساب مخصّصة: long (700-1300 حرف + لينك) | short (قصيرة وسؤال واحد، من غير لينك) | ab (الشركات برقم فردي short والباقي long للمقارنة)
-            'msg_style' => 'ab',
+            // short: سؤال واحد بدون رابط. long: نسخة مركزة مع رابط. ab: توزيع ثابت للمقارنة.
+            'msg_style' => 'short',
             // سعة الإرسال: حد الساعة لكل صندوق (محافظ)، ومهلة التبريد بالدقايق بعد تأجيل المزوّد (Rate limit)
             'hourly_limit' => '15',
             'cooldown_minutes' => '30',
@@ -925,7 +925,7 @@ class PlatformOutreachService
      * فحص موقع كل شركة جديدة وتحديد احتياجها (المسار الأول والتاني) - من الكرون أو من زرار في الأدمن.
      * الشركة مابيتبعتلهاش لحد ما تتفحص، عشان أول رسالة تبقى عن مشكلتها هي.
      */
-    public function scan(int $limit = 8, int $budget = 50): int
+    public function scan(int $limit = 8, int $budget = 50, bool $allowGoogle = true): int
     {
         if (!class_exists('OutreachNeeds')) {
             return 0;
@@ -980,7 +980,7 @@ class PlatformOutreachService
                 break;
             }
             $data = json_decode((string) ($l['data_json'] ?? ''), true) ?: [];
-            $this->audit($l, $data);
+            $this->audit($l, $data, $allowGoogle);
             $done++;
         }
         // شركات اتبعتلها إيميل قبل التصليحات: بيانات جوجل والموقع اللي في تقريرها بتتحدّث، من غير ما نغيّر مسار رسايل الإيميل اللي لسه جاية
@@ -992,7 +992,7 @@ class PlatformOutreachService
                     break;
                 }
                 $keep = [$l['track'] ?? null, $l['track2'] ?? null, $l['needs_json'] ?? null];
-                $this->audit($l, json_decode((string) ($l['data_json'] ?? ''), true) ?: []);
+                $this->audit($l, json_decode((string) ($l['data_json'] ?? ''), true) ?: [], $allowGoogle);
                 $this->q('UPDATE platform_leads SET track=?, track2=?, needs_json=? WHERE id=?', [$keep[0], $keep[1], $keep[2], $l['id']]);
                 $done++;
             }
@@ -1004,7 +1004,7 @@ class PlatformOutreachService
      * الفحص الاحترافي لشركة: لحد 3 صفحات من موقعها + sitemap، ملفها على Google Maps، ومقارنة بالمنافسين.
      * النواقص بتتحفظ في data_json.audit والمسارات بتتحسب منها.
      */
-    public function audit(array $l, array $data): array
+    public function audit(array $l, array $data, bool $allowGoogle = true): array
     {
         $site = null;
         if (!empty($l['website'])) {
@@ -1033,7 +1033,9 @@ class PlatformOutreachService
             }
         }
         $city = trim((string) ($l['city'] ?? ''));
-        $google = OutreachAudit::googleFacts(($this->places)(OutreachAudit::cleanName((string) $l['company']), $city), (string) $l['company']);
+        $google = $allowGoogle
+            ? OutreachAudit::googleFacts(($this->places)(OutreachAudit::cleanName((string) $l['company']), $city), (string) $l['company'])
+            : (array) ($data['audit']['google'] ?? ['checked' => false]);
         // البحث بالاسم من غير مدينة ضعيف: «مالقيناش ملف» هنا مش دليل إن الشركة مالهاش ملف، فمنقولهاش في الرسالة ولا التقرير
         if ($city === '' && empty($google['found'])) {
             $google = ['checked' => false];
@@ -1198,7 +1200,7 @@ class PlatformOutreachService
 
     public static function lastStep(array $lead): int
     {
-        return !empty($lead['track']) && !empty($lead['track2']) ? 5 : 3;
+        return 3;
     }
 
     public static function emailsIn(string $html): array
@@ -1212,10 +1214,16 @@ class PlatformOutreachService
 
     public function compose(array $lead, int $step, array $set, ?callable $ai = null): array
     {
-        [$track, $local] = self::stepTrack($lead, $step);
-        if ($track !== null && class_exists('OutreachNeeds')) {
-            return $this->composeTrack($lead, $step, $track, $local, $set, $ai);
+        // Preserve templates explicitly customized by the owner; v2 replaces built-in copy only.
+        $templates = $set['templates'] ?? [];
+        if (is_array($templates) && $templates && $templates !== self::defaultTemplates()) {
+            return $this->composeCustom($lead, $step, $set, $ai);
         }
+        return $this->focusedEmail($lead, $step, (string) ($lead['track'] ?? ''), $set);
+    }
+
+    private function composeCustom(array $lead, int $step, array $set, ?callable $ai = null): array
+    {
         $lang = $lead['language'] === 'ar' ? 'ar' : 'en';
         $tpl = $set['templates'][$lang][$step] ?? self::defaultTemplates()[$lang][$step];
         $opener = $step === 1 ? $this->opener($lead, $lang, $set, $ai) : '';
@@ -1247,56 +1255,25 @@ class PlatformOutreachService
         return ['subject' => $subject, 'html' => $body, 'text' => str_replace('__LINK__', $link, $text), 'unsubscribe' => $unsub];
     }
 
-    /** رسالة مسار الاحتياج: المشكلة بأرقام الشركة ← الحل ← التقرير المجاني ← (آخر رسالة) التسجيل والواتساب */
-    private function composeTrack(array $lead, int $step, string $track, int $local, array $set, ?callable $ai): array
+    private function focusedEmail(array $lead, int $step, string $track, array $set): array
     {
-        $lang = in_array($lead['language'] ?? '', OutreachNeeds::LANGS, true) ? $lead['language'] : 'en';
-        $t = OutreachNeeds::texts($track, $lang);
-        $facts = [];
-        foreach ((array) (json_decode((string) ($lead['needs_json'] ?? ''), true) ?: []) as $n) {
-            if (($n['track'] ?? '') === $track) {
-                $facts = (array) ($n['facts'] ?? []);
-            }
-        }
+        $lang = in_array($lead['language'] ?? '', ['ar', 'en', 'tr'], true) ? $lead['language'] : 'en';
+        $name = OutreachAudit::shortName((string) ($lead['company'] ?? ''));
+        $sender = (string) ($set['sender_name'] ?? 'Tourfecto');
+        $copy = [
+            'ar' => ['ملاحظة على موقع ' . $name, 'متابعة قصيرة: هل تحبوا ملخص الفحص، أم دي مش أولوية حاليًا؟', 'دي آخر متابعة مني. لو حبيتوا تراجعوا الفحص لاحقًا، ردّوا على الرسالة. بالتوفيق لشركتكم.', 'إلغاء الرسائل'],
+            'en' => ['A website observation for ' . $name, 'A quick follow-up: would the short findings be useful, or is this not a priority right now?', 'This is my final follow-up. If you want to revisit the findings later, reply here. Wishing your team well.', 'Unsubscribe'],
+            'tr' => [$name . ' için bir web sitesi notu', 'Kısa bir takip: bulguları görmek ister misiniz, yoksa şu an önceliğiniz değil mi?', 'Bu son takip mesajım. Bulguları daha sonra incelemek isterseniz buradan yanıtlayabilirsiniz. İyi çalışmalar.', 'Abonelikten çık'],
+        ][$lang];
+        $text = $step === 1 ? self::firstMessage($lead, $set)
+            : $copy[$step >= 3 ? 2 : 1] . "\n\n" . $sender . ' · Tourfecto';
         $base = defined('APP_URL') ? rtrim(APP_URL, '/') : 'https://tourfecto.pro';
-        $company = OutreachAudit::cleanName((string) ($lead['company'] ?? '')) !== '' ? OutreachAudit::cleanName((string) $lead['company']) : ['ar' => 'شركتكم', 'en' => 'your company', 'tr' => 'şirketiniz'][$lang];
-        $opener = $step === 1 ? $this->aiOpener($lead, $lang, $set, $ai) : '';
-        $hasWa = (string) ($set['whatsapp_number'] ?? '') !== '';
-        $btn = OutreachNeeds::BUTTONS[$lang];
-        $vars = [
-            '{{company}}' => $company,
-            '{{opener}}' => $opener !== '' ? $opener . "\n\n" : '',
-            '{{evidence}}' => $this->auditEvidence($lead + ['company' => $company], $track, $lang, $local === 1)
-                ?: OutreachNeeds::evidence($track, $facts, $lead + ['company' => $company], $lang),
-            '{{solution}}' => $t['solution'],
-            '{{bullets}}' => $t['bullets'],
-            '{{pitch}}' => $t['pitch'],
-            '{{website_or_company}}' => $lead['domain'] ?: $company,
-            '{{report_link}}' => '__REPORT__',
-            '{{signup_link}}' => '__LINK__',
-            '{{whatsapp_link}}' => $hasWa ? '__WA__' : $btn['reply'],
-            '{{sender_name}}' => (string) $set['sender_name'],
-            '{{sender_title_line}}' => trim((string) $set['sender_title']) !== '' ? "\n" . $set['sender_title'] : '',
-        ];
-        // الأرقام والاسم جوه الجمل نفسها بتتبدّل مرة تانية
-        $fill = static fn (string $s): string => strtr(strtr($s, $vars), ['{{company}}' => $company, '{{website_or_company}}' => $vars['{{website_or_company}}']]);
-        $subject = trim(preg_replace('/\s+/u', ' ', $fill($t[['', 's1', 's2', 's3'][$local]])));
-        $text = preg_replace("/\n{3,}/", "\n\n", $fill($t['b' . $local]));
-        if (!$hasWa) {
-            // مفيش رقم واتساب: سطر "أو كلّمونا على واتساب" بيتشال والرد على الإيميل بياخد مكانه
-            $text = preg_replace("/\n\n[^\n]*\n" . preg_quote($btn['reply'], '/') . '/u', "\n\n" . $btn['reply'], $text);
-        }
         $unsub = $base . '/p/u/' . $lead['token'];
-        $links = [
-            '__LINK__' => [$base . '/p/c/' . $lead['token'] . '/' . $step, $btn['signup'], self::withParams((string) $set['signup_url'], ['utm_source' => 'outreach', 'utm_medium' => 'email', 'utm_campaign' => $track . '_' . $step, 'ref' => $lead['token']] + self::siteParam($lead) + self::langParam($lead))],
-            '__REPORT__' => [$base . '/p/r/' . $lead['token'] . '?s=' . $step, $btn['report'], $base . '/p/r/' . $lead['token'] . '?s=' . $step],
-            '__WA__' => [$base . '/p/w/' . $lead['token'] . '/' . $step, $btn['wa'], $base . '/p/w/' . $lead['token'] . '/' . $step],
-        ];
-        $needs = (array) (json_decode((string) ($lead['needs_json'] ?? ''), true) ?: []);
-        $card = $this->auditCard($lead + ['company' => $company], $track, $lang, $local === 1);
-        $html = self::renderTrackHtml($text, $lang, $local, $links, $vars['{{evidence}}'], (string) $set['sender_name'], (string) $set['sender_title'], $local < 3 ? OutreachNeeds::otherServices($track, $needs) : [], $set, $base, $unsub, $lead, $step, $card);
-        $plain = strtr($text, array_map(static fn ($l) => $l[2], $links));
-        return ['subject' => $subject, 'html' => $html, 'text' => $plain, 'unsubscribe' => $unsub, 'track' => $track];
+        $e = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+        $html = '<div dir="' . ($lang === 'ar' ? 'rtl' : 'ltr') . '" style="font-family:Arial,sans-serif;max-width:600px;line-height:1.7">'
+            . nl2br($e($text)) . '<p style="font-size:12px">' . $e($set['company_address'] ?? '')
+            . '<br><a href="' . $e($unsub) . '">' . $e($copy[3]) . '</a></p></div>';
+        return ['subject' => $copy[0], 'text' => $text, 'html' => $html, 'unsubscribe' => $unsub, 'track' => $track];
     }
 
     /**
@@ -2301,7 +2278,7 @@ class PlatformOutreachService
     {
         $set = $this->getSettings();
         $approval = ($set['require_approval'] ?? '1') !== '0' ? ' AND approved=1' : '';
-        $rows = $this->q("SELECT id,email FROM platform_leads WHERE email IS NOT NULL AND ((status='new' AND step=0 AND track IS NOT NULL{$approval}) OR (status='contacted' AND step BETWEEN 1 AND 4)) ORDER BY id LIMIT " . max(1, min(100, $limit)))->fetchAll(PDO::FETCH_ASSOC);
+        $rows = $this->q("SELECT id,email FROM platform_leads WHERE email IS NOT NULL AND ((status='new' AND step=0 AND track IS NOT NULL{$approval}) OR (status='contacted' AND step BETWEEN 1 AND 2)) ORDER BY id LIMIT " . max(1, min(100, $limit)))->fetchAll(PDO::FETCH_ASSOC);
         $rejected = 0;
         foreach ($rows as $row) {
             if ($why = $this->preSendCheck((string) $row['email'], true)) {
@@ -2309,7 +2286,7 @@ class PlatformOutreachService
                 $rejected++;
             }
         }
-        $remaining = (int) $this->q("SELECT COUNT(*) FROM platform_leads WHERE email IS NOT NULL AND ((status='new' AND step=0 AND track IS NOT NULL{$approval}) OR (status='contacted' AND step BETWEEN 1 AND 4))")->fetchColumn();
+        $remaining = (int) $this->q("SELECT COUNT(*) FROM platform_leads WHERE email IS NOT NULL AND ((status='new' AND step=0 AND track IS NOT NULL{$approval}) OR (status='contacted' AND step BETWEEN 1 AND 2))")->fetchColumn();
         return ['checked' => count($rows), 'rejected' => $rejected, 'remaining' => $remaining];
     }
 
@@ -2390,7 +2367,7 @@ class PlatformOutreachService
         $approval = ($set['require_approval'] ?? '1') !== '0' ? ' AND approved=1' : '';
         // الشركة اللي المزوّد أجّل رسالتها (Rate limit) بترجع بعد مهلة الانتظار الأُسّية بس
         $deferred = $this->hasDeferColumns() ? ' AND (defer_until IS NULL OR defer_until<=NOW())' : '';
-        $rows = array_map([self::class, 'tidy'], $this->q("SELECT * FROM platform_leads WHERE email IS NOT NULL{$deferred} AND ((status='new' AND step=0 AND track IS NOT NULL{$approval}) OR (status='contacted' AND step BETWEEN 1 AND 4 AND next_send_at<=NOW())) ORDER BY step DESC, (rating IS NULL), reviews DESC, id LIMIT " . (int) $batch)->fetchAll(PDO::FETCH_ASSOC));
+        $rows = array_map([self::class, 'tidy'], $this->q("SELECT * FROM platform_leads WHERE email IS NOT NULL{$deferred} AND ((status='new' AND step=0 AND track IS NOT NULL{$approval}) OR (status='contacted' AND step BETWEEN 1 AND 2 AND next_send_at<=NOW())) ORDER BY (step>0) DESC, COALESCE(priority,0) DESC, next_send_at, id LIMIT " . (int) $batch)->fetchAll(PDO::FETCH_ASSOC));
         foreach ($rows as $lead) {
             $step = (int) $lead['step'] + 1;
             // نفس الشركة (نفس الدومين) ردّت أو سجّلت أو ألغت: مانكمّلش على باقي إيميلاتها
@@ -3507,7 +3484,7 @@ class PlatformOutreachService
         if (!$ids) {
             return [];
         }
-        $rows = $this->q('SELECT id, desk_by, status, desk_action FROM platform_leads WHERE id IN (' . implode(',', $ids) . ") AND ((desk_action IS NOT NULL AND COALESCE(desk_user_id,0)<>?) OR status='unsubscribed')", [$me])->fetchAll(PDO::FETCH_ASSOC);
+        $rows = $this->q('SELECT id, desk_by, status, desk_action FROM platform_leads WHERE id IN (' . implode(',', $ids) . ") AND ((desk_action IS NOT NULL AND COALESCE(desk_user_id,0)<>?) OR (desk_claim_user IS NOT NULL AND desk_claim_user<>? AND desk_claim_at>NOW()-INTERVAL 15 MINUTE) OR status='unsubscribed')", [$me, $me])->fetchAll(PDO::FETCH_ASSOC);
         return array_map(static fn ($r) => ['id' => (int) $r['id'], 'by' => (string) ($r['desk_by'] ?? ''), 'reason' => $r['status'] === 'unsubscribed' ? 'unsubscribed' : 'sent'], $rows);
     }
 
@@ -3724,15 +3701,15 @@ class PlatformOutreachService
                         $ctx = ['lang' => $lang, 'company' => OutreachAudit::cleanName((string) $l['company']), 'name' => (string) $set['sender_name'], 'title' => (string) $set['sender_title'],
                             'scorecard' => $sc, 'seo' => $seoState, 'gaps' => $auditGaps, 'report_url' => $base . '/p/r/' . $l['token'] . '?s=1', 'trial' => $trial[$lang],
                             'signup_url' => $base . '/p/c/' . $l['token'] . '/1', 'country' => (string) ($l['country'] ?? ''), 'price_usd' => $starterUsd, 'usd_egp' => $usdEgp];
-                        $message = OutreachNeeds::deskMessage($ctx);
-                        $message2 = OutreachNeeds::deskServicesMessage($ctx);
+                        $message = self::firstMessage($l, $set);
+                        $message2 = self::nextStepMessage($l, $ctx);
                         // رسالة مكتوبة خصيصًا للشركة دي (بالذكاء الاصطناعي من حالتها الفعلية): لو موجودة بتحل محل القالب
-                        if (!empty($r['desk_msg_ai'])) {
+                        if (self::hasCurrentMessage($r, $set)) {
                             $message = self::fillCustomMessage((string) $r['desk_msg_ai'], (string) $set['sender_name'], $ctx['report_url']);
                             $custom = true;
                         }
                     } else {
-                        $message = (string) $this->compose($l, 1, $set, static fn () => null)['text'];
+                        $message = self::firstMessage($l, $set);
                     }
                 } catch (Throwable $e) {
                     Logger::warning('Outreach desk message failed', ['lead' => $l['id'], 'error' => $e->getMessage()]);
@@ -3744,7 +3721,7 @@ class PlatformOutreachService
                 $fLang = in_array($l['language'], OutreachNeeds::LANGS, true) ? $l['language'] : 'en';
                 $fGap = '';
                 foreach (array_slice((array) ($data['audit']['gaps'] ?? []), 0, 3) as $g) {
-                    if (($t = OutreachAudit::gapText($g, $l, $fLang)) !== '') {
+                    if (($t = self::salesObservation($g, $fLang)) !== '') {
                         $fGap = $t;
                         break;
                     }
@@ -3954,7 +3931,7 @@ class PlatformOutreachService
         $status = (string) ($l['status'] ?? '');
         $action = (string) ($l['desk_action'] ?? '');
         if ($status === 'signed_up' || $action === 'subscribed' || !empty($l['signup_user_id'])) {
-            return ['pct' => 95, 'level' => 'won', 'label' => 'مشتركة', 'why' => ['سجّلت في المنصة فعلًا']];
+            return ['pct' => 75, 'level' => 'strong', 'label' => 'سجّلت / تحتاج متابعة', 'why' => ['إنشاء حساب أو تسجيل موظف؛ لا يثبت دفع الاشتراك']];
         }
         if (in_array($status, ['unsubscribed', 'bounced'], true) || $action === 'wrong_number') {
             return ['pct' => 0, 'level' => 'closed', 'label' => 'مقفولة', 'why' => [$action === 'wrong_number' ? 'الرقم غلط' : ($status === 'bounced' ? 'الإيميل راجع' : 'ألغت الاشتراك')]];
@@ -3964,11 +3941,11 @@ class PlatformOutreachService
         }
         $base = 3 + (int) round(max(0, min(100, $priority)) * 0.12);
         $p = $base;
-        $why = ['حاجتها وحجم شغلها (+' . $base . '٪)'];
+        $why = ['حاجتها وحجم شغلها (+' . $base . ' نقطة)'];
         $views = (int) ($l['report_views'] ?? 0);
         $add = static function (int $n, string $text) use (&$p, &$why): void {
             $p += $n;
-            $why[] = $text . ' (+' . $n . '٪)';
+            $why[] = $text . ' (+' . $n . ' نقطة)';
         };
         if ($views > 0 || !empty($l['report_viewed_at'])) {
             $add(12, 'فتحت التقرير');
@@ -5018,7 +4995,7 @@ class PlatformOutreachService
             $ca[] = $country;
         }
         $cw = "phone IS NOT NULL AND phone<>'' AND " . $cc; // اللي ليها رقم (للواتساب)
-        $wa = $this->q("SELECT COUNT(*) total,
+        $wa = $this->q("SELECT COUNT(*) total, SUM(desk_first_sent_at IS NOT NULL) confirmed_sent,
                 SUM(desk_action IS NOT NULL AND desk_action<>'wrong_number') reached,
                 SUM(desk_action IS NOT NULL AND desk_action<>'wrong_number' AND DATE(desk_at)=CURDATE()) today
             FROM platform_leads WHERE {$cw}", $ca)->fetch(PDO::FETCH_ASSOC) ?: [];
@@ -5031,21 +5008,29 @@ class PlatformOutreachService
             FROM platform_desk_actions a JOIN platform_leads l ON l.id=a.lead_id
             WHERE {$cw} AND a.created_at >= NOW() - INTERVAL 7 DAY AND a.user_name<>'' GROUP BY a.user_name ORDER BY sent DESC LIMIT 20", $ca)->fetchAll(PDO::FETCH_ASSOC);
         $em = $this->q("SELECT SUM(step>0) sent, SUM(step>0 AND report_viewed_at IS NOT NULL) viewed, SUM(step>0 AND desk_action IS NULL AND status='signed_up') signed_up, SUM(desk_action IS NOT NULL AND status='signed_up') wa_signed_up FROM platform_leads WHERE {$cc}", $ca)->fetch(PDO::FETCH_ASSOC) ?: [];
+        $paidIds = $this->confirmedPaidLeadIds();
+        $paidCount = $paidIds === null ? null : 0;
+        if ($paidIds) {
+            $paidCount = (int) $this->q("SELECT COUNT(*) FROM platform_leads WHERE {$cw} AND id IN (" . implode(',', $paidIds) . ')', $ca)->fetchColumn();
+        }
         $sent = (int) ($wa['reached'] ?? 0);
         $replied = (int) ($log['replied'] ?? 0);
         return [
             'whatsapp' => [
                 'companies' => (int) ($wa['total'] ?? 0),
                 'sent' => $sent,
+                'confirmed_sent' => (int) ($wa['confirmed_sent'] ?? 0),
                 'sent_today' => (int) ($wa['today'] ?? 0),
                 'replied' => $replied,
                 'trial' => (int) ($log['trial'] ?? 0),
                 'subscribed' => (int) ($log['subscribed'] ?? 0),
+                'paid' => $paidCount,
                 // سجّلوا في المنصة بعد رسالة موظف واتساب (الحالة signed_up على شركة اتبعتلها موظف)، حتى لو لسه ماتسجّلتش «اشترك» يدويًا
                 'signed_up' => (int) ($em['wa_signed_up'] ?? 0),
                 'reply_rate' => $sent > 0 ? round(min(100, $replied * 100 / $sent), 1) : null,
             ],
             'email' => ['sent' => (int) ($em['sent'] ?? 0), 'report_viewed' => (int) ($em['viewed'] ?? 0), 'signed_up' => (int) ($em['signed_up'] ?? 0)],
+            'experiments' => $this->messageExperiments($country),
             'staff' => array_map(static fn ($r) => ['name' => (string) $r['name'], 'sent' => (int) $r['sent'], 'replied' => (int) $r['replied']], $staff),
         ];
     }
@@ -5055,7 +5040,7 @@ class PlatformOutreachService
      */
     public function deskAction(int $leadId, string $action, string $note, int $userId, string $userName, bool $manager = false, string $reason = '', ?string $followupAt = null): array
     {
-        if ($action !== 'undo' && !in_array($action, self::DESK_ACTIONS, true)) {
+        if (!in_array($action, ['undo', 'opened'], true) && !in_array($action, self::DESK_ACTIONS, true)) {
             throw new InvalidArgumentException('نتيجة غير معروفة');
         }
         // سبب الرفض معناه بس مع «مش مهتمين»، ومطلوب (مش اختياري) عشان نعرف فعلًا السوق بيرفض ليه
@@ -5076,6 +5061,30 @@ class PlatformOutreachService
         }
         $note = mb_substr(trim($note), 0, 500);
         $by = mb_substr($userName, 0, 120);
+        if (!$manager && !empty($l['desk_claim_user']) && (int) $l['desk_claim_user'] !== $userId
+            && strtotime((string) $l['desk_claim_at']) > time() - 900) {
+            throw new InvalidArgumentException('الشركة مفتوحة مع موظف آخر؛ حاول بعد انتهاء الحجز', 409);
+        }
+        if ($action === 'contacted' && in_array((string) ($l['desk_action'] ?? ''), ['replied','interested','trial','subscribed','not_interested','wrong_number'], true)) {
+            throw new InvalidArgumentException('النتيجة الحالية أحدث من الإرسال؛ سجّل متابعة دون تغييرها');
+        }
+        if ($action === 'opened') {
+            if (in_array((string) ($l['desk_action'] ?? ''), ['not_interested','wrong_number'], true) || in_array($l['status'], ['invalid','bounced'], true)) throw new InvalidArgumentException('التواصل متوقف لهذه الشركة');
+            if ($userId <= 0) throw new InvalidArgumentException('يلزم حساب موظف');
+            $variant = self::hasCurrentMessage($l, $this->getSettings()) ? self::messageVariant($l, $this->getSettings()) : 'v2-short';
+            $n = $this->q("UPDATE platform_leads SET desk_claim_user=?, desk_claim_at=NOW(), desk_claim_variant=?
+                WHERE id=? AND status<>'unsubscribed'
+                AND (desk_action IS NULL OR desk_user_id=? OR ?=1)
+                AND (desk_claim_user IS NULL OR desk_claim_user=? OR desk_claim_at<=NOW()-INTERVAL 15 MINUTE OR ?=1)",
+                [$userId, $variant, $leadId, $userId, (int) $manager, $userId, (int) $manager])->rowCount();
+            if (!$n && ((int) ($l['desk_claim_user'] ?? 0) !== $userId)) {
+                throw new InvalidArgumentException('الشركة محجوزة لموظف آخر', 409);
+            }
+            $this->q('INSERT INTO platform_desk_actions(lead_id,user_id,user_name,action,note) VALUES(?,?,?,?,?)',
+                [$leadId, $userId, $by, 'opened', 'فتح المحادثة فقط؛ الإرسال غير مؤكد']);
+            return ['opened' => true, 'sent' => false];
+        }
+
         // أول موظف يبعت للشركة بياخدها: غيره مايقدرش يبعتلها ولا يسجّل عليها (409)، ومين عنده صلاحية الفريق يقدر
         $owner = (int) ($l['desk_user_id'] ?? 0);
         $claimed = (string) ($l['desk_action'] ?? '') !== '';
@@ -5104,6 +5113,10 @@ class PlatformOutreachService
             $this->q('UPDATE platform_leads SET desk_action=?, desk_note=?, desk_at=NOW(), desk_reason=?, desk_followup_at=? WHERE id=?', [$action, $note !== '' ? $note : null, $reason !== '' ? $reason : null, $followupAt, $leadId]);
         } else {
             $this->q('UPDATE platform_leads SET desk_action=?, desk_note=?, desk_at=NOW(), desk_by=?, desk_user_id=?, desk_reason=?, desk_followup_at=? WHERE id=?', [$action, $note !== '' ? $note : null, $by, $userId ?: null, $reason !== '' ? $reason : null, $followupAt, $leadId]);
+        }
+        if ($action === 'contacted') {
+            $variant = (string) ($l['desk_claim_variant'] ?? 'manual-unclassified');
+            $this->q('UPDATE platform_leads SET desk_variant=COALESCE(desk_variant,?), desk_first_sent_at=COALESCE(desk_first_sent_at,NOW()), desk_claim_user=NULL, desk_claim_at=NULL WHERE id=?', [$variant, $leadId]);
         }
         $this->q('INSERT INTO platform_desk_actions(lead_id,user_id,user_name,action,note,reason) VALUES(?,?,?,?,?,?)', [$leadId, $userId ?: null, $by, $action, $note !== '' ? $note : null, $reason !== '' ? $reason : null]);
         // اللي ردّ أو اهتم أو رفض مايفضلش يوصله إيميل تلقائي
@@ -5292,9 +5305,9 @@ class PlatformOutreachService
             'scorecard' => OutreachAudit::scorecard($l, $data), 'seo' => OutreachAudit::seoAssessment($data), 'gaps' => (array) ($data['audit']['gaps'] ?? []),
             'report_url' => $base . '/p/r/' . $l['token'] . '?s=1', 'trial' => self::trialOffer($lang), 'signup_url' => $base . '/p/c/' . $l['token'] . '/1',
             'country' => (string) ($l['country'] ?? ''), 'price_usd' => (float) $this->settings->get('outreach_starter_usd', '79') ?: 79.0, 'usd_egp' => (float) $this->settings->get('staff_usd_egp', '50') ?: 50.0];
-        $message = OutreachNeeds::deskMessage($ctx);
-        $message2 = OutreachNeeds::deskServicesMessage($ctx);
-        if (!empty($l['desk_msg_ai'])) {
+        $message = self::firstMessage($l, $set);
+        $message2 = self::nextStepMessage($l, $ctx);
+        if (self::hasCurrentMessage($l, $set)) {
             $message = self::fillCustomMessage((string) $l['desk_msg_ai'], (string) $set['sender_name'], $ctx['report_url']);
         }
         $digits = self::deskPhone($l['phone'], $l['country']);
@@ -5457,6 +5470,82 @@ class PlatformOutreachService
      * @param callable|null $ai (string $prompt) => ['success'=>bool,'data'=>string]
      * @return array{ok:bool,error?:string,message?:string,cached?:bool,wa_url?:string,wa_has_text?:bool}
      */
+    public static function nextStepMessage(array $lead, array $ctx): string
+    {
+        $lang = $ctx['lang'] ?? 'en';
+        $stage = (string) ($lead['desk_action'] ?? '');
+        $report = (string) ($ctx['report_url'] ?? '');
+        if (in_array($stage, ['trial','subscribed'], true) || ($lead['status'] ?? '') === 'signed_up') {
+            return ['ar' => 'خلّينا نكمّل أول مهمة مفيدة في حسابكم. اخترتم أي خدمة، وإيه الخطوة اللي واقفة معاكم؟', 'en' => 'Let’s complete your first useful task. Which service did you choose, and which setup step needs help?', 'tr' => 'İlk faydalı görevinizi tamamlayalım. Hangi hizmeti seçtiniz ve hangi kurulum adımında yardıma ihtiyacınız var?'][$lang] ?? '';
+        }
+        if ($stage === 'interested') {
+            return ['ar' => 'نقدر نراجع نقطة واحدة من التقرير معاكم ونحدد نطاق الخدمة المناسب قبل الاشتراك. إيه أهم نقطة تحبوا نبدأ بيها؟', 'en' => 'We can review one finding together and agree on the service scope before you subscribe. Which point matters most to you?', 'tr' => 'Abone olmadan önce bir bulguyu birlikte inceleyip hizmet kapsamını belirleyebiliriz. Sizin için en önemli nokta hangisi?'][$lang] ?? '';
+        }
+        return (['ar' => 'ده الفحص اللي طلبتوه. الملاحظات تخص الصفحات التي استطعنا فحصها، ومحتاجين تأكيدكم عليها. أي نقطة تحبوا نراجعها معاكم؟', 'en' => 'Here are the findings you requested. They cover the pages we could check and need your confirmation. Which point would you like to review together?', 'tr' => 'İstediğiniz bulgular burada. Kontrol edebildiğimiz sayfaları kapsıyor ve doğrulamanız gerekiyor. Hangi noktayı birlikte inceleyelim?'][$lang] ?? '') . "\n" . $report;
+    }
+
+    public static function messageVariant(array $lead, array $set): string
+    {
+        $style = (string) ($set['msg_style'] ?? 'short');
+        return 'v2-' . (self::useShortStyle($style, (int) ($lead['id'] ?? 0)) ? 'short' : 'focused');
+    }
+
+    public static function messageCacheKey(array $lead, array $set): string
+    {
+        $data = json_decode((string) ($lead['data_json'] ?? ''), true) ?: [];
+        return hash('sha256', json_encode([
+            'v2', self::messageVariant($lead, $set), $lead['company'] ?? '', $lead['language'] ?? 'en',
+            $lead['website'] ?? '', $lead['city'] ?? '', $lead['rating'] ?? null, $lead['reviews'] ?? null,
+            $lead['desk_social'] ?? '', $data['audit']['gaps'] ?? [], $data['site'] ?? [],
+            $data['audit']['google'] ?? [], $data['ta'] ?? [],
+        ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+    }
+
+    public static function hasCurrentMessage(array $lead, array $set): bool
+    {
+        return !empty($lead['desk_msg_ai']) && !empty($lead['desk_msg_key'])
+            && hash_equals(self::messageCacheKey($lead, $set), (string) $lead['desk_msg_key']);
+    }
+
+    /** One observation only. Unknown data becomes a discovery question, never a claim. */
+    public static function salesObservation(array $gap, string $lang): string
+    {
+        $messages = [
+            'no_booking' => ['لم نجد مسار حجز ودفع واضحًا في الصفحات التي فحصناها.', 'We did not find a clear booking and payment path in the pages checked.', 'İncelenen sayfalarda açık bir rezervasyon ve ödeme yolu bulamadık.'],
+            'no_chat' => ['لم نجد رابط واتساب أو دردشة في الصفحات التي فحصناها.', 'We did not find a WhatsApp link or chat in the pages checked.', 'İncelenen sayfalarda WhatsApp bağlantısı veya sohbet bulamadık.'],
+            'seo_basics' => ['بعض الصفحات المفحوصة تحتاج مراجعة العنوان أو الوصف.', 'Some checked pages need a review of their title or description.', 'İncelenen bazı sayfaların başlık veya açıklaması gözden geçirilmeli.'],
+            'no_schema' => ['لم نرصد بيانات منظّمة في الصفحات المفحوصة.', 'We did not detect structured data in the pages checked.', 'İncelenen sayfalarda yapılandırılmış veri tespit etmedik.'],
+            'no_social' => ['لم نجد روابط حسابات التواصل في الصفحات المفحوصة.', 'We did not find social profile links in the pages checked.', 'İncelenen sayfalarda sosyal profil bağlantıları bulamadık.'],
+            'missing_social' => ['بعض روابط حسابات التواصل غير ظاهرة في الصفحات المفحوصة.', 'Some social profile links were not visible in the pages checked.', 'İncelenen sayfalarda bazı sosyal profil bağlantıları görünmüyordu.'],
+            'site_down' => ['لم نتمكن من فتح الموقع أثناء الفحص؛ يلزم تأكيد حالته معكم.', 'The website did not load during our check; we would like to confirm its status with you.', 'Kontrol sırasında site açılmadı; durumunu sizinle doğrulamak isteriz.'],
+            'no_https' => ['الصفحة التي فحصناها فتحت بدون HTTPS.', 'The page we checked opened without HTTPS.', 'Kontrol ettiğimiz sayfa HTTPS olmadan açıldı.'],
+            'negative_reviews' => ['توجد تقييمات منخفضة في البيانات المتاحة؛ نحتاج نراجع معكم هل تم الرد عليها.', 'The available data includes low ratings; we would need to check with you whether they have been answered.', 'Mevcut verilerde düşük puanlar var; yanıtlanıp yanıtlanmadığını sizinle kontrol etmek isteriz.'],
+        ];
+        $id = (string) ($gap['id'] ?? '');
+        return $messages[$id][['ar' => 0, 'en' => 1, 'tr' => 2][$lang] ?? 1] ?? '';
+    }
+
+    public static function firstMessage(array $lead, array $set): string
+    {
+        $lang = in_array($lead['language'] ?? '', ['ar', 'en', 'tr'], true) ? $lead['language'] : 'en';
+        $data = json_decode((string) ($lead['data_json'] ?? ''), true) ?: [];
+        $observation = '';
+        $gaps = (array) ($data['audit']['gaps'] ?? []);
+        usort($gaps, static fn ($a, $b) => (int) ($b['sev'] ?? 0) <=> (int) ($a['sev'] ?? 0));
+        foreach ($gaps as $gap) {
+            $observation = self::salesObservation($gap, $lang);
+            if ($observation !== '') break;
+        }
+        $name = OutreachAudit::shortName((string) ($lead['company'] ?? ''));
+        $sender = (string) ($set['sender_name'] ?? 'Tourfecto');
+        $copy = [
+            'ar' => ["أهلًا فريق {$name}، أنا {$sender} من Tourfecto.", 'في فحصنا للصفحات المتاحة لاحظنا: ', 'تحبوا أبعت ملخص الفحص عشان تتأكدوا من النقطة دي؟', 'إيه الأهم عندكم حاليًا: ظهور الرحلات على جوجل ولا متابعة استفسارات العملاء؟'],
+            'en' => ["Hi {$name} team, I’m {$sender} from Tourfecto.", 'In the pages we could check, we noticed: ', 'May I send the short findings so you can check this?', 'Which matters most right now: helping travellers find your tours or following up on enquiries?'],
+            'tr' => ["Merhaba {$name} ekibi, Tourfecto’dan {$sender}.", 'İnceleyebildiğimiz sayfalarda şu noktayı gördük: ', 'Kontrol etmeniz için kısa bulguları gönderebilir miyim?', 'Şu an önceliğiniz turlarınızın bulunması mı, müşteri sorularının takibi mi?'],
+        ][$lang];
+        return $copy[0] . "\n\n" . ($observation !== '' ? $copy[1] . $observation . "\n\n" . $copy[2] : $copy[3]);
+    }
+
     public function deskPersonalize(int $leadId, array $staff = [], bool $force = false, ?callable $ai = null): array
     {
         $r = $this->q('SELECT * FROM platform_leads WHERE id=?', [$leadId])->fetch(PDO::FETCH_ASSOC);
@@ -5483,30 +5572,29 @@ class PlatformOutreachService
             $hasText = $withText !== '' && strlen($withText) <= 20000;
             return ['message' => $msg, 'wa_url' => $hasText ? $withText : $wa, 'wa_has_text' => $hasText];
         };
-        if (!$force && !empty($r['desk_msg_ai'])) {
+        if (!$force && self::hasCurrentMessage($r, $set)) {
             return ['ok' => true, 'cached' => true] + $out((string) $r['desk_msg_ai']);
         }
 
-        $style = (string) ($set['msg_style'] ?? 'ab');
+        $style = (string) ($set['msg_style'] ?? 'short');
         $short = self::useShortStyle($style, $leadId);
         $lang = in_array($l['language'], OutreachNeeds::LANGS, true) ? $l['language'] : 'en';
         $langName = ['ar' => 'العربية الفصحى المبسّطة الرسمية (لهجة مهنية محترمة، مش عامية)', 'en' => 'English (professional)', 'tr' => 'التركية (رسمية ومهنية)'][$lang] ?? 'English (professional)';
         $gapTexts = [];
         foreach (array_slice((array) ($data['audit']['gaps'] ?? []), 0, 6) as $g) {
-            if (($t = OutreachAudit::gapText($g, $l, $lang)) !== '') {
+            if (($t = self::salesObservation($g, $lang)) !== '') {
                 $gapTexts[] = $t;
             }
         }
         $facts = self::leadFactSheet($l, $data, OutreachAudit::scorecard($l, $data), OutreachAudit::seoAssessment($data), $gapTexts);
         $rulesLong = ''
-            . "3) اذكر نواقصها الحقيقية بالتحديد (اللي في الحقايق فقط، وأهم 2 إلى 4)، وكل ناقص اربطه بنتيجته على حجوزاتها هي (حسب نوع نشاطها ومدينتها)، وفي نفس الجملة قل إن Tourfecto بتصلّحه لها وإزاي.\n"
-            . "4) وضّح في سطر إن المنصة بتتولى كل ده من مكان واحد (السيو، جوجل، السوشيال، الحجز المباشر، الدردشة) فمش محتاجين أدوات ولا وكالات مختلفة. ركّز على اللي يخص نواقصها بس.\n"
-            . "5) اختم بلينك التقرير: {REPORT_URL} (اكتب {REPORT_URL} حرفيًا)، وسؤال واحد سهل (مكالمة 10 دقائق مثلًا) بدل 'ردّوا بكلمة'.\n"
-            . "6) كل شركة لازم تطلع رسالتها مختلفة في التركيب والكلمات حسب حالتها؛ ماتستخدمش عناوين ثابتة. تقدر تستخدم قايمة نقطية قصيرة للنواقص بعلامة •، وخط عريض واتساب بـ *نجمة* لاسم الشركة بس.\n"
-            . "6-ب) ممنوع تستنتج حاجة مش مكتوبة: عدد التقييمات مش عدد العملاء، ولا تقول إنهم فاتتهم فرصة تفعيل عملاء سابقين أو أي أرقام مبيعات؛ اذكر النواقص كما هي في الحقايق بس.\n"
-            . "7) الطول بين 700 و1300 حرف. ماتكتبش توقيع بالاسم في الآخر غير {SENDER}.\n";
+            . "3) اذكر ملاحظة واحدة مؤكدة فقط من الفحص، وحدود الفحص إن كانت غير مؤكدة. لا تذكر خسائر حجوزات أو أرباح أو ضمان ترتيب.\n"
+            . "4) اشرح في جملة واحدة كيف يمكن مراجعة هذه النقطة مع الشركة، بدون قائمة خدمات أو وعد بتنفيذ غير متحقق.\n"
+            . "5) اختم بسؤال واحد عن رغبتهم في الاطلاع على الفحص، وأضف {REPORT_URL}. لا تطلب اجتماعًا أو اشتراكًا.\n"
+            . "6) لو لا توجد ملاحظة مؤكدة اسأل عن أولويتهم بدل ادعاء مشكلة.\n"
+            . "7) الطول بين 250 و650 حرف. عرّف المرسل بـ {SENDER}.\n";
         $rulesShort = ''
-            . "3) اذكر نقصًا واحدًا فقط: أهم نقص حقيقي من الحقايق، واربطه بنتيجته على حجوزاتها هي في جملة واحدة.
+            . "3) اذكر نقصًا واحدًا فقط: أهم نقص حقيقي من الحقايق، واكتبه كملاحظة من الفحص، بدون استنتاج خسائر أو ضمان نتائج.
 "
             . "4) ممنوع قوايم نقطية، وممنوع شرح مميزات المنصة، وممنوع أي لينك، وممنوع طلب مكالمة أو اجتماع.
 "
@@ -5521,7 +5609,7 @@ class PlatformOutreachService
         $prompt = 'أنت مدير مبيعات محترف في Tourfecto، منصة SaaS لشركات السياحة. اكتب رسالة واتساب أولى مخصّصة لشركة واحدة بعينها (مش قالب عام)، مبنية على حالتها الفعلية تحت.' . "\n\n"
             . "حقايق الشركة (مصدرك الوحيد عنها، ممنوع تخترع رقم أو معلومة مش هنا):\n" . $facts . "\n\n"
             . "اللي Tourfecto بتعمله فعلًا (مسموح تذكر منه بس، ومن غير مبالغة):\n"
-            . "- السيو: فحص موقع الشركة وإصلاح نقاط الضعف (العنوان، الوصف، نص الصور، المحتوى) عشان تظهر قبل المنافسين في جوجل وفي إجابات الذكاء الاصطناعي.\n"
+            . "- السيو: فحص موقع الشركة وإصلاح نقاط الضعف (العنوان، الوصف، نص الصور، المحتوى) لتحسين المعلومات المتاحة لمحركات البحث؛ دون ضمان ترتيب أو توصية.\n"
             . "- جوجل ماب والتقييمات: ردود جاهزة على التقييمات (خصوصًا السلبية) وتحسين الملف لزيادة الاتصالات والزيارات.\n"
             . "- السوشيال ميديا: منشورات وصور وفيديوهات قصيرة لشهر كامل بشعار الشركة، ونشر مباشر.\n"
             . "- الحجز المباشر: محرّك حجز على موقع الشركة والدفع يوصلها بطريقتها الخاصة بدون أي عمولة من المنصة.\n"
@@ -5548,7 +5636,7 @@ class PlatformOutreachService
         if ($text === '') {
             return ['ok' => false, 'error' => 'الرد مش صالح، جرّبي تاني'];
         }
-        $this->q('UPDATE platform_leads SET desk_msg_ai=?, desk_msg_ai_at=NOW() WHERE id=?', [$text, $leadId]);
+        $this->q('UPDATE platform_leads SET desk_msg_ai=?, desk_msg_key=?, desk_msg_ai_at=NOW() WHERE id=?', [$text, self::messageCacheKey($l, $set), $leadId]);
         return ['ok' => true, 'cached' => false] + $out($text);
     }
 
@@ -5566,7 +5654,7 @@ class PlatformOutreachService
         $text = (string) preg_replace('/[\x{1F000}-\x{1FFFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE0F}\x{200D}]/u', '', $text);
         $text = trim((string) preg_replace("/[ \t]+\n/", "\n", $text));
         $text = (string) preg_replace("/\n{3,}/", "\n\n", $text);
-        if (mb_strlen($text) < ($short ? 150 : 350) || mb_strlen($text) > ($short ? 900 : 2400)) {
+        if (mb_strlen($text) < 150 || mb_strlen($text) > ($short ? 650 : 900)) {
             return '';
         }
         if (!str_contains($text, '{SENDER}') && !$short) {
@@ -5641,7 +5729,7 @@ class PlatformOutreachService
         $msgs = $this->q("SELECT COUNT(*) sent,SUM(opened_at IS NOT NULL) opened,SUM(clicked_at IS NOT NULL) clicked FROM platform_lead_messages WHERE status='sent'")->fetch(PDO::FETCH_ASSOC);
         $countries = $this->q('SELECT COALESCE(country,\'?\') c,COUNT(*) n FROM platform_leads GROUP BY c ORDER BY n DESC')->fetchAll(PDO::FETCH_KEY_PAIR);
         $approval = ($set['require_approval'] ?? '1') !== '0' ? ' AND approved=1' : '';
-        $pending = (int) $this->q("SELECT COUNT(*) FROM platform_leads WHERE email IS NOT NULL AND ((status='new' AND step=0 AND track IS NOT NULL{$approval}) OR (status='contacted' AND step BETWEEN 1 AND 4))")->fetchColumn();
+        $pending = (int) $this->q("SELECT COUNT(*) FROM platform_leads WHERE email IS NOT NULL AND ((status='new' AND step=0 AND track IS NOT NULL{$approval}) OR (status='contacted' AND step BETWEEN 1 AND 2))")->fetchColumn();
         $tracks = $this->q("SELECT track,COUNT(*) n FROM platform_leads WHERE track IS NOT NULL GROUP BY track ORDER BY n DESC")->fetchAll(PDO::FETCH_KEY_PAIR);
         return [
             'unscanned' => (int) $this->q("SELECT COUNT(*) FROM platform_leads WHERE scanned_at IS NULL AND step=0 AND status IN ('new','no_email')")->fetchColumn(),
@@ -5671,6 +5759,55 @@ class PlatformOutreachService
      * قمع موحّد لكل القنوات (إيميل + واتساب الـ Desk): كل شركة بتتعدّ مرة واحدة حتى لو اتواصل معاها بالاتنين.
      * شركات صالحة ← وصلنا لها ← فتحت التقرير ← ردّت ← سجّلت (كل مرحلة جزء من اللي قبلها).
      */
+    /** null means measurement unavailable, never silently "zero paying customers". */
+    public function confirmedPaidLeadIds(): ?array
+    {
+        try {
+            $rows = $this->q("SELECT DISTINCT l.id FROM platform_leads l
+                JOIN users u ON (u.id=l.signup_user_id OR LOWER(u.email)=LOWER(l.email)
+                    OR EXISTS (SELECT 1 FROM websites w WHERE w.user_id=u.id AND l.domain IS NOT NULL
+                        AND LOWER(REPLACE(SUBSTRING_INDEX(SUBSTRING_INDEX(w.main_url,'://',-1),'/',1),'www.',''))=LOWER(l.domain)))
+                JOIN subscriptions s ON s.user_id=u.id AND COALESCE(s.price,0)>0
+                JOIN invoices i ON i.user_id=u.id AND i.plan_name=s.plan_name AND i.plan_type=s.plan_type
+                    AND i.status='paid' AND i.amount>0 AND i.paid_at IS NOT NULL AND i.paid_at>=l.created_at
+                    AND ((l.desk_first_sent_at IS NOT NULL AND i.paid_at>=l.desk_first_sent_at)
+                        OR EXISTS (SELECT 1 FROM platform_lead_messages m WHERE m.lead_id=l.id AND m.status='sent' AND m.sent_at<=i.paid_at))
+                WHERE l.status<>'invalid' AND u.role NOT IN ('admin','super_admin')")->fetchAll(PDO::FETCH_COLUMN);
+            return array_map('intval', $rows);
+        } catch (Throwable $e) {
+            Logger::warning('Outreach payment measurement unavailable', ['error' => $e->getMessage()]);
+            return null;
+        }
+    }
+
+    /** Compare only confirmed manual sends under the new copy version. Historical sends stay separate. */
+    public function messageExperiments(string $country = ''): array
+    {
+        $where = 'desk_first_sent_at IS NOT NULL';
+        $args = [];
+        if (preg_match('/^[A-Z]{2}$/', $country)) { $where .= ' AND country=?'; $args[] = $country; }
+        elseif ($country === '?') $where .= ' AND country IS NULL';
+        $paid = $this->confirmedPaidLeadIds();
+        $groups = [];
+        foreach ($this->q("SELECT id, desk_variant, desk_action, status, report_viewed_at FROM platform_leads WHERE {$where}", $args)->fetchAll(PDO::FETCH_ASSOC) as $l) {
+            $key = (string) ($l['desk_variant'] ?: 'unclassified');
+            $groups[$key] ??= ['variant' => $key, 'sent' => 0, 'replied' => 0, 'signed_up' => 0, 'paid' => $paid === null ? null : 0];
+            $g = &$groups[$key];
+            $g['sent']++;
+            if (in_array($l['desk_action'], ['replied','interested','trial','subscribed'], true) || in_array($l['status'], ['replied','interested'], true)) $g['replied']++;
+            if ($l['status'] === 'signed_up') $g['signed_up']++;
+            if ($paid !== null && in_array((int) $l['id'], $paid, true)) $g['paid']++;
+            unset($g);
+        }
+        foreach ($groups as &$g) {
+            $g['reply_rate'] = round(100 * $g['replied'] / $g['sent'], 1);
+            $g['paid_rate'] = $paid === null ? null : round(100 * $g['paid'] / $g['sent'], 1);
+            $g['small_sample'] = $g['sent'] < 30;
+        }
+        unset($g);
+        return array_values($groups);
+    }
+
     public function unifiedFunnel(): array
     {
         $out = ['valid' => 0, 'invalid' => 0, 'reached' => 0, 'reached_email' => 0, 'reached_whatsapp' => 0, 'viewed' => 0, 'replied' => 0, 'signed_up' => 0, 'channels' => []];
@@ -5687,6 +5824,9 @@ class PlatformOutreachService
             foreach (['valid', 'invalid', 'reached', 'reached_email', 'reached_whatsapp', 'viewed', 'replied', 'signed_up'] as $k) {
                 $out[$k] = (int) ($r[$k] ?? 0);
             }
+            $paid = $this->confirmedPaidLeadIds();
+            $out['paid'] = $paid === null ? null : count($paid);
+            $out['paid_measurement_available'] = $paid !== null;
             $d = $this->deskFunnel('');
             $out['channels'] = [
                 'email' => ['reached' => $out['reached_email'], 'viewed' => (int) ($d['email']['report_viewed'] ?? 0), 'signed_up' => (int) ($d['email']['signed_up'] ?? 0)],
@@ -5852,3 +5992,4 @@ class PlatformOutreachService
         return ['body' => $r['response'], 'url' => (string) $r['url']];
     }
 }
+

@@ -12,7 +12,9 @@ try {
     // التشخيص الأول: الشركة مابيتبعتلهاش غير بعد ما احتياجها يتحدد
     // 20 شركة / 200 ثانية كحد أقصى في الدورة (الدورة كل 5 دقايق): إعادة الفحص بعد أي تحديث بتخلص لوحدها في ساعات
     // موقوف افتراضيًا: الفحص بيسأل Google Places عن كل شركة وبيتحاسب (نوفمبر 2026: ~$108). يتفعّل بـ outreach_google_lookup=1
-    $scanned = ((new SystemSettingsService())->get('outreach_google_lookup', '') === '1') ? $service->scan(20, 200) : 0;
+    $settings = new SystemSettingsService();
+    $allowGoogle = $settings->get('outreach_google_lookup', '') === '1';
+    $scanned = $service->getSettings()['enabled'] === '1' ? $service->scan(8, 60, $allowGoogle) : 0;
     // تنضيف استباقي لطابور الانتظار (فحص RCPT حقيقي) قبل كل دورة إرسال: 8 عناوين كل 5 دقايق كفاية تنضف
     // أي طابور متراكم خلال ساعة أو اتنين، وتقلل نسبة الارتداد قبل ما توقف الإرسال لوحدها
     $result = ['queue_cleaned' => $service->proactiveCleanQueue(8)];
@@ -28,3 +30,4 @@ try {
     echo 'error: ' . $e->getMessage() . "\n";
     exit(1);
 }
+
