@@ -31,7 +31,7 @@ vendor/bin/phpunit --configuration tests/phpunit.xml --testsuite Integration --f
 - الخدمات اللي بتحسب "النهارده" بتوقيت صاحب النشاط: ثبّت المنطقة الزمنية صراحةً (`GlobalState::useTimezone('Africa/Cairo')`).
 - معرّفات الصفوف (ids/emails) فريدة لكل اختبار، وما تفترضش إن القاعدة فاضية.
 - اختبار بيعتمد على جدول بتنشئه خدمة (lazy) لازم يبني الخدمة قبل ما ينضّف الجدول.
-- `ROOT_PATH` بيتعرّف داخل الملف لو مش متعرّف (`if (!defined('ROOT_PATH')) define(...)`) علشان الاختبار يشتغل لوحده.
+- `ROOT_PATH` بيتعرّف في `tests/bootstrap.php` على مجلد sandbox في temp (فيه رابط `app` لكود المشروع) علشان اختبارات الاستوديو ما تمسحش ملفات حقيقية من `public_html/uploads/media`؛ ما تحطّوش جذر المشروع الحقيقي.
 
 ## ملاحظات على قاعدة الاختبار
 - كل تشغيل (bootstrap) بيمسح الـ fixtures وسجل التكلفة (`cost_ledger/cost_monthly/cost_guard_events` و`cost_*` في system_settings)،

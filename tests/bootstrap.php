@@ -12,10 +12,22 @@
 // 1. تعريف ثوابت الاختبار
 // ============================================
 define('TOURFECTO_ROOT', dirname(__DIR__));
-// ثابت ROOT_PATH لازم يكون نفس القيمة في كل التشغيلات: أول ملف اختبار بيتحمّل كان بيحدد قيمته (ترتيب التحميل/الفلتر)،
-// وده كان بيخلّي require_once(ROOT_PATH.'/app/...') يفشل لو اتحدد على مجلد temp.
+// ثابت ROOT_PATH لازم يكون نفس القيمة في كل التشغيلات: أول ملف اختبار بيتحمّل كان بيحدد قيمته (ترتيب التحميل/الفلتر).
+// مش بنخليه جذر المشروع الحقيقي لأن اختبارات الاستوديو بتمسح ملفات تحت ROOT_PATH/public_html/uploads/media
+// (كانت بتمسح صور متتبّعة في git). فبنستخدم مجلد sandbox في temp (نفس مسار CreativeBrandKitTest) وبنعمل فيه رابط `app`
+// لكود المشروع علشان require_once(ROOT_PATH.'/app/...') في الخدمات يفضل شغال.
 if (!defined('ROOT_PATH')) {
-    define('ROOT_PATH', TOURFECTO_ROOT);
+    $sandbox = sys_get_temp_dir() . '/tourfecto_cs_root';
+    if (!is_dir($sandbox)) {
+        @mkdir($sandbox, 0777, true);
+    }
+    if (!file_exists($sandbox . '/app')) {
+        if (!@symlink(TOURFECTO_ROOT . '/app', $sandbox . '/app') && DIRECTORY_SEPARATOR === chr(92)) {
+            $win = static fn (string $p): string => str_replace('/', chr(92), $p);
+            @exec('cmd /c mklink /J ' . escapeshellarg($win($sandbox . '/app')) . ' ' . escapeshellarg($win(TOURFECTO_ROOT . '/app')) . ' >NUL 2>&1');
+        }
+    }
+    define('ROOT_PATH', $sandbox);
 }
 define('TOURFECTO_APP', TOURFECTO_ROOT . '/app');
 define('TOURFECTO_STORAGE', TOURFECTO_ROOT . '/storage');
