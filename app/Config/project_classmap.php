@@ -736,6 +736,7 @@ return [
     'PlanUsage' => dirname(__DIR__,2).'/app/Services/Subscription/PlanUsage.php',
     'PlanUsageController' => dirname(__DIR__,2).'/app/Controllers/PlanUsageController.php',
     'PlatformConnection' => dirname(__DIR__,2).'/app/Models/PlatformConnection.php',
+    'PlacesClient' => dirname(__DIR__,2).'/app/Services/Places/PlacesClient.php',
     'PlatformHealthService' => dirname(__DIR__,2).'/app/Services/Admin/PlatformHealthService.php',
     'PriceChangeAlertService' => dirname(__DIR__,2).'/app/Services/CompetitorIntelligence/PriceChangeAlertService.php',
     'PriceExtractor' => dirname(__DIR__,2).'/app/Services/CompetitorIntelligence/PriceExtractor.php',

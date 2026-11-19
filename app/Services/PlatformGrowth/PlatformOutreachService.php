@@ -1138,20 +1138,15 @@ class PlatformOutreachService
         if ($key === '' && defined('GOOGLE_MAPS_API_KEY')) {
             $key = (string) GOOGLE_MAPS_API_KEY;
         }
-        if ($key === '' || trim($company) === '' || !function_exists('curl_init')) {
+        if ($key === '' || trim($company) === '') {
             return null;
         }
-        $url = 'https://maps.googleapis.com/maps/api/place/findplacefromtext/json?inputtype=textquery&fields=' . rawurlencode('place_id,name,types,rating,user_ratings_total,opening_hours,business_status')
-            . '&input=' . rawurlencode(trim($company . ' ' . $city)) . '&key=' . rawurlencode($key);
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_SSL_VERIFYPEER => true]);
-        $body = curl_exec($ch);
-        curl_close($ch);
-        $j = is_string($body) ? json_decode($body, true) : null;
-        if (!is_array($j) || !in_array($j['status'] ?? '', ['OK', 'ZERO_RESULTS'], true)) {
+        $r = (new PlacesClient($key))->findPlace(trim($company . ' ' . $city));
+        if (!$r['ok']) {
+            error_log('[PlatformOutreachService] places lookup failed: ' . ($r['error'] ?? '?') . ' mode=' . ($r['mode'] ?? '-'));
             return null; // مشكلة في المفتاح أو الحد: مانقولش "مالكمش ملف جوجل" غلط
         }
-        return $j;
+        return ['status' => $r['status'], 'candidates' => $r['candidates']];
     }
 
     /**

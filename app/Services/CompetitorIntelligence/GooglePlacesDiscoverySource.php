@@ -20,7 +20,7 @@
 class GooglePlacesDiscoverySource implements CompetitorDiscoverySourceInterface
 {
     private const MAX_RESULTS = 6;
-    private const TIMEOUT_SECONDS = 8;
+    private ?PlacesClient $client = null;
 
     public function discover(array $context): array
     {
@@ -82,22 +82,11 @@ class GooglePlacesDiscoverySource implements CompetitorDiscoverySourceInterface
 
     private function textSearch(string $query, string $apiKey): array
     {
-        if (!function_exists('curl_init')) {
-            return ['success' => false, 'error' => 'curl_extension_missing', 'places' => []];
+        $r = $this->client($apiKey)->textSearch($query, ['place_id', 'name'], self::MAX_RESULTS);
+        if (!$r['ok']) {
+            return ['success' => false, 'error' => (string) $r['error'], 'places' => []];
         }
-
-        $url = 'https://maps.googleapis.com/maps/api/place/textsearch/json?query=' . urlencode($query) . '&key=' . urlencode($apiKey);
-        $response = $this->httpGetJson($url);
-
-        if ($response === null) {
-            return ['success' => false, 'error' => 'request_failed', 'places' => []];
-        }
-
-        if (($response['status'] ?? '') !== 'OK' && ($response['status'] ?? '') !== 'ZERO_RESULTS') {
-            return ['success' => false, 'error' => (string) ($response['status'] ?? 'unknown_error'), 'places' => []];
-        }
-
-        return ['success' => true, 'error' => null, 'places' => $response['results'] ?? []];
+        return ['success' => true, 'error' => null, 'places' => $r['results']];
     }
 
     private function placeDetails(string $placeId, string $apiKey): array
@@ -105,33 +94,15 @@ class GooglePlacesDiscoverySource implements CompetitorDiscoverySourceInterface
         if ($placeId === '') {
             return [];
         }
-        $url = 'https://maps.googleapis.com/maps/api/place/details/json?place_id=' . urlencode($placeId) . '&fields=website,name&key=' . urlencode($apiKey);
-        $response = $this->httpGetJson($url);
-
-        if ($response === null || ($response['status'] ?? '') !== 'OK') {
+        $r = $this->client($apiKey)->details($placeId, ['website', 'name']);
+        if (!$r['ok']) {
             return [];
         }
-
-        return ['website' => $response['result']['website'] ?? null];
+        return ['website' => $r['result']['website'] ?? null];
     }
 
-    private function httpGetJson(string $url): ?array
+    private function client(string $apiKey): PlacesClient
     {
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => self::TIMEOUT_SECONDS,
-            CURLOPT_SSL_VERIFYPEER => true,
-        ]);
-        $body = curl_exec($ch);
-        $error = curl_errno($ch) !== 0;
-        curl_close($ch);
-
-        if ($error || $body === false) {
-            return null;
-        }
-
-        $decoded = json_decode($body, true);
-        return is_array($decoded) ? $decoded : null;
+        return $this->client ??= new PlacesClient($apiKey);
     }
 }

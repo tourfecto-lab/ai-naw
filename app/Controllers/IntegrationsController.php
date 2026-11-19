@@ -639,7 +639,7 @@ JS;
         // التكاملات المسجّلة مش موجودة أصلًا، فالزرار كان دايمًا بيفشل).
         $builtin = $this->builtinTest($key);
         if ($builtin !== null) {
-            self::recordCheck($key, (bool) $builtin['ok'], (string) $builtin['message']);
+            self::recordCheck($key, (bool) $builtin['ok'], (string) $builtin['message'], isset($builtin['http']) ? (int) $builtin['http'] : null, (string) ($builtin['code'] ?? ''), (string) ($builtin['hint'] ?? ''));
             return $builtin['ok']
                 ? $this->success(['ok' => true, 'http_code' => $builtin['http'] ?? null], $builtin['message'])
                 : $this->error($builtin['message'], 422);
@@ -704,14 +704,19 @@ JS;
             $r = ['ok' => false, 'message' => 'خطأ أثناء الاختبار: ' . $e->getMessage()];
         }
         if ($r !== null) {
-            self::recordCheck($key, (bool) $r['ok'], (string) $r['message']);
+            self::recordCheck($key, (bool) $r['ok'], (string) $r['message'], isset($r['http']) ? (int) $r['http'] : null, (string) ($r['code'] ?? ''), (string) ($r['hint'] ?? ''));
         }
         return $r;
     }
 
-    /** آخر نتيجة اختبار (لصفحة صحة المنصة والتنبيهات) */
-    public static function recordCheck(string $key, bool $ok, string $message): void
+    /**
+     * آخر نتيجة اختبار (لصفحة صحة المنصة والتنبيهات). بتتخزن في integration_checks
+     * وكمان كصف JSON في system_settings (integration_last_check_<key>) فيه الحالة
+     * والكود وHTTP والوقت. الرسالة بتتنضّف من أي مفتاح قبل التخزين.
+     */
+    public static function recordCheck(string $key, bool $ok, string $message, ?int $http = null, string $code = '', string $hint = ''): void
     {
+        $message = self::sanitizeCheckMessage($message);
         try {
             Database::getInstance()->query(
                 'INSERT INTO integration_checks (integration_key, ok, message, fails_in_row, checked_at) VALUES (?, ?, ?, ?, NOW())
@@ -722,6 +727,27 @@ JS;
         } catch (Throwable $e) {
         error_log('[IntegrationsController] ignored error: ' . $e->getMessage());
         }
+        try {
+            (new SystemSettingsService())->set('integration_last_check_' . $key, json_encode([
+                'ok' => $ok,
+                'status' => $ok ? 'ok' : 'failed',
+                'code' => $code,
+                'http' => $http,
+                'message' => mb_substr($message, 0, 400),
+                'hint' => self::sanitizeCheckMessage($hint),
+                'at' => time(),
+            ], JSON_UNESCAPED_UNICODE));
+        } catch (Throwable $e) {
+            error_log('[IntegrationsController] last-check row failed: ' . $e->getMessage());
+        }
+    }
+
+    /** شيل أي مفتاح/توكن من رسالة اختبار قبل ما تتخزن أو تتعرض */
+    public static function sanitizeCheckMessage(string $m): string
+    {
+        $m = (string) preg_replace('/AIza[0-9A-Za-z_\-]{20,}/', '[key]', $m);
+        $m = (string) preg_replace('/(sk-[A-Za-z0-9_\-]{16,}|[A-Za-z0-9_\-]{32,}\.[A-Za-z0-9_\-]{10,})/', '[key]', $m);
+        return (string) preg_replace('/((?:[?&]|)(?:key|api_key|apikey|token|access_token|secret)=)[^&\s]+/i', '$1[key]', $m);
     }
 
     /**
@@ -780,15 +806,13 @@ JS;
             case 'smtp':
                 return $this->smtpCheck();
             case 'google_maps':
-                $r = $this->httpRaw('GET', 'https://maps.googleapis.com/maps/api/geocode/json?address=Cairo&key=' . rawurlencode($v('GOOGLE_MAPS_API_KEY')), []);
-                if ($r['error'] !== '') {
-                    return ['ok' => false, 'message' => 'السيرفر مش قادر يوصل لـ Google Maps: ' . $r['error']];
+                $pc = new PlacesClient($v('GOOGLE_MAPS_API_KEY'));
+                $r = $pc->testConnection();
+                if ($r['ok']) {
+                    return ['ok' => true, 'http' => $r['http'], 'code' => 'ok', 'message' => 'مفتاح Google Places شغال ✓ (الوضع اللي اشتغل: ' . ($r['mode'] === 'new' ? 'Places API (New)' : 'Places API القديم - الأفضل تفعّل Places API (New)') . ')'];
                 }
-                $j = json_decode($r['body'], true) ?: [];
-                if (($j['status'] ?? '') === 'OK') {
-                    return ['ok' => true, 'http' => $r['http'], 'message' => 'مفتاح Google Maps شغال ✓'];
-                }
-                return ['ok' => false, 'message' => 'Google Maps رفض المفتاح (' . ($j['status'] ?? $r['http']) . '): ' . mb_substr((string) ($j['error_message'] ?? 'فعّل Geocoding و Places API للمفتاح'), 0, 160)];
+                return ['ok' => false, 'http' => $r['http'], 'code' => (string) $r['error'], 'hint' => PlacesClient::hint((string) $r['error']),
+                    'message' => 'Google Maps / Places: ' . $r['message'] . ' - ' . PlacesClient::hint((string) $r['error'])];
             case 'google_indexing':
                 $raw = $v('GOOGLE_SERVICE_ACCOUNT_JSON');
                 $j = json_decode(trim($raw), true) ?: json_decode((string) base64_decode($raw, true), true);

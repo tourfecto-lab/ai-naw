@@ -315,6 +315,17 @@ class PlatformHealthService
         } catch (Throwable $e) {
         error_log('[PlatformHealthService] ignored error: ' . $e->getMessage());
         }
+        $lastRows = [];
+        try {
+            foreach ($this->db->query("SELECT setting_key, setting_value FROM system_settings WHERE setting_key LIKE 'integration\_last\_check\_%'") as $r) {
+                $j = json_decode((string) $r['setting_value'], true);
+                if (is_array($j)) {
+                    $lastRows[substr((string) $r['setting_key'], strlen('integration_last_check_'))] = $j;
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[PlatformHealthService] ignored error: ' . $e->getMessage());
+        }
         foreach ($registry as $key => $meta) {
             $configured = false;
             try {
@@ -332,6 +343,9 @@ class PlatformHealthService
                 'last_check_message' => $chk['message'] ?? null,
                 'last_checked_at' => $chk['checked_at'] ?? null,
                 'fails_in_row' => (int) ($chk['fails_in_row'] ?? 0),
+                'last_check_http' => $lastRows[$key]['http'] ?? null,
+                'last_check_code' => $lastRows[$key]['code'] ?? null,
+                'last_check_hint' => $lastRows[$key]['hint'] ?? null,
             ];
         }
         $missingAll = array_values(array_filter($items, fn ($i) => $i['importance'] === 'required' && !$i['configured']));
@@ -351,8 +365,16 @@ class PlatformHealthService
                 'قرار منك: لو عايز العملاء في مصر يدفعوا أونلاين حط مفاتيح Paymob في الأدمن ← التكاملات. لو مش عايزه دلوقتي سيبه وماتعملش حاجة.');
         }
         if ($broken) {
-            $checks[] = $this->c('integrations_broken', 'اختبار التكاملات', 'fail', 'بيفشل: ' . implode('، ', array_column($broken, 'label')),
-                'افتح التكامل ودوس "اختبار الاتصال" عشان تشوف السبب.');
+            $lines = [];
+            $steps = [];
+            foreach ($broken as $b) {
+                $lines[] = self::brokenLine($b);
+                if (!empty($b['last_check_hint'])) {
+                    $steps[] = $b['label'] . ': ' . $b['last_check_hint'];
+                }
+            }
+            $checks[] = $this->c('integrations_broken', 'اختبار التكاملات', 'fail', 'بيفشل: ' . implode(' | ', $lines),
+                $steps ? implode(' ', $steps) : 'افتح التكامل ودوس "اختبار الاتصال" عشان تشوف السبب.');
         } elseif ($last) {
             $checks[] = $this->c('integrations_broken', 'اختبار التكاملات', 'ok', 'آخر اختبار تلقائي نجح لكل التكاملات المتظبطة');
         } else {
@@ -360,6 +382,41 @@ class PlatformHealthService
                 'بيتعمل كل 6 ساعات من مهمة admin_watchdog (لازم المنظّم يكون شغّال).');
         }
         return ['title' => 'التكاملات', 'checks' => $checks, 'items' => $items];
+    }
+
+    /** سطر العطل: الاسم + السبب (من غير مفاتيح) + من امتى اتختبر */
+    public static function brokenLine(array $item): string
+    {
+        $msg = trim(IntegrationsController::sanitizeCheckMessage((string) ($item['last_check_message'] ?? '')));
+        if (!empty($item['last_check_hint']) && $msg !== '') {
+            $msg = trim(str_replace((string) $item['last_check_hint'], '', $msg), " -	");
+        }
+        $line = (string) $item['label'];
+        if ($msg !== '') {
+            $line .= ': ' . mb_substr($msg, 0, 220);
+        }
+        $ago = self::agoAr((string) ($item['last_checked_at'] ?? ''));
+        return $ago !== '' ? $line . ' (آخر اختبار ' . $ago . ')' : $line;
+    }
+
+    /** "منذ 3 ساعات" */
+    public static function agoAr(string $datetime, ?int $now = null): string
+    {
+        $t = $datetime !== '' ? strtotime($datetime) : false;
+        if (!$t) {
+            return '';
+        }
+        $d = max(0, ($now ?? time()) - $t);
+        if ($d < 90) {
+            return 'منذ لحظات';
+        }
+        if ($d < 3600) {
+            return 'منذ ' . (int) round($d / 60) . ' دقيقة';
+        }
+        if ($d < 86400) {
+            return 'منذ ' . (int) round($d / 3600) . ' ساعة';
+        }
+        return 'منذ ' . (int) round($d / 86400) . ' يوم';
     }
 
     // ------------------------------------------------------------------ البريد
