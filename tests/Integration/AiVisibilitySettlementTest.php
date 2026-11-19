@@ -34,6 +34,8 @@ final class AiVisibilitySettlementTest extends TestCase
             VALUES (" . self::PLAN . ",'zz-geo-settlement_monthly','Geo settlement',10,'USD','monthly',0,0,0,'{\"ai_visibility\":10,\"seo_markets\":1}',1,999)");
         $this->pdo->exec("INSERT INTO subscriptions(user_id,plan_id,status,price,currency,current_period_start,current_period_end,start_date,expiry_date)
             VALUES (" . self::USER . ',' . self::PLAN . ",'active',10,'USD',DATE_SUB(NOW(),INTERVAL 1 DAY),DATE_ADD(NOW(),INTERVAL 30 DAY),DATE_SUB(NOW(),INTERVAL 1 DAY),DATE_ADD(NOW(),INTERVAL 30 DAY))");
+        // الـ bootstrap بيعيد AUTO_INCREMENT للمواقع، فالـ id الجديد ممكن يطابق موقع قديم سابه اختبار تاني بصف seo_markets يتيم (مفتاح market فريد)
+        $this->pdo->exec('DELETE FROM seo_markets WHERE website_id=' . $this->website);
         $this->pdo->exec("INSERT INTO seo_markets(website_id,location_code,language_code,label,is_primary) VALUES ({$this->website},2840,'en','US English',1)");
         $this->market = (int) $this->pdo->lastInsertId();
         $facts = json_encode(['business_name' => 'Unique Tours', 'source_site_url' => 'https://unique.example'], JSON_THROW_ON_ERROR);
