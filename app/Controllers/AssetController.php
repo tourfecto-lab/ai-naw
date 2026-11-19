@@ -26,7 +26,7 @@ class AssetController extends Controller
     public function serve(array $params): array
     {
         $relative = $params['path'] ?? '';
-        return $this->serveFile(dirname(__DIR__, 2) . '/public_html/assets/' . $relative);
+        return $this->serveFile(dirname(__DIR__, 2) . '/public_html/assets/' . $relative, null, dirname(__DIR__, 2) . '/public_html/assets');
     }
 
     /** GET /i18n-dict?lang=ar&v=<mtime>&s=<0|1> - قاموس الترجمة كملف قابل للتخزين بدل حقنه في كل صفحة */
@@ -82,24 +82,29 @@ class AssetController extends Controller
     public function wellKnown(array $params): array
     {
         $relative = $params['path'] ?? '';
-        return $this->serveFile(dirname(__DIR__, 2) . '/public_html/.well-known/' . $relative);
+        return $this->serveFile(dirname(__DIR__, 2) . '/public_html/.well-known/' . $relative, null, dirname(__DIR__, 2) . '/public_html/.well-known');
     }
 
     /**
      * يخدم الملف مباشرة إن وُجد، أو يرجع 404
      */
-    private function serveFile(string $path, ?string $forceMime = null): array
+    private function serveFile(string $path, ?string $forceMime = null, ?string $baseDir = null): array
     {
-        $realBase = realpath(dirname(__DIR__, 2) . '/public_html');
+        $realBase = realpath($baseDir ?? (dirname(__DIR__, 2) . '/public_html'));
         $realPath = realpath($path);
 
         // منع الخروج خارج مجلد public_html (Path Traversal)
-        if (!$realPath || !$realBase || strpos($realPath, $realBase) !== 0 || !is_file($realPath)) {
+        if (!$realPath || !$realBase || strpos($realPath, $realBase . DIRECTORY_SEPARATOR) !== 0 && $realPath !== $realBase || !is_file($realPath)) {
             return $this->error('الملف غير موجود', 404);
         }
 
         $ext = strtolower(pathinfo($realPath, PATHINFO_EXTENSION));
-        $mime = $forceMime ?? (self::MIME_TYPES[$ext] ?? 'application/octet-stream');
+        // لا نخدم كود PHP/ملفات إعدادات أبدًا؛ الملفات المجهولة من /assets بس الأنواع المعروفة
+        if ($forceMime === null && $baseDir !== null && substr($baseDir, -7) === '/assets' && !isset(self::MIME_TYPES[$ext]) && !in_array($ext, ['json', 'txt', 'map', 'webmanifest'], true)) {
+            return $this->error('الملف غير موجود', 404);
+        }
+        $mime = $forceMime ?? (self::MIME_TYPES[$ext] ?? ($ext === 'json' || $ext === 'map' || $ext === 'webmanifest' ? 'application/json' : 'text/plain'));
+        header('X-Content-Type-Options: nosniff');
 
         header('Content-Type: ' . $mime);
         header('Content-Length: ' . filesize($realPath));

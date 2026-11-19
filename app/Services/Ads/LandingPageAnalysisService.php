@@ -111,20 +111,17 @@ PROMPT;
             return null;
         }
 
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
+        // SSRF: رابط صفحة الهبوط جاي من العميل - SafeHttp بيمنع العناوين الداخلية وبيفحص كل redirect
+        $r = SafeHttp::exec($url, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => self::FETCH_TIMEOUT,
             CURLOPT_CONNECTTIMEOUT => 8,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_MAXREDIRS => 3,
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; TourfectoBot/2.0; +https://tourfecto.com/bot)',
             CURLOPT_HTTPHEADER => ['Accept: text/html,application/xhtml+xml'],
-        ]);
-        $body = curl_exec($ch);
-        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        ], 3);
+        $body = $r['response'];
+        $httpCode = (int) $r['code'];
 
         if ($body === false || $httpCode < 200 || $httpCode >= 400) {
             return null;

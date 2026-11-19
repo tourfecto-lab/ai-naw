@@ -51,6 +51,10 @@ class SiteLogoUploadHandler
             if ($content === false || stripos($content, '<svg') === false) {
                 return ['success' => false, 'error' => 'الملف ده مش SVG صالح'];
             }
+            // XSS مخزّن: الـ SVG بيتخدم من نفس الدومين، فأي <script> أو onload أو javascript: جواه بيتنفّذ لما حد يفتح الرابط
+            if (!self::svgIsSafe($content)) {
+                return ['success' => false, 'error' => 'الـ SVG فيه كود نشط (سكربت/أحداث/روابط خارجية) - صدّره كصورة عادية أو نضّفه'];
+            }
         } else {
             $imageInfo = @getimagesize($file['tmp_name']);
             if ($imageInfo === false || !in_array($mimeType, $this->allowedTypes, true)) {
@@ -90,6 +94,30 @@ class SiteLogoUploadHandler
         }
 
         return ['success' => true, 'url' => '/uploads/branding/' . $filename];
+    }
+
+    /** true لو الـ SVG سلبي (رسم بس): مفيش سكربت/أحداث/عناصر مضمّنة/روابط javascript أو data/خارجية/DOCTYPE-ENTITY */
+    public static function svgIsSafe(string $svg): bool
+    {
+        $s = html_entity_decode(preg_replace('/\s+/', ' ', $svg) ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        if (preg_match('/<!\s*(DOCTYPE|ENTITY)|<\?xml-stylesheet|<\s*\/?\s*(script|foreignObject|iframe|embed|object|audio|video|animate|set|handler|listener)\b/i', $s)) {
+            return false;
+        }
+        if (preg_match('/[\s\/"\']on[a-z]+\s*=/i', $s)) {
+            return false;
+        }
+        if (preg_match('/(java|vb)script\s*:|data\s*:\s*text\/html|@import|expression\s*\(/i', $s)) {
+            return false;
+        }
+        // أي href/src لازم يكون مرجع داخلي (#id) أو data:image
+        if (preg_match_all('/(?:xlink:)?(?:href|src)\s*=\s*["\']?\s*([^"\'\s>]*)/i', $s, $m)) {
+            foreach ($m[1] as $ref) {
+                if ($ref !== '' && $ref[0] !== '#' && !preg_match('/^data:image\/(png|jpe?g|gif|webp);/i', $ref)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private function saveResized(string $tmpPath, string $destPath, string $extension, array $imageInfo): bool

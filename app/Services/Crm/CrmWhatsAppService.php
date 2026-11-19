@@ -45,7 +45,7 @@ class CrmWhatsAppService
     public function verifyWebhook(?string $mode, ?string $token, ?string $challenge): ?string
     {
         $expectedToken = $this->settings->get('crm_whatsapp_webhook_verify_token', '');
-        if ($mode === 'subscribe' && $expectedToken !== '' && $token === $expectedToken) {
+        if ($mode === 'subscribe' && $expectedToken !== '' && is_string($token) && hash_equals((string) $expectedToken, $token)) {
             return $challenge;
         }
         return null;

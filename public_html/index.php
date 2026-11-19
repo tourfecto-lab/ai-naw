@@ -752,6 +752,10 @@ if (file_exists(APP_PATH . '/Config/third_party.php')) {
 // ============================================
 // 5. بدء الجلسة (Session)
 // ============================================
+// خلف بروكسي: نعرف إن الزائر على https عشان كوكي الجلسة تتبعت Secure وHSTS يتفعّل (بيثق في X-Forwarded-Proto من بروكسي محلي بس)
+if (class_exists('HttpsDetector')) {
+    HttpsDetector::normalize($_SERVER);
+}
 if (session_status() === PHP_SESSION_NONE) {
     if (!is_dir(TOURFECTO_STORAGE . '/sessions')) {
         @mkdir(TOURFECTO_STORAGE . '/sessions', 0755, true);

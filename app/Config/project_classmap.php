@@ -822,6 +822,7 @@ return [
     'RuntimeHealthService' => dirname(__DIR__,2).'/app/Services/RuntimeHealthService.php',
     'SaasMetricsService' => dirname(__DIR__,2).'/app/Services/Admin/SaasMetricsService.php',
     'SafeHttp' => dirname(__DIR__,2).'/app/Security/SafeHttp.php',
+    'HttpsDetector' => dirname(__DIR__,2).'/app/Security/HttpsDetector.php',
     'SchemaUpdater' => dirname(__DIR__,2).'/app/Services/Admin/SchemaUpdater.php',
     'SearchConsoleController' => dirname(__DIR__,2).'/app/Controllers/SearchConsoleController.php',
     'SemanticCache' => dirname(__DIR__,2).'/app/Services/AI/SemanticCache.php',
