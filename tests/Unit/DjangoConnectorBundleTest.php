@@ -109,7 +109,9 @@ final class DjangoConnectorBundleTest extends TestCase
     {
         unlink($this->source . '/tourfecto_connector/apps.py');
         file_put_contents($this->source . '/private-secret', 'must never be packaged');
-        symlink($this->source . '/private-secret', $this->source . '/tourfecto_connector/apps.py');
+        if (!@symlink($this->source . '/private-secret', $this->source . '/tourfecto_connector/apps.py')) {
+            $this->markTestSkipped('symlink() غير مسموح هنا (ويندوز من غير صلاحية Developer Mode/admin)');
+        }
         $this->expectException(RuntimeException::class);
         $this->files();
     }
@@ -117,7 +119,9 @@ final class DjangoConnectorBundleTest extends TestCase
     public function testSymlinkedParentDirectoryIsRejectedEvenIfItsTargetRemainsInsideThePackage(): void
     {
         rename($this->source . '/tourfecto_connector/management', $this->source . '/actual-management');
-        symlink($this->source . '/actual-management', $this->source . '/tourfecto_connector/management');
+        if (!@symlink($this->source . '/actual-management', $this->source . '/tourfecto_connector/management')) {
+            $this->markTestSkipped('symlink() غير مسموح هنا (ويندوز من غير صلاحية Developer Mode/admin)');
+        }
         $this->expectException(RuntimeException::class);
         $this->files();
     }

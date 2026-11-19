@@ -21,6 +21,8 @@ final class SiteScanLeadTest extends TestCase
         } catch (Throwable $e) {
             $this->markTestSkipped('DB غير متاحة: ' . $e->getMessage());
         }
+        // الخدمة بتنشئ جداولها أول ما تتبني؛ من غير كده clean() بيفشل لو الاختبار ده أول واحد يلمس platform_leads
+        $this->svc();
         $this->clean();
     }
 

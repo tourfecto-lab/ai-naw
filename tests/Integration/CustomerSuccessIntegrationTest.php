@@ -67,8 +67,13 @@ final class CustomerSuccessIntegrationTest extends TestCase
         foreach (['funnel', 'payments', 'renewals', 'cancellations', 'support', 'opportunities', 'services', 'forecast'] as $k) $this->assertNotNull($r[$k], $k . ' should load on the real schema');
 
         $this->assertSame($before['funnel']['stages']['signed_up'] + 2, $r['funnel']['stages']['signed_up']);
-        $stuck = array_column($r['funnel']['stuck'], 'next_step', 'user_id');
-        $this->assertSame('website', $stuck[self::NEW_USER] ?? null, 'new customer without a website is stuck at step 1');
+        // التقرير بيعرض أول 50 عميل واقف بس (array_slice)، فلو القاعدة فيها عملاء كتير قبل الاختبار ممكن المستخدم المزروع ما يظهرش في القايمة؛
+        // العدّاد stuck_count مش متقيّد، فنتأكد منه دايمًا، ونتأكد من القايمة نفسها بس لو مش مقصوصة.
+        $this->assertSame(($before['funnel']['stuck_count'] ?? 0) + 2, $r['funnel']['stuck_count'], 'both seeded customers (no connected channel yet) are counted as stuck');
+        if ($r['funnel']['stuck_count'] <= 50) {
+            $stuck = array_column($r['funnel']['stuck'], 'next_step', 'user_id');
+            $this->assertSame('website', $stuck[self::NEW_USER] ?? null, 'new customer without a website is stuck at step 1');
+        }
         $this->assertSame(($before['payments']['by_status']['failed']['count'] ?? 0) + 2, $r['payments']['by_status']['failed']['count']);
         $this->assertSame($before['renewals']['cancelling'] + 1, $r['renewals']['cancelling']);
         $this->assertSame($before['support']['unanswered'] + 3, $r['support']['unanswered']);

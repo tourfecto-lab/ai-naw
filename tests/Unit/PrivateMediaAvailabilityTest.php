@@ -1,6 +1,11 @@
 <?php
 use PHPUnit\Framework\TestCase;
 
+// PrivateMedia/GeneratedMediaFiles بيستخدموا ROOT_PATH؛ لو الملف ده اتشغّل لوحده (--testsuite Unit) ممكن ما يكونش متعرّف
+if (!defined('ROOT_PATH')) {
+    define('ROOT_PATH', dirname(__DIR__, 2));
+}
+
 /** ملف النتيجة لازم يكون موجود على قرص السيرفر قبل "مكتملة"، والواجهة تعرف لو الملف ناقص. */
 class PrivateMediaAvailabilityTest extends TestCase
 {

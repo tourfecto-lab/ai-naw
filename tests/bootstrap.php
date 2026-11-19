@@ -12,6 +12,11 @@
 // 1. تعريف ثوابت الاختبار
 // ============================================
 define('TOURFECTO_ROOT', dirname(__DIR__));
+// ثابت ROOT_PATH لازم يكون نفس القيمة في كل التشغيلات: أول ملف اختبار بيتحمّل كان بيحدد قيمته (ترتيب التحميل/الفلتر)،
+// وده كان بيخلّي require_once(ROOT_PATH.'/app/...') يفشل لو اتحدد على مجلد temp.
+if (!defined('ROOT_PATH')) {
+    define('ROOT_PATH', TOURFECTO_ROOT);
+}
 define('TOURFECTO_APP', TOURFECTO_ROOT . '/app');
 define('TOURFECTO_STORAGE', TOURFECTO_ROOT . '/storage');
 define('TOURFECTO_TESTS', __DIR__);
@@ -158,6 +163,7 @@ require_once TOURFECTO_APP . '/Exceptions/ValidationException.php';
 // 10. تحميل بيانات الاختبار (Fixtures)
 // ============================================
 require_once TOURFECTO_TESTS . '/Fixtures/FixtureLoader.php';
+require_once TOURFECTO_TESTS . '/Support/GlobalState.php';
 
 // ============================================
 // 11. إنشاء مجلدات الاختبار

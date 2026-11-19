@@ -73,14 +73,84 @@ class FixtureLoader
         ];
 
         foreach ($tables as $table) {
-            $sql = "DELETE FROM {$table} WHERE id > 0";
-            $this->db->query($sql);
+            $this->deleteAllRows($table);
 
             $sql = "ALTER TABLE {$table} AUTO_INCREMENT = 1";
             $this->db->query($sql);
         }
 
+        // سجل تكلفة المنصة (CostGuard): الاختبارات اللي بتسجّل صرف (voice/video/places...) بتزوّده في الشهر الحالي على قاعدة الاختبار،
+        // ومع تكرار التشغيل بيوصل لميزانية المزوّد الافتراضية فاختبارات تانية (زي GeminiOmniClientTest) بتتحجب بـ platform_budget.
+        // بنصفّره مع كل تشغيل (ده bootstrap قاعدة اختبار فقط).
+        foreach (['cost_ledger', 'cost_monthly', 'cost_guard_events'] as $costTable) {
+            try {
+                $this->db->query("DELETE FROM {$costTable}");
+            } catch (Throwable $e) {
+                // الجدول ممكن يكون لسه ما اتعملش
+            }
+        }
+        try {
+            $this->db->query("DELETE FROM system_settings WHERE setting_key LIKE 'cost\\_%'");
+        } catch (Throwable $e) {
+        }
+
         echo "🧹 Database cleaned\n";
+    }
+
+    /**
+     * يمسح كل صفوف الجدول؛ لو فشل بسبب مفتاح أجنبي RESTRICT (زي
+     * bookings.product_id -> crm_products اللي بتتحذف بالـ CASCADE من websites)
+     * بيمسح الجداول الابنة اللي بتمنع الحذف الأول (بشكل تكراري) وبعدين يعيد المحاولة.
+     * ده بيخلّي تنظيف الـ fixtures شغال حتى لو اختبار سابق سابب حجوزات/منتجات.
+     */
+    private function deleteAllRows(string $table, int $depth = 0): void
+    {
+        try {
+            $this->db->query("DELETE FROM {$table} WHERE id > 0");
+            return;
+        } catch (Throwable $e) {
+            if ($depth > 6) {
+                throw $e;
+            }
+        }
+        // كل الجداول اللي ليها FK بتشاور على $table أو على جداول بتتحذف بالـ CASCADE منه
+        $children = $this->db->query(
+            "SELECT DISTINCT kcu.TABLE_NAME AS t
+               FROM information_schema.KEY_COLUMN_USAGE kcu
+               JOIN information_schema.REFERENTIAL_CONSTRAINTS rc
+                 ON rc.CONSTRAINT_SCHEMA = kcu.CONSTRAINT_SCHEMA AND rc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME
+              WHERE kcu.REFERENCED_TABLE_SCHEMA = DATABASE()
+                AND kcu.TABLE_SCHEMA = DATABASE()
+                AND kcu.REFERENCED_TABLE_NAME = ?
+                AND kcu.TABLE_NAME <> ?",
+            [$table, $table]
+        ) ?: [];
+        foreach ($children as $row) {
+            $this->clearTable((string) $row['t'], $depth + 1);
+        }
+        $this->db->query("DELETE FROM {$table} WHERE id > 0");
+    }
+
+    private function clearTable(string $table, int $depth): void
+    {
+        try {
+            $this->db->query("DELETE FROM `{$table}`");
+            return;
+        } catch (Throwable $e) {
+            if ($depth > 6) {
+                throw $e;
+            }
+        }
+        $children = $this->db->query(
+            "SELECT DISTINCT TABLE_NAME AS t FROM information_schema.KEY_COLUMN_USAGE
+              WHERE REFERENCED_TABLE_SCHEMA = DATABASE() AND TABLE_SCHEMA = DATABASE()
+                AND REFERENCED_TABLE_NAME = ? AND TABLE_NAME <> ?",
+            [$table, $table]
+        ) ?: [];
+        foreach ($children as $row) {
+            $this->clearTable((string) $row['t'], $depth + 1);
+        }
+        $this->db->query("DELETE FROM `{$table}`");
     }
 
     /**

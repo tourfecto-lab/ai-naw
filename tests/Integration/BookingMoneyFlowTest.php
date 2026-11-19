@@ -15,19 +15,14 @@ final class BookingMoneyFlowTest extends TestCase
     private const OTHER_PRODUCT = 999813;
 
     private ?Database $db = null;
-    private array $savedSession = [];
-    private array $savedServer = [];
-    private array $savedPost = [];
-    private array $savedGet = [];
+    private ?array $globalSnap = null;
     private int $seq = 0;
-
-    private string $savedTz;
 
     protected function setUp(): void
     {
         // الخدمة بتحسب «النهارده» بتوقيت صاحب النشاط (القاهرة)؛ لازم date() في الاختبار يبقى بنفس التوقيت وإلا الاختبار بيفشل بعد منتصف الليل بالقاهرة
-        $this->savedTz = date_default_timezone_get();
-        date_default_timezone_set('Africa/Cairo');
+        $this->globalSnap = GlobalState::snapshot();
+        GlobalState::useTimezone('Africa/Cairo');
         try {
             $this->db = Database::getInstance();
             $need = $this->db->query("SELECT COUNT(*) c FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('bookings','booking_money_events','booking_cancellations','booking_money_plans','booking_product_money_settings','payment_transactions','refunds','booking_payment_links')")[0]['c'] ?? 0;
@@ -37,10 +32,6 @@ final class BookingMoneyFlowTest extends TestCase
         if ((int) $need < 8) {
             $this->markTestSkipped('booking money migration not applied');
         }
-        $this->savedSession = $_SESSION ?? [];
-        $this->savedServer = $_SERVER;
-        $this->savedPost = $_POST;
-        $this->savedGet = $_GET;
         $this->cleanup();
         $this->db->exec("INSERT INTO users (id, email, password, company_name, created_at) VALUES (?, 'bm-owner@tourfecto.test', 'x', 'Money Co', NOW()), (?, 'bm-other@tourfecto.test', 'x', 'Other Co', NOW())", [self::OWNER, self::OTHER]);
         $this->db->exec("INSERT INTO crm_products (id, user_id, name, sku, price, currency, is_active) VALUES (?, ?, 'Trip A', 'BM-A', 100.00, 'USD', 1), (?, ?, 'Trip B', 'BM-B', 100.00, 'USD', 1)", [self::PRODUCT, self::OWNER, self::OTHER_PRODUCT, self::OTHER]);
@@ -48,13 +39,8 @@ final class BookingMoneyFlowTest extends TestCase
 
     protected function tearDown(): void
     {
-        if (isset($this->savedTz)) { date_default_timezone_set($this->savedTz); }
-        if ($this->db === null) { return; }
-        $this->cleanup();
-        $_SESSION = $this->savedSession;
-        $_SERVER = $this->savedServer;
-        $_POST = $this->savedPost;
-        $_GET = $this->savedGet;
+        if ($this->db !== null) { $this->cleanup(); }
+        if ($this->globalSnap !== null) { GlobalState::restore($this->globalSnap); }
     }
 
     private function cleanup(): void

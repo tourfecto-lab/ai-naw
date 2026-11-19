@@ -30,7 +30,7 @@ final class ClientUrlSsrfGuardTest extends TestCase
 
     public function testGhostHostOnPrivateAddressIsBlocked(): void
     {
-        $r = (new CmsPublisher())->ghostTest('169.254.169.254', 'abc:def');
+        $r = (new CmsPublisher())->ghostTest('169.254.169.254', 'abc:deadbeef');
         $this->assertFalse($r['success']);
         $this->assertStringContainsString('blocked', (string) $r['error']);
     }

@@ -154,3 +154,4 @@ storage/logs/.log-repeat-state.json
 
 # quarantined files (CleanupService) stay on the server only
 /storage/quarantine/
+tmp-test-logs/
