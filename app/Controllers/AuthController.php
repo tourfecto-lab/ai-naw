@@ -2029,6 +2029,11 @@ HTML;
                         window.location.href = '/login/2fa' + (REDIRECT_PATH && REDIRECT_PATH !== '/dashboard' ? '?redirect=' + encodeURIComponent(REDIRECT_PATH) : '');
                         return;
                     }
+                    // لو توثيق الموبايل مفعّل والرقم لسه مش موثّق: نفتح تنبيه غير مانع في الصفحة الجاية
+                    try {
+                        const po = result.data && result.data.user && result.data.user.phone_otp;
+                        if (po && po.enabled && !po.verified && result.data.user.phone) { sessionStorage.setItem('tf_otp_prompt', '1'); }
+                    } catch (e) {}
                     // «معنديش موقع» في التسجيل الذكي ← منشئ المواقع مباشرة
                     window.location.href = window.OB_NO_SITE ? '/dashboard?skip_onboarding=1&next=%2Fwebsite-builder' : REDIRECT_PATH;
                     return;

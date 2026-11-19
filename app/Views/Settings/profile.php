@@ -28,7 +28,7 @@ return <<<HTML
                 <div class="p-kv"><span class="k">{$tAccountStatus}</span><span class="v"><span class="p-badge status-{$accountStatusRaw}">{$accountStatus}</span></span></div>
                 <div class="p-kv"><span class="k">{$tMemberSince}</span><span class="v">{$memberSince}</span></div>
                 <div class="p-kv"><span class="k">{$tLastLogin}</span><span class="v">{$lastLogin}</span></div>
-            </div>
+            </div>{$otpPhoneCard}
 
             <div class="p-card" style="margin-top:16px;">
                 <div class="p-card-head"><h3>{$tEditData}</h3></div>
@@ -67,7 +67,7 @@ return <<<HTML
                         <div class="form-group">
                             <label class="form-label" for="phone">{$tPhone}</label>
                             <input type="text" id="phone" name="phone" class="form-control" value="{$phone}" maxlength="20" aria-describedby="err_phone">
-                            <p class="field-error" id="err_phone" role="alert"></p>
+                            <p class="field-error" id="err_phone" role="alert"></p>{$otpPhoneBadge}
                         </div>
                         <div class="form-group">
                             <label class="form-label" for="country_code">{$tCountryCode}</label>

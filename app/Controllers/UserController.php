@@ -715,6 +715,16 @@ JS;
         // Phase 12 (Scoped CSRF): التوكن اللي بيتبعت مع كل طلب JSON من
         // أي تاب في الصفحة - بيتبني فوق كائن Csrf الموجود بالفعل.
         $csrfToken = class_exists('Csrf') ? Csrf::token() : '';
+        // توثيق الموبايل (OTP): فاضيين تمامًا لو الميزة مقفولة (otp_enabled=0) أو الجداول ماتطبقتش
+        $otpPhoneCard = '';
+        $otpPhoneBadge = '';
+        try {
+            if (class_exists('OtpUi')) {
+                $otpPhoneCard = OtpUi::card($data, $csrfToken);
+                $otpPhoneBadge = OtpUi::badge($data, (string) ($data['phone'] ?? ''));
+            }
+        } catch (Throwable $e) {
+        }
 
         // Phase 16A (API Key Scopes): صفّ من checkbox لكل صلاحية مدعومة.
         // كلها متحددة افتراضيًا عشان المستخدم يظبطها زي ما يحب (GitHub

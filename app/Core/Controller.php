@@ -1026,7 +1026,16 @@ abstract class Controller
         if ($verifyBanner === '' && ($_GET['verified'] ?? '') === '1') {
             $verifyBanner = '<div role="status" style="margin:0 0 16px;padding:12px 16px;border-radius:12px;background:rgba(14,159,110,.12);border:1px solid rgba(14,159,110,.4);font-size:14px">✅ تم تأكيد بريدك الإلكتروني بنجاح.</div>';
         }
-        $bodyHtml = $verifyBanner . $bodyHtml;
+        // تنبيه توثيق الموبايل بعد التسجيل (غير مانع؛ فاضي لو OTP مقفول)
+        $otpPrompt = '';
+        try {
+            if (!empty($this->user['id']) && class_exists('OtpUi')) {
+                $otpPrompt = OtpUi::signupPrompt($this->user);
+            }
+        } catch (Throwable $e) {
+            $otpPrompt = '';
+        }
+        $bodyHtml = $otpPrompt . $verifyBanner . $bodyHtml;
 
         // عملة النشاط (مركز الأعمال) للأرقام المالية في الصفحات - بدل $ ثابتة
         $tfCurrency = 'USD';

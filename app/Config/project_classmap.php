@@ -1174,6 +1174,7 @@ return [
     'OtpPolicy' => dirname(__DIR__,2).'/app/Services/Otp/OtpPolicy.php',
     'PhoneNumber' => dirname(__DIR__,2).'/app/Services/Otp/PhoneNumber.php',
     'OtpService' => dirname(__DIR__,2).'/app/Services/Otp/OtpService.php',
+    'OtpUi' => dirname(__DIR__,2).'/app/Services/Otp/OtpUi.php',
     'LogProvider' => dirname(__DIR__,2).'/app/Services/Otp/LogProvider.php',
     'TwilioVerifyProvider' => dirname(__DIR__,2).'/app/Services/Otp/TwilioVerifyProvider.php',
     'VonageProvider' => dirname(__DIR__,2).'/app/Services/Otp/VonageProvider.php',
