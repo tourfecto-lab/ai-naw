@@ -6,8 +6,9 @@
  *
  * نقطة الدخول العامة (من غير AuthMiddleware) اللي بتخدم صفحة موقع خارجي
  * مربوط بالمنصة بعد إعادة كتابتها Server-Side. العميل بيشير DNS بتاعه
- * (CNAME) ناحية سيرفرنا، أو بيستخدم مسار الاختبار /s/{token}/...، والروبت
- * أو الزائر بيشوف النسخة المحسّنة مباشرة - مش مجرد حقن مؤقت بالـ embed.js.
+ * (CNAME) ناحية سيرفرنا، والروبت أو الزائر بيشوف النسخة المحسّنة مباشرة -
+ * مش مجرد حقن مؤقت بالـ embed.js. وضع CNAME بيخدم بس المواقع المتحقق من ملكيتها.
+ * مسار /s/{token}/... معاينة لصاحب الموقع المسجّل دخول بس (معزولة بـ CSP sandbox).
  *
  * ده الجزء اللي بيحوّل "التنفيذ التلقائي" لشيء محركات البحث (جوجل/بينج/
  * ChatGPT/Perplexity) تشوفه فعليًا وقت الزحف، مش بس المتصفح.
@@ -15,12 +16,19 @@
 class SeoProxyController extends Controller
 {
     /**
-     * GET /s/{token}[/{path}...]  (عام - بدون AuthMiddleware)
+     * GET /s/{token}[/{path}...]: معاينة لصاحب الموقع المسجّل دخول بس.
      * بيسحب المسار الحقيقي من REQUEST_URI لأنه ممكن يكون متعدد المقاطع
      * (المسار بيوصلنا عبر Passthrough في index.php مش عبر Router عادي).
+     *
+     * المسار ده بيعرض HTML وسكربتات موقع العميل على دومين المنصة، فكل رد بيتعزل
+     * في origin معزول (CSP sandbox) فسكربتات الموقع ما تقدرش تلمس جلسة المنصة،
+     * وما بيتفهرسش ولا بيتكاش في كاش مشترك.
      */
     public function serve(array $params = []): void
     {
+        foreach (self::previewHeaders() as $line) {
+            header($line);
+        }
         $token = (string) ($params['token'] ?? '');
         if ($token === '' || !preg_match('/^emb_[a-f0-9]{24}$/', $token)) {
             http_response_code(400);
@@ -36,6 +44,17 @@ class SeoProxyController extends Controller
             exit;
         }
 
+        if (!$this->isAuthenticated() || (int) ($this->user['id'] ?? 0) <= 0) {
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=utf-8');
+            echo SeoProxyService::PREVIEW_UNAVAILABLE;
+            exit;
+        }
+        // جلب الأصل ممكن ياخد ثواني: نفك قفل الجلسة عشان باقي صفحات المنصة ما تستناش
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+
         $requestTarget = (string) ($_SERVER['REQUEST_URI'] ?? '/');
         $requestPath = parse_url($requestTarget, PHP_URL_PATH) ?: '/';
         $prefix = '/s/' . $token;
@@ -49,8 +68,8 @@ class SeoProxyController extends Controller
 
         try {
             $service = new SeoProxyService($this->db);
-            $result = $service->render($token, $path);
-        } catch (Exception $e) {
+            $result = $service->render($token, $path, (int) $this->user['id']);
+        } catch (Throwable $e) {
             Logger::error('SeoProxy Serve Error', ['message' => $e->getMessage()]);
             http_response_code(500);
             header('Content-Type: text/plain; charset=utf-8');
@@ -66,10 +85,26 @@ class SeoProxyController extends Controller
             if (str_starts_with($location,'/') && !str_starts_with($location,'//')) $location=$prefix.$location;
             header('Location: '.$location);
         }
-        // الأخطاء ما تتكاشيش على الـ CDN/المتصفح (رسالة الـ timeout كانت بتفضل 5 دقايق بعد الإصلاح)
-        header(((int) ($result['status'] ?? 200)) === 200 ? 'Cache-Control: public, max-age=60, s-maxage=300' : 'Cache-Control: no-store');
+        // Cache-Control: private, no-store من previewHeaders(): المعاينة مربوطة بجلسة صاحبها
         echo $result['body'];
         exit;
+    }
+
+    /**
+     * رؤوس كل ردود /s/ (حتى الأخطاء). sandbox من غير allow-same-origin بيخلّي الصفحة
+     * في origin معزول: سكربتات موقع العميل بتشتغل للمعاينة لكن من غير كوكيز المنصة
+     * ولا قراءة أي API بتاعها. بيستبدل CSP العام بتاع المنصة للرد ده بس.
+     * @return string[]
+     */
+    public static function previewHeaders(): array
+    {
+        return [
+            "Content-Security-Policy: sandbox allow-scripts allow-popups; frame-ancestors 'self'",
+            'X-Robots-Tag: noindex, nofollow, noarchive',
+            'Cache-Control: private, no-store',
+            'Vary: Cookie',
+            'Referrer-Policy: no-referrer',
+        ];
     }
 
     /**
@@ -90,7 +125,7 @@ class SeoProxyController extends Controller
         try {
             $service = new SeoProxyService($this->db);
             return $service->findByHost($host) !== null;
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             Logger::error('SeoProxy CNAME Check Error', ['host' => $host, 'message' => $e->getMessage()]);
             return false;
         }
@@ -122,7 +157,7 @@ class SeoProxyController extends Controller
                 exit;
             }
             $result = $service->renderSite($site, $requestPath);
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             Logger::error('SeoProxy CNAME Error', ['host' => $host, 'message' => $e->getMessage()]);
             http_response_code(500);
             header('Content-Type: text/plain; charset=utf-8');

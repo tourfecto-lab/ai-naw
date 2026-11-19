@@ -26,22 +26,28 @@ class SeoProxyService
         $this->transport = $transport;
     }
 
+    /** Same reply for an unknown token and for a site owned by someone else, so the token's validity is not revealed. */
+    public const PREVIEW_UNAVAILABLE = 'Tourfecto proxy preview: sign in with the account that owns this connected site.';
+
     /**
-     * عرض صفحة موقع مربوط بالمنصة بعد إعادة كتابتها Server-Side.
+     * معاينة /s/{token}: صفحة موقع العميل بعد إعادة كتابتها، لصاحب الموقع بس.
+     * المسار ده بيعرض HTML العميل على دومين المنصة نفسه، فلو كان عام كان أي حساب
+     * يقدر يخدم سكربت بتاعه من tourfecto.pro (نفس origin لوحة التحكم).
      *
-     * @param string $embedToken توكن السكربت العام (من connectWebsite)
-     * @param string $path المسار المطلوب (افتراضي '/')
+     * @param string $embedToken توكن الموقع (من connectWebsite)
+     * @param string $path المسار المطلوب
+     * @param int $ownerId المستخدم المسجّل دخول؛ لازم يكون صاحب الموقع
      * @return array ['status'=>int, 'content_type'=>string, 'body'=>string]
      */
-    public function render(string $embedToken, string $path = '/'): array
+    public function render(string $embedToken, string $path, int $ownerId): array
     {
-        $sites = $this->db->query(
+        $sites = $ownerId > 0 ? $this->db->query(
             "SELECT id, main_url, company_name, auto_pilot_mode, indexnow_key FROM websites
-              WHERE embed_token = ? AND is_connected = 1 LIMIT 1",
-            [$embedToken]
-        );
+              WHERE embed_token = ? AND user_id = ? AND is_connected = 1 LIMIT 1",
+            [$embedToken, $ownerId]
+        ) : [];
         if (empty($sites)) {
-            return ['status' => 404, 'content_type' => 'text/plain', 'body' => 'Tourfecto: site not connected'];
+            return ['status' => 404, 'content_type' => 'text/plain; charset=utf-8', 'body' => self::PREVIEW_UNAVAILABLE];
         }
 
         return $this->renderSite($sites[0], $path);
@@ -208,6 +214,7 @@ class SeoProxyService
         if (($pos = strpos($host, ':')) !== false) {
             $host = substr($host, 0, $pos);
         }
+        $host = rtrim($host, '.');
         if ($host === '') {
             return null;
         }
@@ -216,22 +223,74 @@ class SeoProxyService
             return null;
         }
 
+        // بس المواقع اللي ملكيتها اتأكدت (ملف/meta/DNS TXT/إيميل الدومين/أدمن ووردبريس).
+        // ربط Auto SEO لوحده مش إثبات ملكية: أي حساب كان يقدر يكتب دومين عميل تاني
+        // (أو لاحقة زي com.eg) فيمسك زياراته لو الدومين ده مشاور على سيرفرنا.
         $sites = $this->db->query(
-            "SELECT id, main_url, company_name, auto_pilot_mode, indexnow_key FROM websites WHERE is_connected = 1",
+            "SELECT id, user_id, main_url, company_name, auto_pilot_mode, indexnow_key FROM websites
+              WHERE is_connected = 1 AND is_verified = 1 ORDER BY id ASC",
             []
         );
+        $best = null;
+        $bestLength = -1;
+        $ambiguous = false;
         foreach ($sites as $site) {
-            $domain = strtolower((string) (parse_url((string) $site['main_url'], PHP_URL_HOST) ?? ''));
+            $domain = rtrim(strtolower((string) (parse_url((string) $site['main_url'], PHP_URL_HOST) ?? '')), '.');
             if ($domain === '' || self::isPlatformHost($domain)) {
                 continue;
             }
             // مطابقة مباشرة (www.example.com === www.example.com) أو أي
             // subdomain يشير CNAME لنا (blog.example.com -> example.com).
-            if ($host === $domain || substr($host, -strlen('.' . $domain)) === '.' . $domain) {
-                return $site;
+            if ($host !== $domain && substr($host, -strlen('.' . $domain)) !== '.' . $domain) {
+                continue;
+            }
+            // الأدق يكسب (shop.example.com قبل example.com). نفس الدقة عند حسابين مختلفين = غموض، فما نخدمش حد.
+            $length = strlen($domain);
+            if ($length > $bestLength) {
+                [$best, $bestLength, $ambiguous] = [$site, $length, false];
+            } elseif ($length === $bestLength && (int) $site['user_id'] !== (int) $best['user_id']) {
+                $ambiguous = true;
             }
         }
-        return null;
+        if ($best === null) {
+            return null;
+        }
+        if ($ambiguous) {
+            if (class_exists('Logger')) {
+                Logger::warning('SeoProxy CNAME: host claimed by more than one verified account; not served', ['host' => $host]);
+            }
+            return null;
+        }
+        // دومين متحقق لموقع Website Builder أو وكالة عند حساب تاني ليه توجيهه الخاص؛ ما نسحبوش منه.
+        $owners = $this->verifiedRoutedDomainOwners($host);
+        if ($owners && !in_array((int) $best['user_id'], $owners, true)) {
+            return null;
+        }
+        return $best;
+    }
+
+    /**
+     * أصحاب الدومين ده لو هو دومين متحقق في Website Builder/المدونة المستضافة أو دومين وكالة.
+     * @return int[]
+     */
+    private function verifiedRoutedDomainOwners(string $host): array
+    {
+        $names = array_values(array_unique([$host, preg_replace('/^www\./', '', $host), 'www.' . preg_replace('/^www\./', '', $host)]));
+        $marks = implode(',', array_fill(0, count($names), '?'));
+        $owners = [];
+        foreach ([
+            "SELECT user_id FROM site_custom_domains WHERE state = 'verified' AND domain IN ({$marks})",
+            "SELECT user_id FROM agency_domain_setups WHERE dns_state = 'verified' AND domain IN ({$marks})",
+        ] as $sql) {
+            try {
+                foreach ($this->db->query($sql, $names) as $row) {
+                    $owners[] = (int) $row['user_id'];
+                }
+            } catch (Throwable $e) {
+                // الجدول مش موجود في البيئة دي: مفيش دومينات متحققة نحميها
+            }
+        }
+        return array_values(array_unique($owners));
     }
 
     /** تطبيق إعادة كتابة واحدة على الـ HTML */
