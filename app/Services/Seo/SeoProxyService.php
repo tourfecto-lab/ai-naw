@@ -123,17 +123,38 @@ class SeoProxyService
 
         $homeRows=$this->db->query('SELECT main_url FROM websites WHERE id=?',[$websiteId]);
         $homepage=(string)($homeRows[0]['main_url']??'');
+        $isHomepage = $homepage !== '' && self::sameHomepage($pageUrl, $homepage);
+        // نسخة التجربة بتتختار مرة واحدة لكل حقل في الصفحة (كل اختيار بيتسجل عرض)
+        $variants = [];
+        $variantFor = function (string $field) use (&$variants, $abService, $websiteId, $pageUrl, $userAgent, $isHomepage): ?array {
+            if (!array_key_exists($field, $variants)) {
+                $variants[$field] = $abService->pickVariant($websiteId, $field, $pageUrl, $userAgent, $isHomepage);
+            }
+            return $variants[$field];
+        };
+        $applied = [];
         foreach ($fixes as $fix) {
-            if(in_array($fix['field_name'],['seo_title','seo_description','canonical_url','json_ld','faq_schema','speakable','og_tags'],true)&&($homepage===''||!self::sameHomepage($pageUrl,$homepage)))continue;
+            if(in_array($fix['field_name'],['seo_title','seo_description','canonical_url','json_ld','faq_schema','speakable','og_tags'],true)&&!$isHomepage)continue;
             $field = (string) $fix['field_name'];
             $code  = (string) $fix['injected_code'];
 
-            $variant = $abService->pickVariant($websiteId, $field, $pageUrl, $userAgent);
+            $variant = $variantFor($field);
             if ($variant !== null) {
                 $code = $variant['value'];
             }
 
             $html = $this->applyRewrite($html, $field, $code, $pageUrl, $websiteId);
+            $applied[$field] = true;
+        }
+        // تجربة على صفحة مالهاش إصلاح محفوظ للحقل ده (مثلًا عنوان صفحة رحلة): النسخة بتتطبق برضه
+        foreach ($abService->runningFields($websiteId) as $field) {
+            if (isset($applied[$field])) {
+                continue;
+            }
+            $variant = $variantFor($field);
+            if ($variant !== null) {
+                $html = $this->applyRewrite($html, $field, (string) $variant['value'], $pageUrl, $websiteId);
+            }
         }
 
         $active=CompetitorSiteExecutionService::activePatch($websiteId);

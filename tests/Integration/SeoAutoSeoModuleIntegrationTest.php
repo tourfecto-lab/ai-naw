@@ -593,6 +593,33 @@ final class SeoAutoSeoModuleIntegrationTest extends TestCase
         $this->assertFalse($service->deleteSchedule($wid, $uid, 999999999));
     }
 
+    public function testScheduleCountIsCappedPerWebsite(): void
+    {
+        $service = new SeoScheduledReportService($this->database());
+        $wid = self::$websiteId;
+        $uid = self::$userId;
+        $this->db()->exec('DELETE FROM seo_report_schedules WHERE website_id = ' . (int) $wid);
+
+        $ids = [];
+        for ($i = 0; $i < SeoScheduledReportService::MAX_SCHEDULES_PER_WEBSITE; $i++) {
+            $r = $service->saveSchedule($wid, $uid, ['frequency' => 'daily', 'hour' => $i, 'recipient_email' => "cap{$i}@example.com"]);
+            $this->assertTrue($r['success'], (string) $r['error']);
+            $ids[] = (int) $r['schedule']['id'];
+        }
+        $over = $service->saveSchedule($wid, $uid, ['frequency' => 'daily', 'hour' => 23, 'recipient_email' => 'one-more@example.com']);
+        $this->assertFalse($over['success']);
+        $this->assertStringContainsString((string) SeoScheduledReportService::MAX_SCHEDULES_PER_WEBSITE, (string) $over['error']);
+
+        $edit = $service->saveSchedule($wid, $uid, ['frequency' => 'weekly', 'weekday' => 1, 'hour' => 8, 'recipient_email' => 'edited@example.com'], $ids[0]);
+        $this->assertTrue($edit['success'], 'Editing an existing schedule is still allowed at the cap');
+        $same = $service->saveSchedule($wid, $uid, ['frequency' => 'daily', 'hour' => 1, 'recipient_email' => 'cap1@example.com']);
+        $this->assertTrue($same['success'], 'Saving an identical schedule updates it instead of adding one');
+
+        foreach ($ids as $id) {
+            $service->deleteSchedule($wid, $uid, $id);
+        }
+    }
+
     public function testScheduleDueSelection(): void
     {
         $service = new SeoScheduledReportService($this->database());

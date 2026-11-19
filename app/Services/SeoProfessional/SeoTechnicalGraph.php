@@ -19,8 +19,27 @@ final class SeoTechnicalGraph
         $absolute = SeoUrlResolver::resolve($page, $reference);
         return $absolute === null ? null : self::key($absolute);
     }
+    /**
+     * sitemap.xml.gz (مسموح من جوجل) بيتفك هنا بحد أقصى 2MB بعد الفك (ضد ملفات gzip المنفوخة).
+     * أي محتوى مش gzip بيرجع زي ما هو؛ gzip بايظ أو أكبر من الحد = null.
+     */
+    public static function sitemapXml(string $raw): ?string
+    {
+        if (strncmp($raw, "\x1f\x8b", 2) !== 0) {
+            return $raw;
+        }
+        if (!function_exists('gzdecode')) {
+            return null;
+        }
+        $xml = @gzdecode($raw, 2000001);
+        return is_string($xml) && strlen($xml) <= 2000000 ? $xml : null;
+    }
     public static function sitemap(string $xml): array
     {
+        $xml = self::sitemapXml($xml);
+        if ($xml === null) {
+            return ['state' => 'invalid','pages' => [],'sitemaps' => []];
+        }
         if (strlen($xml) > 2000000 || preg_match('/<!DOCTYPE|<!ENTITY/i', $xml)) {
             return ['state' => 'invalid','pages' => [],'sitemaps' => []];
         }

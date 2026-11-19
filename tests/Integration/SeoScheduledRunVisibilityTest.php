@@ -99,6 +99,25 @@ final class SeoScheduledRunVisibilityTest extends TestCase
         $this->assertContains($this->siteId, $this->due($this->scheduler()->reauditDueSites(500)), 'backoff elapsed = due again');
     }
 
+    public function testSiteWithAReauditJobStillQueuedIsNotEnqueuedAgain(): void
+    {
+        $payload = json_encode(['website_id' => $this->siteId, 'user_id' => self::USER_ID]);
+        $similar = json_encode(['website_id' => (int) ($this->siteId . '1'), 'user_id' => self::USER_ID]);
+        $jobId = (int) $this->db->query("INSERT INTO jobs (queue, job_class, payload, status, attempts, available_at, created_at) VALUES ('default','AutoSeoReauditJob',?,'pending',0,NOW(),NOW())", [$payload]);
+        $otherId = (int) $this->db->query("INSERT INTO jobs (queue, job_class, payload, status, attempts, available_at, created_at) VALUES ('default','AutoSeoReauditJob',?,'pending',0,NOW(),NOW())", [$similar]);
+        try {
+            $this->assertNotContains($this->siteId, $this->due($this->scheduler()->reauditDueSites(500)), 'pending job = not enqueued again');
+
+            $this->db->exec("UPDATE jobs SET status = 'processing' WHERE id = ?", [$jobId]);
+            $this->assertNotContains($this->siteId, $this->due($this->scheduler()->reauditDueSites(500)), 'running job = not enqueued again');
+
+            $this->db->exec("UPDATE jobs SET status = 'failed' WHERE id = ?", [$jobId]);
+            $this->assertContains($this->siteId, $this->due($this->scheduler()->reauditDueSites(500)), 'finished job and a different site id = due');
+        } finally {
+            $this->db->exec('DELETE FROM jobs WHERE id IN (?, ?)', [$jobId, $otherId]);
+        }
+    }
+
     public function testPartialFixFailureIsReportedWithCounts(): void
     {
         $this->scheduler()->markFixesFailed($this->siteId, self::USER_ID, 2, 3);

@@ -18,9 +18,13 @@ class SeoContentService
     /** @var Database */
     private $db;
 
-    public function __construct(Database $db)
+    /** @var callable|null قارئ صفحات لفحص الـ SEO Proxy قبل تجارب A/B (اختبارات) */
+    private $abPageReader;
+
+    public function __construct(Database $db, ?callable $abPageReader = null)
     {
         $this->db = $db;
+        $this->abPageReader = $abPageReader;
     }
 
     /**
@@ -350,13 +354,21 @@ class SeoContentService
         }
 
         $slug = (string) ($item['slug'] ?? '');
-        $service = new SeoAbTestService($this->db);
+        // الصفحة الفعلية للمقال لو اتنشر (ووردبريس مثلًا مش /blog/slug)، وإلا المسار الافتراضي
+        $publishedPath = !empty($item['published_url']) ? SeoAbTestService::normalizePagePath((string) $item['published_url']) : '';
+        $targetPath = $publishedPath !== '' && $publishedPath !== '/' ? $publishedPath : ($slug !== '' ? ('/blog/' . $slug) : null);
+        $service = new SeoAbTestService($this->db, $this->abPageReader);
+        // من غير SEO Proxy النسخ مش بتتعرض: مانعملش تجربة هتفضل "شغالة" ومش بتقيس حاجة
+        $serving = $service->proxyServes((int) $campaign['website_id'], $targetPath);
+        if (!$serving['ok']) {
+            return ['success' => false, 'error' => SeoAbTestService::PROXY_REQUIRED, 'reason' => $serving['reason']];
+        }
         $created = $service->createTest(
             (int) $campaign['user_id'],
             (int) $campaign['website_id'],
             'محتوى: ' . $slug,
             'seo_title',
-            $slug !== '' ? ('/blog/' . $slug) : null
+            $targetPath
         );
         if (empty($created['success'])) {
             return ['success' => false, 'error' => $created['error'] ?? 'فشل إنشاء التجربة'];
@@ -497,13 +509,40 @@ class SeoContentService
     public function pendingAbTestItems(int $limit = 20): array
     {
         return $this->db->query(
-            "SELECT i.id
+            "SELECT i.id, c.website_id
                FROM seo_content_items i
                JOIN seo_content_campaigns c ON c.id = i.campaign_id
               WHERE i.status = 'indexed' AND i.ab_test_id IS NULL
               ORDER BY i.id ASC LIMIT ?",
             [$limit]
         );
+    }
+
+    /** الصفحة الرئيسية بتتخدم من الـ SEO Proxy؟ النتيجة بتتحفظ 6 ساعات عشان دورة كل 15 دقيقة ماتضربش موقع العميل. */
+    private function siteServedByProxy(int $websiteId): bool
+    {
+        $key = 'seo_ab_proxy_serving_' . $websiteId;
+        $cache = null;
+        try {
+            if (class_exists('Cache') && defined('CACHE_DRIVER')) {
+                $cache = new Cache();
+                $known = $cache->get($key);
+                if (is_array($known) && isset($known['ok'])) {
+                    return (bool) $known['ok'];
+                }
+            }
+        } catch (Throwable $e) {
+            $cache = null;
+        }
+        $ok = (new SeoAbTestService($this->db, $this->abPageReader))->proxyServes($websiteId)['ok'];
+        try {
+            if ($cache) {
+                $cache->set($key, ['ok' => $ok], 6 * 3600);
+            }
+        } catch (Throwable $e) {
+            // الكاش اختياري
+        }
+        return $ok;
     }
 
     /** عناصر تجاربها A/B اكتملت وفيه فائز - مستحقة تطبيق العنوان الفائز */
@@ -654,8 +693,17 @@ class SeoContentService
         }
 
         // 3) تجارب A/B
+        $proxySites = [];
         foreach ($this->pendingAbTestItems($abLimit) as $item) {
             try {
+                // موقع مش بيتخدم من الـ SEO Proxy: مفيش تجربة ممكنة، ومانفحصهوش تاني كل 15 دقيقة
+                $wid = (int) ($item['website_id'] ?? 0);
+                if ($wid > 0 && !isset($proxySites[$wid])) {
+                    $proxySites[$wid] = $this->siteServedByProxy($wid);
+                }
+                if ($wid > 0 && !$proxySites[$wid]) {
+                    continue;
+                }
                 $res = $this->createTitleAbTest((int) $item['id']);
                 if (!empty($res['success'])) {
                     $summary['ab_created']++;

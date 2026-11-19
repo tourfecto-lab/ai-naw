@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__.'/SeoPagePolicy.php';
 require_once __DIR__.'/SeoPageIdentity.php';
+require_once __DIR__.'/../SeoProfessional/SeoTechnicalGraph.php';
 /** Bounded resumable discovery. All returned URLs still require a fresh public-page audit. */
 final class SeoDiscoveryService {
     private $transport;
@@ -17,7 +18,8 @@ final class SeoDiscoveryService {
         return $url;
     }
     public static function parseSitemap(string $xml,string $home): array {
-        if(strlen($xml)>2000000 || preg_match('/<!DOCTYPE|<!ENTITY/i',$xml))return ['pages'=>[],'sitemaps'=>[],'valid'=>false];
+        $xml=SeoTechnicalGraph::sitemapXml($xml); // sitemap.xml.gz
+        if($xml===null || strlen($xml)>2000000 || preg_match('/<!DOCTYPE|<!ENTITY/i',$xml))return ['pages'=>[],'sitemaps'=>[],'valid'=>false];
         $prior=libxml_use_internal_errors(true);$doc=new DOMDocument();
         try {
             if(!$doc->loadXML($xml,LIBXML_NONET) || !$doc->documentElement)return ['pages'=>[],'sitemaps'=>[],'valid'=>false];

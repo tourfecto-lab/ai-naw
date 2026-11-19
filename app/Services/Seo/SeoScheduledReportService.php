@@ -16,6 +16,9 @@
  */
 class SeoScheduledReportService
 {
+    /** أقصى عدد جداول تقارير إيميل لكل موقع */
+    public const MAX_SCHEDULES_PER_WEBSITE = 5;
+
     /** @var Database */
     private $db;
 
@@ -55,7 +58,11 @@ class SeoScheduledReportService
                 if($scheduleId!==null){$find=$pdo->prepare('SELECT id FROM seo_report_schedules WHERE id=? AND website_id=? AND user_id=? FOR UPDATE');$find->execute([$scheduleId,$websiteId,$userId]);if(!$find->fetchColumn())throw new InvalidArgumentException('الجدول غير موجود');}
                 else {$find=$pdo->prepare('SELECT id FROM seo_report_schedules WHERE website_id=? AND user_id=? AND frequency=? AND weekday<=>? AND hour=? AND recipient_email=? ORDER BY id LIMIT 1 FOR UPDATE');$find->execute([$websiteId,$userId,$frequency,$weekday,$hour,$email]);$existing=$find->fetchColumn();if($existing)$scheduleId=(int)$existing;}
                 if($scheduleId!==null){$stmt=$pdo->prepare('UPDATE seo_report_schedules SET frequency=?,weekday=?,hour=?,recipient_email=?,is_active=? WHERE id=? AND website_id=? AND user_id=?');$ok=$stmt->execute([$frequency,$weekday,$hour,$email,$active,$scheduleId,$websiteId,$userId]);}
-                else {$stmt=$pdo->prepare('INSERT INTO seo_report_schedules(website_id,user_id,frequency,weekday,hour,recipient_email,is_active) VALUES(?,?,?,?,?,?,?)');$ok=$stmt->execute([$websiteId,$userId,$frequency,$weekday,$hour,$email,$active]);$scheduleId=(int)$pdo->lastInsertId();}
+                else {
+                // التقرير بيتبعت من دومين المنصة لأي إيميل: سقف لكل موقع عشان مايتحولش لطريقة إرسال سبام
+                $count=$pdo->prepare('SELECT COUNT(*) FROM seo_report_schedules WHERE website_id=? AND user_id=?');$count->execute([$websiteId,$userId]);
+                if((int)$count->fetchColumn()>=self::MAX_SCHEDULES_PER_WEBSITE)throw new InvalidArgumentException('وصلت للحد الأقصى ('.self::MAX_SCHEDULES_PER_WEBSITE.' جداول تقارير للموقع). عدّل جدول موجود أو امسحه الأول.');
+                $stmt=$pdo->prepare('INSERT INTO seo_report_schedules(website_id,user_id,frequency,weekday,hour,recipient_email,is_active) VALUES(?,?,?,?,?,?,?)');$ok=$stmt->execute([$websiteId,$userId,$frequency,$weekday,$hour,$email,$active]);$scheduleId=(int)$pdo->lastInsertId();}
                 if(!$ok)throw new RuntimeException('Schedule write failed');
                 $stmt=$pdo->prepare('SELECT id,website_id,frequency,weekday,hour,recipient_email,is_active,last_sent_at,created_at FROM seo_report_schedules WHERE id=? AND website_id=? AND user_id=?');$stmt->execute([$scheduleId,$websiteId,$userId]);$row=$stmt->fetch(PDO::FETCH_ASSOC);
                 if(!$row)throw new RuntimeException('Schedule read failed');

@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/SeoUrlResolver.php';
+
 /**
  * Tourfecto - SEO A/B Testing Service
  * @version 1.0.0
@@ -13,12 +15,80 @@
  */
 class SeoAbTestService
 {
+    /** النسخ بتتعرض بس من SEO Proxy؛ موقع شغال بالموصّل/ووردبريس محركات البحث بتشوف صفحته الأصلية. */
+    public const PROXY_REQUIRED = 'تجارب A/B للسيو بتشتغل بس لما الصفحة بتتخدم عن طريق Tourfecto SEO Proxy (موقع متحقق من ملكيته ومشاور CNAME على المنصة). الصفحة دي بتتخدم من موقعك مباشرة، فالنسخ مش هتظهر لجوجل والتجربة مش هتقيس حاجة.';
+
     /** @var Database */
     private $db;
 
-    public function __construct(Database $db)
+    /** @var callable|null قارئ صفحات قابل للحقن (اختبارات): fn(string $url): ?string */
+    private $pageReader;
+
+    public function __construct(Database $db, ?callable $pageReader = null)
     {
         $this->db = $db;
+        $this->pageReader = $pageReader;
+    }
+
+    /**
+     * هل الصفحة الحية دي بتتخدم من SEO Proxy فعلًا؟ (الوحيد اللي بيعرض نسخ التجربة)
+     * الدليل علامة الـ proxy في HTML الصفحة العامة، مش إعداد محفوظ.
+     * @return array{ok:bool,reason:string,url:?string}
+     */
+    public function proxyServes(int $websiteId, ?string $targetPath = null): array
+    {
+        $site = $this->db->query('SELECT main_url, is_connected, is_verified FROM websites WHERE id = ? LIMIT 1', [$websiteId])[0] ?? null;
+        if (!$site || (int) ($site['is_connected'] ?? 0) !== 1 || (int) ($site['is_verified'] ?? 0) !== 1) {
+            return ['ok' => false, 'reason' => 'site_not_verified_or_connected', 'url' => null];
+        }
+        $main = (string) $site['main_url'];
+        $path = trim((string) $targetPath);
+        if ($path !== '' && preg_match('#^https?://#i', $path)) {
+            $path = self::normalizePagePath($path);
+        }
+        $url = $path === '' ? $main : (string) (SeoUrlResolver::resolve($main, $path) ?? '');
+        if ($url === '' || strtolower((string) parse_url($url, PHP_URL_HOST)) !== strtolower((string) parse_url($main, PHP_URL_HOST))) {
+            return ['ok' => false, 'reason' => 'target_not_on_site', 'url' => null];
+        }
+        $html = $this->pageReader ? ($this->pageReader)($url) : $this->readPage($url);
+        if (!is_string($html) || $html === '') {
+            return ['ok' => false, 'reason' => 'page_unavailable', 'url' => $url];
+        }
+        return stripos($html, 'tourfecto-seo-proxy') !== false
+            ? ['ok' => true, 'reason' => 'proxy_marker_found', 'url' => $url]
+            : ['ok' => false, 'reason' => 'page_not_served_by_proxy', 'url' => $url];
+    }
+
+    private function readPage(string $url): ?string
+    {
+        if (!class_exists('SafeHttp')) {
+            require_once __DIR__ . '/../../Security/SafeHttp.php';
+        }
+        $r = SafeHttp::exec($url, [
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_SSL_VERIFYPEER => true, CURLOPT_USERAGENT => 'TourfectoAbCheck/1.0',
+            CURLOPT_HTTPHEADER => ['Cache-Control: no-cache'],
+        ], 3);
+        return $r['error'] === '' && (int) $r['code'] === 200 && is_string($r['response']) ? $r['response'] : null;
+    }
+
+    /** الحقول اللي عليها تجارب شغالة للموقع (عشان الـ proxy يطبقها حتى من غير إصلاح محفوظ للحقل) */
+    public function runningFields(int $websiteId): array
+    {
+        return array_values(array_unique(array_map(
+            static fn (array $r): string => (string) $r['target_field'],
+            $this->db->query("SELECT DISTINCT target_field FROM seo_ab_tests WHERE website_id = ? AND status = 'running'", [$websiteId])
+        )));
+    }
+
+    /** مسار الصفحة للمقارنة: / في الآخر مش فرق، والمعاملات جزء من هوية الصفحة. */
+    private static function comparablePath(string $pathOrUrl): string
+    {
+        $value = preg_match('#^https?://#i', $pathOrUrl) ? self::normalizePagePath($pathOrUrl) : $pathOrUrl;
+        [$path, $query] = array_pad(explode('?', $value, 2), 2, null);
+        $path = '/' . ltrim((string) $path, '/');
+        $path = rtrim($path, '/') ?: '/';
+        return $query !== null && $query !== '' ? $path . '?' . $query : $path;
     }
 
     /** إنشاء تجربة جديدة */
@@ -62,6 +132,14 @@ class SeoAbTestService
                 return ['success' => false, 'error' => 'أوزان النسخ غير صالحة'];
             }
         }
+        $test = $this->db->query("SELECT website_id, target_path FROM seo_ab_tests WHERE id = ? AND status = 'draft' LIMIT 1", [$testId])[0] ?? null;
+        if (!$test) {
+            return ['success' => false, 'error' => 'التجربة غير متاحة للبدء'];
+        }
+        $serving = $this->proxyServes((int) $test['website_id'], $test['target_path'] !== null ? (string) $test['target_path'] : null);
+        if (!$serving['ok']) {
+            return ['success' => false, 'error' => self::PROXY_REQUIRED, 'reason' => $serving['reason']];
+        }
         $updated = $this->db->query(
             "UPDATE seo_ab_tests SET status = 'running', started_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'draft'
              AND EXISTS (SELECT 1 FROM websites w WHERE w.id=seo_ab_tests.website_id AND w.user_id=seo_ab_tests.user_id)",
@@ -91,21 +169,25 @@ class SeoAbTestService
      * اختيار النسخة الحتمية (deterministic) لصفحة معيّنة أثناء تجربة نشطة.
      * @return array|null بيانات النسخة المختارة أو null لو مفيش تجربة نشطة
      */
-    public function pickVariant(int $websiteId, string $targetField, string $pageUrl, ?string $userAgent = null): ?array
+    public function pickVariant(int $websiteId, string $targetField, string $pageUrl, ?string $userAgent = null, bool $isHomepage = false): ?array
     {
         $tests = $this->db->query(
             "SELECT id, target_path, started_at, created_at FROM seo_ab_tests
               WHERE website_id = ? AND target_field = ? AND status = 'running'
-              ORDER BY id DESC LIMIT 1",
+              ORDER BY id DESC",
             [$websiteId, $targetField]
         );
-        if (empty($tests)) {
-            return null;
+        // التجربة على صفحة واحدة: نفس المسار بالظبط (مش أي رابط فيه النص ده)، ومن غير مسار = الصفحة الرئيسية
+        $page = self::comparablePath($pageUrl);
+        $test = null;
+        foreach ($tests as $candidate) {
+            $target = trim((string) ($candidate['target_path'] ?? ''));
+            if ($target === '' ? $isHomepage : self::comparablePath($target) === $page) {
+                $test = $candidate;
+                break;
+            }
         }
-
-        $test = $tests[0];
-        // لو التجربة محددة على مسار معين، تحقق إن الصفحة ضمنه
-        if (!empty($test['target_path']) && strpos($pageUrl, (string) $test['target_path']) === false) {
+        if ($test === null) {
             return null;
         }
 

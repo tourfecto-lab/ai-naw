@@ -1,8 +1,12 @@
 <?php
 
+require_once __DIR__ . '/SeoUrlResolver.php';
+require_once __DIR__ . '/SeoRobotsPolicy.php';
+require_once __DIR__ . '/../SeoExpert/SeoPageIdentity.php';
+
 /**
  * Tourfecto - SEO: Multi-page Crawl Service (G1)
- * @version 1.0.0
+ * @version 1.1.0
  *
  * يسد فجوة "الزحف الكامل للموقع" (Ahrefs/SEMrush/Screaming Frog) بزحاف
  * نصي خفيف بـ PHP خالص (curl): يبدأ من الصفحة الرئيسية ويمشي بعرضٍ
@@ -14,13 +18,18 @@
  * المعايير (additive):
  *   - لا ينفّذ JavaScript ولا يحاكي متصفح (خارج النطاق G2 - يحتاج
  *     headless browser).
- *   - لا يزحف إلا روابط نفس الدومين (يحترم حدود النطاق) بتعمّق محدود.
+ *   - لا يزحف إلا روابط نفس الموقع (www وبدونها نفس الموقع) بتعمّق محدود،
+ *     ويحترم robots.txt (مجموعة * أو TourfectoCrawler).
+ *   - صفحات PHP المتحددة بمعامل (tour.php?id=5) صفحات مستقلة؛ معاملات التتبع
+ *     بتتشال، والفلاتر/التقويم مابتتزحفش (SeoPageIdentity).
  *   - يفشل بأمان لو الموقع غير قابل للوصول (error موثّق، لا بيانات وهمية).
  *
  * الاختبار: الـ fetcher قابل للحقن لفحص منطق الزحف بدون شبكة حقيقية.
  */
 class SeoCrawlerService
 {
+    public const USER_AGENT = 'TourfectoCrawler/1.0 (+SEO site crawler)';
+
     /** @var callable|null فاتح صفحات قابل للحقن (اختبارات) */
     private $fetcher;
 
@@ -61,34 +70,41 @@ class SeoCrawlerService
         $host = strtolower((string) parse_url($mainUrl, PHP_URL_HOST));
         $crawlId = 'crawl_' . date('Ymd_His') . '_' . substr(bin2hex(random_bytes(4)), 0, 8);
         $base = rtrim($mainUrl, '/');
+        $origin = strtolower((string) parse_url($mainUrl, PHP_URL_SCHEME)) . '://' . $host . (parse_url($mainUrl, PHP_URL_PORT) ? ':' . (int) parse_url($mainUrl, PHP_URL_PORT) : '');
 
         // ---------- BFS ----------
-        $visited = [];     // normalized url => depth
+        $visited = [];     // page key => depth (صفحات اتجابت فعلًا)
+        $blocked = [];     // page key => true (ممنوعة في robots.txt)
+        $alsoHosts = [];   // دومين الصفحة الرئيسية بعد التحويل (مثلًا example.com -> example.net)
         $queue = [[$base . '/', 0]];
         $pages = [];
         $checkedAt = date('Y-m-d H:i:s');
         $startWall = microtime(true);
         $timeBudget = (float) ($opts['time_budget'] ?? 90);
+        $robots = $this->robotsTxt($origin);
 
         while (!empty($queue) && count($visited) < $maxUrls) {
             if (microtime(true) - $startWall > $timeBudget) {
                 break;
             }
             [$url, $depth] = array_shift($queue);
-            $norm = self::normalizeUrl($url);
-            if ($norm === null || isset($visited[$norm])) {
+            $key = self::pageKey($url);
+            if ($key === null || isset($visited[$key]) || isset($blocked[$key])) {
                 continue;
             }
-            if (count($visited) >= $maxUrls) {
-                break;
+            if ($robots !== '' && !SeoRobotsPolicy::access($robots, self::USER_AGENT, $url)['allowed']) {
+                $blocked[$key] = true;
+                continue;
             }
-            $visited[$norm] = $depth;
+            $visited[$key] = $depth;
 
             $fetch = $this->fetch($url);
             $html = (string) ($fetch['body'] ?? '');
+            $code = (int) ($fetch['code'] ?? 0);
+            $finalUrl = is_string($fetch['url'] ?? null) && $fetch['url'] !== '' ? $fetch['url'] : $url;
             $page = [
                 'url' => $url,
-                'status_code' => (int) ($fetch['code'] ?? 0),
+                'status_code' => $code,
                 'depth' => $depth,
                 'title' => null,
                 'title_length' => null,
@@ -100,7 +116,8 @@ class SeoCrawlerService
                 'fetch_error' => !empty($fetch['error']) ? mb_substr((string) $fetch['error'], 0, 250) : null,
             ];
 
-            if ($fetch['error'] === null && $html !== '') {
+            $parsed = empty($fetch['error']) && $html !== '' && $code < 400;
+            if ($parsed) {
                 $page['title'] = self::extractTitle($html);
                 $page['title_length'] = $page['title'] !== null ? mb_strlen($page['title']) : null;
                 $page['has_meta_description'] = (int) self::hasMetaDescription($html);
@@ -110,32 +127,43 @@ class SeoCrawlerService
 
             $pages[] = $page;
 
-            // اكتشاف الروابط الداخلية (لو لسه في عمق للزحف)
-            if ($depth < $maxDepth && ($fetch['error'] === null) && $html !== '') {
-                $links = self::extractInternalLinks($html, $url, $host);
-                foreach ($links as $link) {
+            if ($depth === 0) {
+                $finalHost = strtolower((string) parse_url($finalUrl, PHP_URL_HOST));
+                if ($finalHost !== '' && self::siteHost($finalHost) !== self::siteHost($host)) {
+                    $alsoHosts[] = $finalHost;
+                }
+            }
+
+            // اكتشاف الروابط الداخلية (لو لسه في عمق للزحف). الروابط النسبية بتتحل على الرابط النهائي بعد التحويلات.
+            if ($depth < $maxDepth && $parsed) {
+                foreach (self::extractInternalLinks($html, $finalUrl, $host, $alsoHosts) as $link) {
                     $queue[] = [$link, $depth + 1];
                 }
             }
         }
 
         // ---------- تخزين ----------
-        $db->exec("DELETE FROM seo_crawl_pages WHERE website_id = ? AND user_id = ?", [$websiteId, $userId]);
-        foreach ($pages as $p) {
-            $db->query(
-                "INSERT INTO seo_crawl_pages
-                    (website_id, user_id, crawl_id, url, status_code, depth, title, title_length,
-                     has_meta_description, h1_count, h1_text, word_count, http_time_ms, fetch_error, checked_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [
-                    $websiteId, $userId, $crawlId, $p['url'], $p['status_code'], $p['depth'],
-                    $p['title'], $p['title_length'], $p['has_meta_description'], $p['h1_count'],
-                    $p['h1_text'], $p['word_count'], $p['http_time_ms'], $p['fetch_error'], $checkedAt,
-                ]
-            );
-        }
+        $store = static function ($db) use ($websiteId, $userId, $crawlId, $pages, $checkedAt): void {
+            $db->exec("DELETE FROM seo_crawl_pages WHERE website_id = ? AND user_id = ?", [$websiteId, $userId]);
+            foreach ($pages as $p) {
+                $db->query(
+                    "INSERT INTO seo_crawl_pages
+                        (website_id, user_id, crawl_id, url, status_code, depth, title, title_length,
+                         has_meta_description, h1_count, h1_text, word_count, http_time_ms, fetch_error, checked_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        $websiteId, $userId, $crawlId, $p['url'], $p['status_code'], $p['depth'],
+                        $p['title'], $p['title_length'], $p['has_meta_description'], $p['h1_count'],
+                        $p['h1_text'], $p['word_count'], $p['http_time_ms'], $p['fetch_error'], $checkedAt,
+                    ]
+                );
+            }
+        };
+        // الزحف القديم مايتمسحش إلا لو الجديد اتكتب كله
+        method_exists($db, 'transaction') ? $db->transaction($store) : $store($db);
 
         $summary = self::aggregate($pages, $maxUrls);
+        $summary['pages_blocked_by_robots'] = count($blocked);
 
         return [
             'success' => true,
@@ -194,44 +222,92 @@ class SeoCrawlerService
             CURLOPT_TIMEOUT => 8,
             CURLOPT_CONNECTTIMEOUT => 6,
             CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_USERAGENT => 'TourfectoCrawler/1.0 (+SEO site crawler)',
+            CURLOPT_USERAGENT => self::USER_AGENT,
         ], 4);
         $body = $safe['response'];
         $code = $safe['code'];
         $error = $safe['error'];
-        return ['body' => $body === false ? null : $body, 'code' => $code, 'error' => $error === '' ? null : $error, 'time' => microtime(true) - $start];
+        return ['body' => $body === false ? null : $body, 'code' => $code, 'error' => $error === '' ? null : $error, 'time' => microtime(true) - $start, 'url' => (string) ($safe['url'] ?? $url)];
     }
 
-    /** تطبيع رابط داخلي: نفس الدومين، بلا anchors/query مكرر، بلا امتدادات ملفات. */
+    /** robots.txt الموقع، أو '' لو مش موجود/مش متاح (يعني مسموح بكل حاجة). */
+    private function robotsTxt(string $origin): string
+    {
+        $r = $this->fetch($origin . '/robots.txt');
+        if (!empty($r['error']) || (int) ($r['code'] ?? 0) !== 200) {
+            return '';
+        }
+        return mb_substr((string) ($r['body'] ?? ''), 0, 500000, '8bit');
+    }
+
+    /** الدومين من غير www: www.example.com وexample.com نفس الموقع. */
+    public static function siteHost(string $host): string
+    {
+        return (string) preg_replace('/^www\./', '', rtrim(strtolower($host), '.'));
+    }
+
+    /**
+     * رابط صالح للزحف: نفس الرابط من غير fragment ومن غير معاملات التتبع، أو null لو مش صفحة
+     * (بروتوكول تاني، أو معاملات فلاتر/تقويم).
+     */
     public static function normalizeUrl(string $url): ?string
     {
         $parts = parse_url($url);
-        if (!$parts || empty($parts['scheme']) || empty($parts['host'])) {
+        if (!$parts || empty($parts['scheme']) || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
             return null;
         }
         $scheme = strtolower($parts['scheme']);
         if (!in_array($scheme, ['http', 'https'], true)) {
             return null;
         }
+        $identity = SeoPageIdentity::normalize($parts['query'] ?? '');
+        if (!$identity['ok']) {
+            return null;
+        }
         $host = strtolower((string) $parts['host']);
         $port = isset($parts['port']) ? ':' . (int) $parts['port'] : '';
-        $path = isset($parts['path']) ? rtrim($parts['path'], '/') : '';
+        $path = (string) ($parts['path'] ?? '');
         if ($path === '') {
             $path = '/';
         }
-        return $scheme . '://' . $host . $port . $path;
+        return $scheme . '://' . $host . $port . $path . ($identity['query'] !== '' ? '?' . $identity['query'] : '');
     }
 
-    /** استخراج الروابط الداخلية (نفس الدومين) من HTML مع حل المسارات النسبية. */
-    public static function extractInternalLinks(string $html, string $baseUrl, string $host): array
+    /** مفتاح منع التكرار: نفس الصفحة بـ http/https أو www/بدون أو / في الآخر تتعد مرة واحدة. */
+    public static function pageKey(string $url): ?string
     {
-        if (!preg_match_all('/<a\s+[^>]*href=["\']([^"\']+)["\']/i', $html, $m)) {
+        $normalized = self::normalizeUrl($url);
+        if ($normalized === null) {
+            return null;
+        }
+        $p = parse_url($normalized);
+        $path = rtrim((string) ($p['path'] ?? '/'), '/');
+        return self::siteHost((string) $p['host']) . (isset($p['port']) ? ':' . (int) $p['port'] : '') . ($path === '' ? '/' : $path) . (isset($p['query']) ? '?' . $p['query'] : '');
+    }
+
+    /**
+     * استخراج الروابط الداخلية (نفس الموقع) من HTML مع حل المسارات النسبية و<base href>.
+     * @param string[] $alsoHosts دومينات تانية بتاعة نفس الموقع (مثلًا بعد تحويل الصفحة الرئيسية)
+     */
+    public static function extractInternalLinks(string $html, string $baseUrl, string $host, array $alsoHosts = []): array
+    {
+        if (!preg_match_all('/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/i', $html, $m, PREG_SET_ORDER)) {
             return [];
         }
+        if (preg_match('/<base\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/i', $html, $bm)) {
+            $declared = self::resolveUrl($baseUrl, (string) ($bm[3] ?? '') !== '' ? $bm[3] : ((string) ($bm[2] ?? '') !== '' ? $bm[2] : (string) $bm[1]));
+            if ($declared !== null) {
+                $baseUrl = $declared;
+            }
+        }
+        $sameSite = [self::siteHost($host) => true];
+        foreach ($alsoHosts as $h) {
+            $sameSite[self::siteHost((string) $h)] = true;
+        }
         $links = [];
-        foreach ($m[1] as $href) {
-            $href = trim($href);
-            if ($href === '' || preg_match('#^(mailto:|tel:|data:|javascript:)#i', $href)) {
+        foreach ($m as $match) {
+            $href = trim((string) (($match[3] ?? '') !== '' ? $match[3] : (($match[2] ?? '') !== '' ? $match[2] : $match[1])));
+            if ($href === '' || $href[0] === '#' || preg_match('#^(mailto:|tel:|data:|javascript:|sms:|whatsapp:)#i', $href)) {
                 continue;
             }
             $resolved = self::resolveUrl($baseUrl, $href);
@@ -239,47 +315,31 @@ class SeoCrawlerService
                 continue;
             }
             $linkHost = strtolower((string) parse_url($resolved, PHP_URL_HOST));
-            if ($linkHost !== $host) {
-                continue; // خارجي - لا نزحف خارج الدومين
+            if (!isset($sameSite[self::siteHost($linkHost)])) {
+                continue; // خارجي - لا نزحف خارج الموقع
             }
             $path = (string) parse_url($resolved, PHP_URL_PATH);
-            // تجاهل امتدادات الملفات الثابتة (صور/مستندات) ووسوم الترحيم
-            if (preg_match('/\.(png|jpe?g|gif|webp|avif|svg|ico|css|js|pdf|zip|mp4|webm|woff2?)$/i', $path)) {
+            // تجاهل امتدادات الملفات الثابتة (صور/مستندات)
+            if (preg_match('/\.(png|jpe?g|gif|webp|avif|svg|ico|css|js|pdf|zip|mp4|webm|woff2?|xml|gz|mp3)$/i', $path)) {
                 continue;
             }
             $normalized = self::normalizeUrl($resolved);
-            if ($normalized !== null) {
-                $links[$normalized] = true;
+            $key = $normalized !== null ? self::pageKey($normalized) : null;
+            if ($key !== null && !isset($links[$key])) {
+                $links[$key] = $normalized;
             }
         }
-        return array_keys($links);
+        return array_values($links);
     }
 
-    /** حل رابط نسبي/مطلق مقابل رابط أساسي. */
+    /** حل رابط نسبي/مطلق مقابل رابط أساسي (RFC 3986، بدون الـ fragment). */
     public static function resolveUrl(string $base, string $link): ?string
     {
-        if (preg_match('#^https?://#i', $link)) {
-            return $link;
-        }
-        $baseParts = parse_url($base);
-        if (!$baseParts || empty($baseParts['host'])) {
+        $resolved = SeoUrlResolver::resolve($base, $link);
+        if ($resolved === null) {
             return null;
         }
-        $scheme = strtolower((string) ($baseParts['scheme'] ?? 'https'));
-        $host = (string) $baseParts['host'];
-        $port = isset($baseParts['port']) ? ':' . (int) $baseParts['port'] : '';
-        if (strpos($link, '//') === 0) {
-            return $scheme . ':' . $link;
-        }
-        if (strpos($link, '/') === 0) {
-            return $scheme . '://' . $host . $port . $link;
-        }
-        $basePath = isset($baseParts['path']) ? (string) $baseParts['path'] : '/';
-        $dir = preg_replace('#/[^/]*$#', '/', $basePath);
-        if ($dir === '') {
-            $dir = '/';
-        }
-        return $scheme . '://' . $host . $port . $dir . $link;
+        return explode('#', $resolved, 2)[0];
     }
 
     public static function extractTitle(string $html): ?string
@@ -291,9 +351,26 @@ class SeoCrawlerService
         return null;
     }
 
+    /** وصف الصفحة موجود ومش فاضي، أيًا كان ترتيب الخصائص (content قبل name أو بعدها). */
     public static function hasMetaDescription(string $html): bool
     {
-        return (bool) preg_match('/<meta\s+[^>]*name=["\']description["\'][^>]*content=["\'][^"\']+/i', $html);
+        if (!preg_match_all('/<meta\b[^>]*>/i', $html, $tags)) {
+            return false;
+        }
+        foreach ($tags[0] as $tag) {
+            $attrs = [];
+            if (preg_match_all('/([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/', $tag, $am, PREG_SET_ORDER)) {
+                foreach ($am as $a) {
+                    // PREG_SET_ORDER: المجموعات اللي بعد المطابقة مابتظهرش، فالموجودة الأخيرة هي القيمة
+                    $attrs[strtolower($a[1])] = isset($a[4]) ? $a[4] : (isset($a[3]) ? $a[3] : $a[2]);
+                }
+            }
+            if (strtolower(trim((string) ($attrs['name'] ?? ''))) === 'description'
+                && trim(html_entity_decode((string) ($attrs['content'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')) !== '') {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** @return array{0:int,1:?string} [عدد H1، نص أول H1] */
@@ -319,7 +396,10 @@ class SeoCrawlerService
         return count($words);
     }
 
-    /** تجميع مقاييس الزحف من صفحاته. */
+    /**
+     * تجميع مقاييس الزحف من صفحاته. الصفحة الفاشلة بتتعد خطأ واحد بس، ومابتتحسبش
+     * "ناقص وصف/H1" لأن محتواها ما اتقراش. الأرقام ممكن تيجي نصوص من قاعدة البيانات.
+     */
     public static function aggregate(array $pages, int $maxUrls = 25): array
     {
         $ok = 0;
@@ -333,31 +413,31 @@ class SeoCrawlerService
 
         foreach ($pages as $p) {
             $code = (int) ($p['status_code'] ?? 0);
-            if ($code >= 200 && $code < 400) {
+            $isOk = $code >= 200 && $code < 400 && empty($p['fetch_error']);
+            if ($isOk) {
                 $ok++;
             } else {
                 $failed++;
             }
-            if (!empty($p['fetch_error'])) {
-                $failed++;
-            }
-            if (!$p['has_meta_description']) {
+            // اتقرت فعلًا = H1 اتعد (0 أو أكتر)
+            $read = isset($p['h1_count']) && is_numeric($p['h1_count']);
+            if ($read && !(int) ($p['has_meta_description'] ?? 0)) {
                 $missingMeta++;
             }
-            if ($p['h1_count'] === 0) {
+            if ($read && (int) $p['h1_count'] === 0) {
                 $missingH1++;
             }
             if (!empty($p['http_time_ms'])) {
                 $avgTime += (float) $p['http_time_ms'];
             }
-            if (is_numeric($p['word_count'])) {
+            if (isset($p['word_count']) && is_numeric($p['word_count'])) {
                 $wordCounts[] = (int) $p['word_count'];
             }
             if (!empty($p['title'])) {
-                $titles[strtolower((string) $p['title'])][] = (string) $p['url'];
+                $titles[mb_strtolower((string) $p['title'])][] = (string) $p['url'];
             }
             if (!empty($p['h1_text'])) {
-                $h1s[strtolower((string) $p['h1_text'])][] = (string) $p['url'];
+                $h1s[mb_strtolower((string) $p['h1_text'])][] = (string) $p['url'];
             }
         }
 

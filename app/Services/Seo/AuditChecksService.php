@@ -38,6 +38,14 @@ class AuditChecksService
     /** @var int عدد الطلبات اللي اتخطّت بسبب انتهاء الميزانية الزمنية */
     private $skipped = 0;
 
+    /** @var callable|null نفس شكل SafeHttp::exec (اختبارات من غير شبكة) */
+    private $transport;
+
+    public function __construct(?callable $transport = null)
+    {
+        $this->transport = $transport;
+    }
+
     public function setDeadline(?float $timestamp): void
     {
         $this->deadline = $timestamp;
@@ -138,10 +146,10 @@ class AuditChecksService
         return is_array($this->ctx['schema_types'] ?? null) ? $this->ctx['schema_types'] : [];
     }
 
-    /** طلب HTTP مع كاش - من غير تكرار نفس الرابط */
-    private function http(string $url, int $timeout = 8, bool $headOnly = false, bool $withHeaders = false): array
+    /** طلب HTTP مع كاش - من غير تكرار نفس الرابط. $maxRedirects = 0 بيرجّع التحويل نفسه (Location) من غير ما يتبعه. */
+    private function http(string $url, int $timeout = 8, bool $headOnly = false, bool $withHeaders = false, int $maxRedirects = 5): array
     {
-        $cacheKey = $url . '|' . ($headOnly ? '1' : '0') . '|' . ($withHeaders ? '1' : '0');
+        $cacheKey = $url . '|' . ($headOnly ? '1' : '0') . '|' . ($withHeaders ? '1' : '0') . '|' . $maxRedirects;
         if (isset($this->httpCache[$cacheKey])) {
             return $this->httpCache[$cacheKey];
         }
@@ -155,7 +163,7 @@ class AuditChecksService
             }
             $timeout = (int) max(2, min($timeout, (int) ceil($remaining)));
         }
-        $safe = SafeHttp::exec($url, [
+        $opts = [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_MAXREDIRS => 5,
@@ -165,7 +173,8 @@ class AuditChecksService
             CURLOPT_USERAGENT => 'TourfectoAudit/3.0 (+SEO audit bot)',
             CURLOPT_NOBODY => $headOnly,
             CURLOPT_HEADER => $withHeaders,
-        ], 5);
+        ];
+        $safe = $this->transport ? ($this->transport)($url, $opts, $maxRedirects) : SafeHttp::exec($url, $opts, $maxRedirects);
         $response = $safe['response'];
         $code = $safe['code'];
         $error = $safe['error'];
@@ -216,9 +225,16 @@ class AuditChecksService
         $this->add('seo', 'meta_keywords', 'وسم Meta Keywords', $hasMetaKeywords ? 'warn' : 'pass', $hasMetaKeywords ? 'low' : 'info', $hasMetaKeywords ? 'مستخدم meta keywords - جوجل بتتجاهله من 2009 وممكن يكون إشارة لممارسات قديمة' : 'مفيش meta keywords (صح - مهجور من جوجل)');
 
         // --- canonical self-referencing ---
+        // ترتيب الخصائص مش ثابت (href قبل rel في بعض القوالب)
         $canonicalHref = '';
-        if (preg_match('/<link\s+[^>]*rel=["\']canonical["\'][^>]*href=["\']([^"\']+)["\']/i', $html, $cm)) {
-            $canonicalHref = $cm[1];
+        if (preg_match_all('/<link\b[^>]*>/i', $html, $linkTags)) {
+            foreach ($linkTags[0] as $linkTag) {
+                $la = self::tagAttributes($linkTag);
+                if (in_array('canonical', preg_split('/\s+/', strtolower(trim($la['rel'] ?? ''))) ?: [], true) && trim($la['href'] ?? '') !== '') {
+                    $canonicalHref = $this->resolve($url, trim(html_entity_decode($la['href'], ENT_QUOTES | ENT_HTML5, 'UTF-8'))) ?: trim($la['href']);
+                    break;
+                }
+            }
         }
         if ($canonicalHref !== '') {
             $self = $this->normalizeUrl($url) === $this->normalizeUrl($canonicalHref);
@@ -372,9 +388,9 @@ class AuditChecksService
         // --- anchor text quality ---
         $genericAnchors = 0;
         // النص الداخلي للرابط لازم يتقرا من الـ HTML الكامل (الـ regex فوق بيلقط وسم الفتح بس)
-        preg_match_all('/<a\s+[^>]*href=["\'][^"\']*["\'][^>]*>(.*?)<\/a>/is', $html, $anchorBodies);
-        foreach ($anchorBodies[1] as $inner) {
-            $text = trim(html_entity_decode(strip_tags($inner)));
+        preg_match_all('/<a\s+([^>]*href=["\'][^"\']*["\'][^>]*)>(.*?)<\/a>/is', $html, $anchorBodies, PREG_SET_ORDER);
+        foreach ($anchorBodies as $anchorBody) {
+            $text = self::accessibleLinkText('<a ' . $anchorBody[1] . '>', $anchorBody[2]);
             if ($text === '' || preg_match('/^(click here|اقرأ المزيد|المزيد|اضغط هنا|here|read more|انقر هنا)$/iu', $text)) {
                 $genericAnchors++;
             }
@@ -402,18 +418,81 @@ class AuditChecksService
         $this->add('seo', 'breadcrumb_schema', 'بيانات مسار التنقل (BreadcrumbList)', $hasBreadcrumb ? 'pass' : 'info', 'info', $hasBreadcrumb ? 'موجودة - بتعرض مسار التنقل في نتائج البحث' : 'مش موجودة - مفيدة للمواقع متعددة الأقسام');
 
         // --- http -> https redirect ---
+        // طلب واحد من غير ما نتبع التحويل: لو اتبعناه بنقرا هيدرز صفحة HTTPS النهائية (مفيهاش Location)
+        // فكان الفحص بيقول "مش بتحوّل" حتى للمواقع اللي بتحوّل صح.
         $httpUrl = 'http://' . $host . (parse_url($url, PHP_URL_PATH) ?? '/');
-        $httpProbe = $this->http($httpUrl, 6, true, false);
         $httpsOk = stripos($url, 'https://') === 0;
-        if ($httpsOk && self::wasSkipped($httpProbe)) {
+        $httpProbe = $httpsOk ? $this->http($httpUrl, 6, true, true, 0) : null;
+        if ($httpProbe !== null && self::wasSkipped($httpProbe)) {
             $this->add('availability', 'http_https_redirect', 'إعادة التوجيه HTTP→HTTPS', 'info', 'info', 'لم يُفحص تحويل HTTP→HTTPS لأن وقت الفحص خلص؛ أعد الفحص للتأكد (مش مشكلة في موقعك).');
-        } elseif ($httpsOk) {
-            $redirectsToHttps = $httpProbe['code'] >= 300 && $httpProbe['code'] < 400 && stripos((string) $httpProbe['body'], 'https://') !== false;
-            // كشف الوجهة من الـ Location هيدر أضمن
-            $redirectsToHttps = $this->http($httpUrl, 6, true, true)['headers']['location'] ?? '';
-            $redirectsToHttps = stripos((string) $redirectsToHttps, 'https://') === 0;
+        } elseif ($httpProbe !== null) {
+            $target = $this->redirectTarget($httpProbe, $httpUrl);
+            // خطوة تانية لو التحويل الأول فضل HTTP على نفس الموقع (http://example.com -> http://www.example.com -> https://)
+            if ($target !== null && stripos($target, 'http://') === 0 && self::sameSiteHost($target, $host)) {
+                $second = $this->http($target, 6, true, true, 0);
+                $target = self::wasSkipped($second) ? null : $this->redirectTarget($second, $target);
+            }
+            $redirectsToHttps = $target !== null && stripos($target, 'https://') === 0;
             $this->add('availability', 'http_https_redirect', 'إعادة التوجيه HTTP→HTTPS', $redirectsToHttps ? 'pass' : 'warn', $redirectsToHttps ? 'info' : 'medium', $redirectsToHttps ? 'الـ HTTP بيحوّل لـ HTTPS صح' : 'النسخة الـ HTTP مش بتحوّل لـ HTTPS - أضف 301');
         }
+    }
+
+    /** وجهة رد تحويل (3xx + Location) بعد حل الرابط النسبي، أو null لو الرد مش تحويل. */
+    private function redirectTarget(array $response, string $from): ?string
+    {
+        $code = (int) ($response['code'] ?? 0);
+        $location = trim((string) ($response['headers']['location'] ?? ''));
+        if ($code < 300 || $code >= 400 || $location === '') {
+            return null;
+        }
+        return SeoUrlResolver::resolve($from, $location);
+    }
+
+    /** خصائص وسم HTML واحد (أي ترتيب، بعلامات تنصيص أو من غيرها). */
+    public static function tagAttributes(string $tag): array
+    {
+        $attrs = [];
+        if (preg_match_all('/([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/', $tag, $m, PREG_SET_ORDER)) {
+            foreach ($m as $a) {
+                $name = strtolower($a[1]);
+                if (!isset($attrs[$name])) {
+                    $attrs[$name] = isset($a[4]) ? $a[4] : (isset($a[3]) ? $a[3] : $a[2]);
+                }
+            }
+        }
+        return $attrs;
+    }
+
+    /**
+     * النص اللي محركات البحث وقارئ الشاشة بيقروه للرابط: النص الظاهر، وإلا aria-label/title على الرابط،
+     * وإلا alt للصورة جواه (رابط اللوجو أو أيقونة السوشيال مش "رابط بنص عام" لو الصورة ليها alt).
+     */
+    public static function accessibleLinkText(string $openingTag, string $inner): string
+    {
+        $text = trim(html_entity_decode(strip_tags($inner), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        if ($text !== '') {
+            return $text;
+        }
+        $a = self::tagAttributes($openingTag);
+        foreach (['aria-label', 'title'] as $name) {
+            if (trim((string) ($a[$name] ?? '')) !== '') {
+                return trim(html_entity_decode((string) $a[$name], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            }
+        }
+        if (preg_match_all('/<(?:img|svg|span|i)\b[^>]*>/i', $inner, $children)) {
+            foreach ($children[0] as $child) {
+                $c = self::tagAttributes($child);
+                foreach (['alt', 'aria-label', 'title'] as $name) {
+                    if (trim((string) ($c[$name] ?? '')) !== '') {
+                        return trim(html_entity_decode((string) $c[$name], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                    }
+                }
+            }
+        }
+        if (preg_match('/<title\b[^>]*>(.*?)<\/title>/is', $inner, $svgTitle) && trim(strip_tags($svgTitle[1])) !== '') {
+            return trim(html_entity_decode(strip_tags($svgTitle[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        }
+        return '';
     }
 
     // ============================================================

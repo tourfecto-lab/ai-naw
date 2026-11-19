@@ -60,8 +60,9 @@ class SeoSchedulerService
             return ['success' => false, 'error' => 'invalid main_url'];
         }
 
+        // IndexNow بياخد روابط صفحات بس (الـ sitemap بيتعرف من robots.txt/Search Console مش من هنا)
         $base = rtrim((string) $site['main_url'], '/');
-        $urls = [$base . '/', $base . '/sitemap.xml'];
+        $urls = [$base . '/'];
 
         $service = new IndexNowService();
         $result = $service->submitUrls($host, (string) $site['indexnow_key'], $urls);
@@ -98,7 +99,7 @@ class SeoSchedulerService
         $backoff = $this->hasHealthColumns()
             ? "AND (seo_audit_last_error_at IS NULL OR seo_audit_last_error_at <= DATE_SUB(NOW(), INTERVAL " . self::FAILURE_BACKOFF_HOURS . " HOUR))"
             : '';
-        return $this->db->query(
+        $sites = $this->db->query(
             "SELECT id, user_id, main_url, auto_pilot_mode, seo_audit_frequency FROM websites
              WHERE is_connected = 1 AND auto_fix_enabled = 1
                {$backoff}
@@ -112,6 +113,27 @@ class SeoSchedulerService
              LIMIT ?",
             [$limit]
         );
+        // الكرون كل ساعة: موقع جوبه لسه في الطابور (أو شغال) مايتضافش تاني، وإلا بيتراكم نفس التدقيق كذا مرة
+        $queued = $this->queuedReauditWebsiteIds();
+        return array_values(array_filter($sites, static fn (array $s): bool => !isset($queued[(int) $s['id']])));
+    }
+
+    /** @return array<int,true> مواقع ليها AutoSeoReauditJob مستني أو شغال */
+    public function queuedReauditWebsiteIds(): array
+    {
+        try {
+            $rows = $this->db->query("SELECT payload FROM jobs WHERE job_class = 'AutoSeoReauditJob' AND status IN ('pending','processing')");
+        } catch (Throwable $e) {
+            return [];
+        }
+        $ids = [];
+        foreach ($rows as $row) {
+            $payload = json_decode((string) ($row['payload'] ?? ''), true);
+            if (is_array($payload) && (int) ($payload['website_id'] ?? 0) > 0) {
+                $ids[(int) $payload['website_id']] = true;
+            }
+        }
+        return $ids;
     }
 
     /** تحديد آخر موعد إعادة تدقيق لموقع (بعد نجاح الدورة) */
