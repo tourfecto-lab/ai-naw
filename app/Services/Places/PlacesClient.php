@@ -57,7 +57,24 @@ class PlacesClient
     public function __construct(?string $apiKey = null, ?callable $transport = null)
     {
         $this->apiKey = $apiKey !== null ? trim($apiKey) : self::resolveKey();
+        $this->injected = $transport !== null;
         $this->transport = $transport ?? [self::class, 'defaultTransport'];
+    }
+
+    /** @var bool نقل (transport) متحقن من برّه (اختبارات): بيتخطى مفتاح الإيقاف */
+    private $injected = false;
+
+    /**
+     * مفتاح الإيقاف الرئيسي (قرار المالك): Places API كان بيسحب فلوس على تسويق المنصة من غير فايدة.
+     * الافتراضي متوقف؛ بيتشغّل بس لو system_settings.places_enabled = '1'. لما يبقى متوقف مفيش ولا نداء HTTP لجوجل ومفيش تكلفة.
+     */
+    public static function enabled(): bool
+    {
+        try {
+            return (string) (new SystemSettingsService())->get('places_enabled', '0') === '1';
+        } catch (Throwable $e) {
+            return false;
+        }
     }
 
     /** مفتاح لوحة الأدمن أولاً، وبعدين ثابت .env */
@@ -78,7 +95,7 @@ class PlacesClient
 
     public function isConfigured(): bool
     {
-        return $this->apiKey !== '';
+        return $this->apiKey !== '' && ($this->injected || self::enabled());
     }
 
     // ------------------------------------------------------------------ واجهة الاستخدام
@@ -121,6 +138,9 @@ class PlacesClient
     /** اختبار اتصال خفيف (بيطلب IDs بس، أرخص فئة) للوحة الأدمن والـ cron */
     public function testConnection(): array
     {
+        if ($this->apiKey !== '' && !$this->injected && !self::enabled()) {
+            return $this->fail('disabled_by_owner', 'Google Places متوقف بقرار الأدمن (places_enabled=0)', 0, null, 'results');
+        }
         if (!$this->isConfigured()) {
             return $this->fail('not_configured', 'مفتاح Google Maps غير مضبوط', 0, null, 'results');
         }
@@ -131,6 +151,9 @@ class PlacesClient
 
     private function run(string $op, array $params, string $dataKey, bool $useCache = true): array
     {
+        if ($this->apiKey !== '' && !$this->injected && !self::enabled()) {
+            return $this->fail('disabled_by_owner', 'Google Places متوقف بقرار الأدمن (places_enabled=0)', 0, null, $dataKey);
+        }
         if (!$this->isConfigured()) {
             return $this->fail('not_configured', 'مفتاح Google Maps غير مضبوط', 0, null, $dataKey);
         }

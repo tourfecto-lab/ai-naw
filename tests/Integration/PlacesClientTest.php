@@ -238,4 +238,26 @@ class PlacesClientTest extends TestCase
         $this->assertStringContainsString('آخر اختبار منذ 3 ساعة', $line);
         $this->assertStringNotContainsString(self::KEY, $line);
     }
+
+    /** قرار المالك: Places متوقف افتراضيًا (كان بيسحب فلوس من غير فايدة): مفيش نداء HTTP ومفيش عطل ظاهر في الصحة */
+    public function testPlacesIsOffByDefaultAndMakesNoHttpCall(): void
+    {
+        $settings = new SystemSettingsService();
+        $old = (string) $settings->get('places_enabled', '0');
+        $settings->set('places_enabled', '0');
+        try {
+            $this->assertFalse(PlacesClient::enabled());
+            // نقل ما بيتحقنش => نفس مسار الإنتاج: لازم يقف قبل أي طلب شبكة
+            $r = (new PlacesClient('AIzaFAKEKEY1234567890'))->textSearch('hotels cairo');
+            $this->assertFalse($r['ok']);
+            $this->assertSame('disabled_by_owner', $r['error']);
+            $this->assertFalse((new PlacesClient('AIzaFAKEKEY1234567890'))->isConfigured());
+            $t = (new PlacesClient('AIzaFAKEKEY1234567890'))->testConnection();
+            $this->assertSame('disabled_by_owner', $t['error']);
+            $settings->set('places_enabled', '1');
+            $this->assertTrue(PlacesClient::enabled());
+        } finally {
+            $settings->set('places_enabled', $old);
+        }
+    }
 }

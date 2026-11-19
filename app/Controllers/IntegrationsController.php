@@ -806,6 +806,10 @@ JS;
             case 'smtp':
                 return $this->smtpCheck();
             case 'google_maps':
+                if (!PlacesClient::enabled()) {
+                    // قرار المالك: متوقف عمدًا (كان بيسحب فلوس من غير فايدة). مش عطل.
+                    return ['ok' => true, 'http' => 0, 'code' => 'disabled_by_owner', 'message' => 'Google Places متوقف بقرار الأدمن (مقصود): مفيش نداءات ولا تكلفة. لتشغيله: system_settings.places_enabled = 1'];
+                }
                 $pc = new PlacesClient($v('GOOGLE_MAPS_API_KEY'));
                 $r = $pc->testConnection();
                 if ($r['ok']) {
