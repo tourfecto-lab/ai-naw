@@ -1164,4 +1164,8 @@ return [
     'ContentRefreshAdvisor' => dirname(__DIR__,2).'/app/Services/Content/ContentRefreshAdvisor.php',
     'BlogSignupService' => dirname(__DIR__,2).'/app/Services/Content/BlogSignupService.php',
     'ScheduledArticlePublisher' => dirname(__DIR__,2).'/app/Services/Content/ScheduledArticlePublisher.php',
+    'CostLedger' => dirname(__DIR__,2).'/app/Services/Cost/CostLedger.php',
+    'CostGuard' => dirname(__DIR__,2).'/app/Services/Cost/CostGuard.php',
+    'CostReport' => dirname(__DIR__,2).'/app/Services/Cost/CostReport.php',
+    'AdminCostController' => dirname(__DIR__,2).'/app/Controllers/AdminCostController.php',
 ];

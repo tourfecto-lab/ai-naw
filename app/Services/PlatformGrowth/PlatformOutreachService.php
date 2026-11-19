@@ -1141,7 +1141,7 @@ class PlatformOutreachService
         if ($key === '' || trim($company) === '') {
             return null;
         }
-        $r = (new PlacesClient($key))->findPlace(trim($company . ' ' . $city));
+        $r = CostLedger::withContext(['feature' => 'outreach_discovery'], fn () => (new PlacesClient($key))->findPlace(trim($company . ' ' . $city)));
         if (!$r['ok']) {
             error_log('[PlatformOutreachService] places lookup failed: ' . ($r['error'] ?? '?') . ' mode=' . ($r['mode'] ?? '-'));
             return null; // مشكلة في المفتاح أو الحد: مانقولش "مالكمش ملف جوجل" غلط

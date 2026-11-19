@@ -30,6 +30,9 @@ class AnthropicProvider implements AIProviderInterface
         if (!$this->isConfigured()) {
             return $this->failure('Provider not configured: missing ANTHROPIC_API_KEY', 0);
         }
+        if (class_exists('CostGuard') && ($costBlocked = CostGuard::blockedResponse('anthropic', 0.01)) !== null) {
+            return $this->failure((string) $costBlocked['error'], 0) + ['error_kind' => 'platform_budget', 'quota_charged' => false];
+        }
 
         $chatMessages = [];
         foreach ($messages as $message) {
@@ -84,6 +87,9 @@ class AnthropicProvider implements AIProviderInterface
         $tokensOutput = (int) ($data['usage']['output_tokens'] ?? 0);
         $tokensTotal = $tokensInput + $tokensOutput;
         $cost = ($tokensInput / 1000 * $this->getCostPer1kInput()) + ($tokensOutput / 1000 * $this->getCostPer1kOutput());
+        if (class_exists('CostLedger')) {
+            CostLedger::record('anthropic', (string) ($options['feature'] ?? $options['task'] ?? ''), $cost, (float) $tokensTotal, !empty($options['user_id']) ? (int) $options['user_id'] : null);
+        }
 
         return [
             'success' => true,

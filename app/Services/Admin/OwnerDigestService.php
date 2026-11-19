@@ -16,11 +16,12 @@ class OwnerDigestService
     private const OWNER_WARN = [
         'integrations_required', 'integrations_broken', 'mail_config', 'mail_delivery', 'payments_failed', 'past_due',
         'migrations', 'enums', 'outreach_approval', 'outreach_smtp', 'customer_messages', 'queue_failures', 'queue_lag',
-        'cron_jobs', 'scheduler', 'scheduler_runtime', 'disk', 'integrations_owner_choice', 'admin_2fa', 'automation_recipes',
+        'cron_jobs', 'scheduler', 'scheduler_runtime', 'disk', 'integrations_owner_choice', 'admin_2fa', 'automation_recipes', 'platform_cost',
     ];
     /** قرارات مالك مش مشكلة: بتتذكّر مرة في الأسبوع بس في الرسالة (لكن دايمًا ظاهرة في الصفحة الرئيسية) */
     private const WEEKLY = ['integrations_owner_choice'];
     private const LINKS = [
+        'platform_cost' => '/admin/platform-cost',
         'integrations_required' => '/admin/integrations', 'integrations_broken' => '/admin/integrations', 'integrations_owner_choice' => '/admin/integrations',
         'mail_config' => '/admin/integrations', 'mail_delivery' => '/admin/emails', 'payments_failed' => '/admin/billing-ops', 'past_due' => '/admin/billing-ops',
         'migrations' => '/admin/health', 'enums' => '/admin/health', 'outreach_approval' => '/admin/growth', 'outreach_smtp' => '/admin/growth',
@@ -77,7 +78,14 @@ class OwnerDigestService
         } catch (Throwable $e) {
             error_log('[OwnerDigest] automation: ' . $e->getMessage());
         }
+        $costLine = '';
+        try {
+            $costLine = (string) CostReport::summaryLine();
+        } catch (Throwable $e) {
+            error_log('[OwnerDigest] cost: ' . $e->getMessage());
+        }
         return self::compose([
+            'cost_line' => $costLine,
             'automation' => $automation,
             'outreach' => $outreach,
             'health' => $health,
@@ -180,7 +188,7 @@ class OwnerDigestService
         $automationLine = is_array($a) && !empty($a['ready']) && ($a['sent_24h'] + $a['skipped_24h'] + $a['failed_24h'] + count($a['paused'])) > 0
             ? '⚙️ وصفات الأتمتة (آخر 24 ساعة): اتنفّذ ' . (int) $a['sent_24h'] . ' · اتخطى ' . (int) $a['skipped_24h'] . ' · فشل ' . (int) $a['failed_24h'] . ' · موقوفة بقاطع الأمان ' . count($a['paused']) . ' · فيها أخطاء ' . (int) $a['with_errors']
             : '';
-        $text = self::render($ran, $fixed, array_values(array_unique($protected)), $send, trim($outreachLine . ($outreachLine !== '' && $automationLine !== '' ? "\n" : '') . $automationLine));
+        $text = self::render($ran, $fixed, array_values(array_unique($protected)), $send, trim($outreachLine . ($outreachLine !== '' && $automationLine !== '' ? "\n" : '') . $automationLine . ((string) ($in['cost_line'] ?? '') !== '' ? "\n" . $in['cost_line'] : '')));
         return [
             'generated_at' => gmdate('Y-m-d H:i:s', $now),
             'ran' => $ran,
@@ -188,6 +196,7 @@ class OwnerDigestService
             'protected' => array_values(array_unique($protected)),
             'outreach_line' => $outreachLine,
             'automation_line' => $automationLine,
+            'cost_line' => (string) ($in['cost_line'] ?? ''),
             'needs_owner' => $send,          // اللي هيتبعت
             'needs_owner_all' => $all,       // اللي ظاهر في الصفحة الرئيسية (شامل التذكيرات الأسبوعية)
             'has_items' => count($send) > 0, // false = صمت

@@ -56,6 +56,7 @@ class DataForSeoClient
         if (!in_array($endpoint,$allowed,true) || !$tasks || $units<1 || $units>100 || !is_finite($ceiling) || $ceiling<=0) throw new InvalidArgumentException('Invalid SEO request');
         if ($endpoint==='serp/google/maps/live/advanced' && ($this->settings['local_enabled']??'0')!=='1') return ['available'=>false,'reason'=>'local_maps_disabled'];
         if (str_starts_with($endpoint,'backlinks/') && ($this->settings['backlinks_enabled']??'0')!=='1') return ['available'=>false,'reason'=>'backlinks_provider_disabled'];
+        if (class_exists('CostGuard') && !CostGuard::allow('dataforseo',$ceiling)) return ['available'=>false,'reason'=>'platform_cost_guard','message'=>CostGuard::lastReason()];
         $ledger=$this->ledger ?? new SeoDataLedger();
         $id=null;
         try {
@@ -74,13 +75,14 @@ class DataForSeoClient
             $valid=($response['status_code']??0)===20000 && count($response['tasks']??[])===count($tasks);
             foreach ($response['tasks']??[] as $task) $valid=$valid && ($task['status_code']??0)===20000 && is_array($task['result']??null);
             $ledger->settle($id,$cost,$valid?'complete':'provider_error');
+            self::reportCost('seo_site',$cost,$ceiling,$websiteId,$units);
             return $valid ? ['available'=>true,'response'=>$response,'cost'=>$cost] : ['available'=>false,'reason'=>'dataforseo_invalid_response'];
         } catch (Throwable $e) {
             if ($id!==null) {
                 try { $ledger->settle($id,null,'unknown'); }
                 catch (Throwable $ignored) { /* The durable reservation remains in place. */ }
             }
-            $known=['seo_budget_busy','seo_monthly_budget_reached','seo_daily_budget_reached','seo_quota_and_wallet_exhausted','website_not_found','seo_wallet_limit_reached','seo_wallet_price_unavailable','seo_auto_wallet_limit_reached'];
+            $known=['platform_cost_guard','seo_budget_busy','seo_monthly_budget_reached','seo_daily_budget_reached','seo_quota_and_wallet_exhausted','website_not_found','seo_wallet_limit_reached','seo_wallet_price_unavailable','seo_auto_wallet_limit_reached'];
             return ['available'=>false,'reason'=>in_array($e->getMessage(),$known,true)?$e->getMessage():'dataforseo_request_failed'];
         }
     }
@@ -94,6 +96,7 @@ class DataForSeoClient
         $allowed=['serp/google/organic/live/advanced','dataforseo_labs/google/competitors_domain/live','dataforseo_labs/google/domain_rank_overview/live','dataforseo_labs/google/ranked_keywords/live','dataforseo_labs/google/bulk_traffic_estimation/live'];
         if (!in_array($endpoint,$allowed,true) || !$tasks || count($tasks)>3 || !is_finite($ceiling) || $ceiling<=0 || $ceiling>0.2) throw new InvalidArgumentException('Invalid SEO request');
         $daily=is_numeric($this->settings['signup_daily_usd']??null) ? (float)$this->settings['signup_daily_usd'] : 1.0;
+        if (class_exists('CostGuard') && !CostGuard::allow('dataforseo',$ceiling)) return ['available'=>false,'reason'=>'platform_cost_guard','message'=>CostGuard::lastReason()];
         $ledger=$this->ledger ?? new SeoDataLedger();
         $id=null;
         try {
@@ -103,12 +106,22 @@ class DataForSeoClient
             $valid=($response['status_code']??0)===20000 && count($response['tasks']??[])===count($tasks);
             foreach ($response['tasks']??[] as $task) $valid=$valid && in_array((int)($task['status_code']??0),[20000,40102],true);
             $ledger->settle($id,$cost,$valid?'complete':'provider_error');
+            self::reportCost('seo_platform',$cost,$ceiling,0,count($tasks));
             return $valid ? ['available'=>true,'response'=>$response,'cost'=>$cost] : ['available'=>false,'reason'=>'dataforseo_invalid_response'];
         } catch (Throwable $e) {
             if ($id!==null) { try { $ledger->settle($id,null,'unknown'); } catch (Throwable $ignored) {error_log('[DataForSeoClient] ignored error: ' . $ignored->getMessage());} }
             $known=['seo_budget_busy','seo_monthly_budget_reached','seo_signup_daily_cap_reached'];
             return ['available'=>false,'reason'=>in_array($e->getMessage(),$known,true)?$e->getMessage():'dataforseo_request_failed'];
         }
+    }
+
+    /** يبلّغ دفتر تكلفة المنصة: التكلفة الفعلية لو معروفة، وإلا سقف الحجز (احتياطي أحوط) */
+    private static function reportCost(string $feature,?float $cost,float $ceiling,int $websiteId,int $units): void
+    {
+        if (!class_exists('CostLedger')) return;
+        $tenant=null;
+        if ($websiteId>0) { try { $s=Database::getInstance()->getConnection()->prepare('SELECT user_id FROM websites WHERE id=?'); $s->execute([$websiteId]); $tenant=(int)$s->fetchColumn()?:null; } catch (Throwable $e) {} }
+        CostLedger::record('dataforseo',CostLedger::context()['feature']??$feature,$cost??$ceiling,$units,$tenant);
     }
 
     private function send(string $endpoint,array $tasks): array

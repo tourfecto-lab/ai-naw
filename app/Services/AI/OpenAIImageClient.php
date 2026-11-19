@@ -90,6 +90,9 @@ class OpenAIImageClient
         if (!$this->isConfigured()) {
             return ['success' => false, 'error' => 'OpenAI key not configured', 'http_code' => 0, 'api_status' => 'NOT_CONFIGURED'];
         }
+        if (class_exists('CostGuard') && ($costBlocked = CostGuard::blockedResponse('openai', 0.08)) !== null) {
+            return $costBlocked;
+        }
         $shape = $this->shape($aspectRatio, isset($meta['quality']) && is_string($meta['quality']) ? $meta['quality'] : null);
         $payload = array_merge(['model' => $this->model, 'prompt' => mb_substr($prompt, 0, 4000), 'n' => 1, 'size' => $shape['size']], $shape['extra']);
 
@@ -111,6 +114,11 @@ class OpenAIImageClient
             return ['success' => false, 'error' => 'OpenAI returned no image', 'http_code' => 200, 'api_status' => 'NO_IMAGE'];
         }
         $this->logUsage((int) (($r['data']['usage']['total_tokens'] ?? 0)), (microtime(true) - $started) * 1000);
+        if (class_exists('CostLedger')) {
+            // تقدير: الصورة الواحدة (الجودة المتوسطة) حوالي 0.04$ ما لم يتحدد openai_image_cost_usd
+            $unit = (float) (defined('OPENAI_IMAGE_COST_USD') ? OPENAI_IMAGE_COST_USD : 0.04);
+            CostLedger::record('openai', (string) ($this->meta['task'] ?? 'image'), $unit, 1, $this->meta['user_id'] ?? null);
+        }
         return ['success' => true, 'image_base64' => $b64, 'mime_type' => 'image/png', 'model' => $this->model];
     }
 

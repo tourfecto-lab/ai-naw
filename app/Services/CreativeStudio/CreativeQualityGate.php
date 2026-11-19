@@ -61,6 +61,7 @@ class CreativeQualityGate
     {
         $key=class_exists('AiServiceRouting')?AiServiceRouting::apiKey('openai'):(defined('OPENAI_API_KEY')?(string)OPENAI_API_KEY:'');
         if($key==='')return ['success'=>false,'error'=>'openai not configured'];
+        if(class_exists('CostGuard')&&!CostGuard::allow('openai',0.01))return ['success'=>false,'error'=>'platform budget'];
         $env=static fn(string $k,string $d)=>(function_exists('env')&&is_string(env($k))&&env($k)!=='')?(string)env($k):$d;
         $base=rtrim($env('OPENAI_API_BASE_URL','https://api.openai.com/v1'),'/');$model=$env('OPENAI_VISION_MODEL','gpt-4o-mini');
         if(!preg_match('/^[A-Za-z0-9._-]{1,80}$/D',$model))$model='gpt-4o-mini';
@@ -71,6 +72,7 @@ class CreativeQualityGate
         if($err!=='')return ['success'=>false,'error'=>'network'];
         $d=json_decode((string)$resp,true);$text=$d['choices'][0]['message']['content']??null;
         if($http<200||$http>=300||!is_string($text))return ['success'=>false,'error'=>'HTTP '.$http];
+        if(class_exists('CostLedger')){$u=$d['usage']??[];CostLedger::record('openai','creative_qa',((int)($u['prompt_tokens']??0)*0.00015+(int)($u['completion_tokens']??0)*0.0006)/1000+0.0004,1);}
         return ['success'=>true,'data'=>$text];
     }
 

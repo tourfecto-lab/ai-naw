@@ -27,6 +27,10 @@ class VoiceBudgetService
     /** Reason a new AI call must not start, or null. Also fires any due alerts. */
     public function blockReason(int $tenantId, array $settings): ?string
     {
+        // ميزانية المنصة الشهرية للصوت (CostGuard) أو kill switch من الأدمن: مفيش مكالمة AI جديدة
+        if (class_exists('CostGuard') && !CostGuard::allow('voice', 0.5)) {
+            return 'platform_budget';
+        }
         $s = $this->state($tenantId, $settings);
         $this->alert($tenantId, $s);
         return $s['reason'];

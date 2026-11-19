@@ -132,6 +132,10 @@ class GeminiOmniClient extends VeoClient
             return ['success' => false, 'error' => 'Invalid video settings'];
         }
 
+        $videoCost = CostLedger::videoCost((string) $this->model, $durationSeconds);
+        if (class_exists('CostGuard') && !CostGuard::allow('video', $videoCost)) {
+            return ['success' => false, 'error' => (string) CostGuard::lastReason(), 'error_kind' => 'platform_budget', 'quota_charged' => false];
+        }
         $this->timeout = 600; // the clip is generated inside this one request
         $r = $this->request('POST', $this->baseUrl . '/interactions', $body);
         $this->timeout = 30;
@@ -139,6 +143,9 @@ class GeminiOmniClient extends VeoClient
             return $r;
         }
         $answer = self::parseVideo((array) $r['data']);
+        if ($answer['video'] !== null) {
+            CostLedger::record('video', 'omni', $videoCost, $durationSeconds);
+        }
         $id = (string) ($r['data']['id'] ?? 'sync');
         $v = $answer['video'];
         if ($v === null) {

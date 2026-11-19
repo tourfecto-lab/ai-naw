@@ -166,6 +166,11 @@ class PlacesClient
             return $this->fail('budget_exceeded', 'اتعدّى الحد اليومي لنداءات Places (places_daily_limit)', 0, null, $dataKey);
         }
 
+        // حارس تكلفة المنصة (ميزانية Places الشهرية + kill switch): قبل أي نداء HTTP
+        if (class_exists('CostGuard') && !CostGuard::allow('google_places', self::costPerCall())) {
+            return $this->fail('budget_exceeded', (string) (CostGuard::lastReason() ?? 'ميزانية Places الشهرية خلصت'), 0, null, $dataKey);
+        }
+
         $errors = [];
         $last = null;
         foreach ($order as $i => $mode) {
@@ -264,8 +269,23 @@ class PlacesClient
         }
     }
 
+    /** تكلفة النداء الواحد المقدّرة بالدولار (Text Search/Details بحقول Pro): places_cost_per_call_usd لتعديلها */
+    public static function costPerCall(): float
+    {
+        try {
+            $v = (float) (new SystemSettingsService())->get('places_cost_per_call_usd', '0.035');
+            return is_finite($v) && $v > 0 ? $v : 0.035;
+        } catch (Throwable $e) {
+            return 0.035;
+        }
+    }
+
     private function countCall(): void
     {
+        if (class_exists('CostLedger')) {
+            $ctx = CostLedger::context();
+            CostLedger::record('google_places', (string) ($ctx['feature'] ?? 'places'), self::costPerCall(), 1);
+        }
         try {
             $s = new SystemSettingsService();
             if ((int) $s->get('places_daily_limit', '0') <= 0) {

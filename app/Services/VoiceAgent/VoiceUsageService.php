@@ -35,6 +35,16 @@ class VoiceUsageService
 
     public function upsert(int $tenantId, string $ref, string $component, float $qty, string $unit, float $cost, float $price, string $source, string $at): void
     {
+        // دفتر تكلفة المنصة: بنبلّغ بالفرق بس (الـ upsert بيتكرر لنفس المرجع لما التكلفة الفعلية توصل)
+        if (class_exists('CostLedger')) {
+            try {
+                $prev = (float) ($this->db()->query('SELECT cost_usd FROM voice_usage_ledger WHERE tenant_user_id = ? AND ref = ? AND component = ? LIMIT 1', [$tenantId, $ref, $component])[0]['cost_usd'] ?? 0);
+                if ($cost > $prev) {
+                    CostLedger::record('voice', 'voice_' . $component, $cost - $prev, $qty, $tenantId);
+                }
+            } catch (Throwable $e) {
+            }
+        }
         $this->db()->exec(
             'INSERT INTO voice_usage_ledger (tenant_user_id, ref, component, quantity, unit, cost_usd, price_usd, cost_source, occurred_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,NOW())
              ON DUPLICATE KEY UPDATE quantity=VALUES(quantity), cost_usd=VALUES(cost_usd), price_usd=VALUES(price_usd), cost_source=VALUES(cost_source), updated_at=NOW()',

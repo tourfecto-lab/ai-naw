@@ -4249,6 +4249,7 @@ HTML;
                 'ai-ceo' => ['AI Mission Control', 'brain', '/admin/ai-ceo'],
                 'admin-brain' => [$L('العقل الاستراتيجي', 'Strategic brain'), 'brain', '/admin/brain'],
                 'ai-usage' => [$this->tr('admin.nav.ai_usage'), 'brain', '/admin/ai-usage'],
+                'platform-cost' => [$L('تكلفة المنصة', 'Platform cost'), 'dollar', '/admin/platform-cost'],
                 'ai-service-routing' => [$L('توزيع خدمات AI', 'AI service routing'), 'settings', '/admin/ai-routing'],
                 'creative-studio-ops' => [$L('استوديو الوسائط', 'Media studio'), 'image', '/admin/creative-studio'],
             ],

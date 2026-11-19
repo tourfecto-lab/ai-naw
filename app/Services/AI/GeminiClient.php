@@ -84,6 +84,10 @@ class GeminiClient
             try{if(AiServiceRouting::policy((string)($options['task']??'default'))!==null)return (new AIOrchestrator())->generateContent($prompt,$options);}
             catch(Throwable $e){Logger::error('AI routing unavailable');return AiServiceRouting::failure();}
         }
+        // حارس تكلفة المنصة: لو ميزانية Gemini الشهرية خلصت أو الأدمن وقفها، بنرجع قبل أي استهلاك لحصة العميل
+        if (class_exists('CostGuard') && ($costBlocked = CostGuard::blockedResponse('gemini', 0.01)) !== null) {
+            return $costBlocked;
+        }
         $priorModel=$this->model;$priorExact=$this->exactModel;
         if(!empty($options['_routing_exact'])&&isset($options['model'])&&preg_match('/^[A-Za-z0-9._-]{1,120}$/D',(string)$options['model'])){$this->model=$options['model'];$this->exactModel=true;}
         $startTime = microtime(true);
@@ -171,6 +175,9 @@ class GeminiClient
         if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true) || $binary === '' || strlen($binary) > 7000000) {
             return ['success' => false, 'error' => 'unsupported image'];
         }
+        if (class_exists('CostGuard') && ($costBlocked = CostGuard::blockedResponse('gemini', 0.01)) !== null) {
+            return $costBlocked;
+        }
         $this->meta = ['task' => 'media_vision', 'user_id' => isset($options['user_id']) ? (int) $options['user_id'] : null];
         try {
             $config = $this->sanitizeGenerationConfig(array_merge($this->config, ['temperature' => 0.2, 'maxOutputTokens' => 1024], $options));
@@ -203,6 +210,9 @@ class GeminiClient
         if(empty($meta['_routing_image_bypass'])&&class_exists('AiServiceRouting')&&isset($meta['task'])){
             try{if(($policy=AiServiceRouting::policy((string)$meta['task']))!==null)return AiServiceRouting::image($prompt,$aspectRatio,$meta,$policy);}
             catch(Throwable $e){Logger::error('Image routing unavailable');return AiServiceRouting::failure();}
+        }
+        if (class_exists('CostGuard') && ($costBlocked = CostGuard::blockedResponse('gemini', (float) (defined('GEMINI_IMAGE_COST_USD') ? GEMINI_IMAGE_COST_USD : 0.04))) !== null) {
+            return $costBlocked;
         }
         $startTime = microtime(true);
         $this->meta = [
@@ -754,6 +764,9 @@ class GeminiClient
             return;
         }
 
+        if (class_exists('CostLedger')) {
+            CostLedger::record('gemini', (string) ($this->meta['task'] ?? ''), (float) ($response['cost'] ?? 0), (float) ($response['tokens_used'] ?? 0), $this->meta['user_id'] ?? null);
+        }
         try {
             $db = Database::getInstance();
 

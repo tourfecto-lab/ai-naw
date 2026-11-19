@@ -33,6 +33,7 @@ class PlatformHealthService
             'outreach' => $this->outreach($cron),
             'operations_delivery' => $this->operationsDelivery(),
             'integrations' => $this->integrations(),
+            'platform_cost' => $this->platformCost(),
             'mail' => $this->mail(),
             'queue' => $this->queue(),
             'payments' => $this->payments(),
@@ -300,6 +301,32 @@ class PlatformHealthService
     }
 
     // ------------------------------------------------------------------ التكاملات
+
+    /** تكلفة الخدمات المدفوعة: الصرف، التوقع لآخر الشهر، وأي مزوّد واقف (ميزانية خلصت أو kill switch) */
+    public function platformCost(): array
+    {
+        $checks = [];
+        try {
+            $o = (new CostReport($this->db->getConnection()))->overview();
+            $stopped = $o['stopped_providers'];
+            $g = $o['global'];
+            $spend = number_format($o['total'], 2);
+            $proj = number_format($o['projected'], 2);
+            $budget = number_format($g['budget'], 0);
+            $msg = "اتصرف {$spend}\$ الشهر ده، والتوقع لآخره {$proj}\$ من ميزانية {$budget}\$" . ($stopped ? '. موقوف: ' . implode('، ', $stopped) : '. مفيش مزوّد واقف.');
+            if ($stopped) {
+                $status = 'warn';
+            } elseif ($g['pct'] !== null && $g['pct'] >= 80 || $o['projected'] > $g['budget']) {
+                $status = 'warn';
+            } else {
+                $status = 'ok';
+            }
+            $checks[] = $this->c('platform_cost', 'تكلفة الخدمات المدفوعة', $status, $msg, $status === 'ok' ? null : 'افتح صفحة «تكلفة المنصة» وراجع الميزانيات أو ارفع حد المزوّد لو الصرف مقصود.');
+        } catch (Throwable $e) {
+            $checks[] = $this->c('platform_cost', 'تكلفة الخدمات المدفوعة', 'info', 'تعذر حساب التكلفة دلوقتي.');
+        }
+        return ['title' => 'تكلفة المنصة', 'checks' => $checks];
+    }
 
     public function integrations(): array
     {

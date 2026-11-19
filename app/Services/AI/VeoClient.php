@@ -62,6 +62,8 @@ class VeoClient
     {
         if($this->apiKey==='')return ['success'=>false,'error'=>'Video provider not configured'];
         if(!in_array($aspectRatio,['16:9','9:16'],true)||!in_array($durationSeconds,[4,6,8],true))return ['success'=>false,'error'=>'Invalid video settings'];
+        $videoCost=CostLedger::videoCost((string)$this->model,$durationSeconds);
+        if(class_exists('CostGuard')&&!CostGuard::allow('video',$videoCost))return ['success'=>false,'error'=>(string)CostGuard::lastReason(),'error_kind'=>'platform_budget','quota_charged'=>false];
         $url = $this->baseUrl . '/models/' . $this->model . ':predictLongRunning';
 
         if(!isset($settings['model']))$settings['model']=$this->model;
@@ -94,6 +96,7 @@ class VeoClient
             return ['success' => false, 'error' => 'رد غير متوقع من Veo - مفيش اسم عملية (operation name)'];
         }
 
+        CostLedger::record('video', 'veo', CostLedger::videoCost((string) $this->model, $durationSeconds), $durationSeconds);
         return ['success' => true, 'operation_name' => $operationName];
     }
 

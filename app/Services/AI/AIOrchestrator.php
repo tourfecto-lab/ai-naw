@@ -214,11 +214,16 @@ class AIOrchestrator
                 $result['fallback_used'] = $i > 0;
                 return $result;
             }
-            $this->circuitFail($name);
+            if (($result['error_kind'] ?? '') !== 'platform_budget') {
+                $this->circuitFail($name);   // حجب الميزانية مش عطل في المزوّد
+            }
             $last = $result;
             if (class_exists('Logger')) {
                 Logger::warning('AIOrchestrator: provider failed', ['provider' => $name, 'task' => $task, 'error' => substr((string) ($result['technical_error'] ?? $result['error'] ?? ''), 0, 200)]);
             }
+        }
+        if (is_array($last) && ($last['error_kind'] ?? '') === 'platform_budget') {
+            return $last;   // كل المزودين المتاحين واقفين بقرار الميزانية: السبب الواضح بالعربي بدل رسالة العطل العامة
         }
         if($policy!==null)return AiServiceRouting::failure();
         return $last ?? ['success' => false, 'error' => 'AI is unavailable'];
@@ -236,6 +241,9 @@ class AIOrchestrator
 
     private function callProvider(string $name, string $prompt, array $options, bool $json): array
     {
+        if (class_exists('CostGuard') && ($costBlocked = CostGuard::blockedResponse($name, 0.01)) !== null) {
+            return $costBlocked;
+        }
         $started = microtime(true);
         try {
             $provider = $this->makeProvider($name);

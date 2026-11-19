@@ -43,6 +43,9 @@ class CrmSmsService
             ];
         }
 
+        if (class_exists('CostGuard') && !CostGuard::allow('sms', 0.05)) {
+            return ['success' => false, 'error' => (string) CostGuard::lastReason(), 'error_kind' => 'platform_budget'];
+        }
         $url = "https://api.twilio.com/2010-04-01/Accounts/{$this->accountSid}/Messages.json";
         $body = http_build_query([
             'To' => '+' . preg_replace('/[^0-9]/', '', $toPhoneE164),
@@ -71,6 +74,10 @@ class CrmSmsService
 
         $data = json_decode($response, true);
         if ($httpCode >= 200 && $httpCode < 300 && isset($data['sid'])) {
+            if (class_exists('CostLedger')) {
+                $segments = max(1, (int) ($data['num_segments'] ?? 1));
+                CostLedger::record('sms', 'crm_sms', $segments * (float) (new SystemSettingsService())->get('sms_cost_per_segment_usd', '0.05'), $segments);
+            }
             return ['success' => true, 'external_message_id' => $data['sid'], 'raw' => $data];
         }
 

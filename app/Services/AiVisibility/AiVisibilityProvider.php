@@ -28,6 +28,8 @@ abstract class AiVisibilityProvider
     {
         if (!$this->configured()) return ['available'=>false,'reason'=>'not_measured','cost'=>null];
         if (mb_strlen($question)>300 || !preg_match('/^[a-z]{2,3}(?:-[A-Z]{2})?$/D',(string)($market['language_code']??''))) throw new InvalidArgumentException('Invalid measurement request');
+        $costProvider=['claude'=>'anthropic','chatgpt'=>'openai'][$this->name()]??$this->name();
+        if (class_exists('CostGuard') && !CostGuard::allow($costProvider,0.03)) return ['available'=>false,'reason'=>'platform_budget','message'=>CostGuard::lastReason(),'cost'=>null];
         [$url,$headers,$payload]=$this->request($question,$market);
         try {
             if ($this->transport) $body=($this->transport)($url,$headers,$payload);
@@ -40,6 +42,7 @@ abstract class AiVisibilityProvider
             }
             if (!is_array($body)) throw new RuntimeException('Malformed response');
             $r=$this->parse($body);
+            if (class_exists('CostLedger')) CostLedger::record($costProvider,'ai_visibility',isset($r['cost'])&&is_numeric($r['cost'])?(float)$r['cost']:0.03,1);
             if (empty($r['grounded']) || trim((string)($r['answer']??''))==='') return ['available'=>false,'reason'=>'grounded_answer_unavailable','cost'=>$r['cost']??null,'cost_basis'=>$r['cost_basis']??'unknown'];
             $r['cited_urls']=array_values(array_unique(array_filter(array_map([AiVisibilityDetector::class,'safeUrl'],$r['cited_urls']??[]))));
             return $r+['available'=>true,'provider'=>$this->name(),'model'=>$this->model(),'cost_basis'=>'estimated_list_price_reported_usage'];

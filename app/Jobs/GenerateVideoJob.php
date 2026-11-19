@@ -14,6 +14,7 @@ class GenerateVideoJob implements QueueJobInterface
         try{
             $item=(new MediaItem())->find($id);if(!$item)throw new RuntimeException('Media item missing');
             if($item->getAttribute('status')!=='generating')return;
+            if(class_exists('CostLedger'))CostLedger::setContext(['tenant'=>(int)$item->getAttribute('user_id'),'feature'=>'creative_video']);
             if(isset($payload['poll_attempt'])&&(int)$payload['poll_attempt']!==(int)$item->getAttribute('poll_attempts'))return;
             if($item->getAttribute('file_path')&&$item->getAttribute('generation_stage')==='billing'){GenerationLifecycle::complete($item,'media_video');return;}
             $client=$this->clientFactory?($this->clientFactory)():GeminiOmniClient::forModel(json_decode((string)$item->getAttribute('generation_meta'),true)['routing_snapshot']['models']['veo']??null);

@@ -2024,6 +2024,9 @@ $router->get('/api/admin/ai-routing', 'AiRoutingAdminController', 'listing', ['A
 $router->get('/api/admin/growth', 'PlatformOutreachController', 'overview', ['AuthMiddleware','AdminMiddleware']);
 // حماية سمعة التسويق بالبريد (لوحة الأدمن)
 $router->get('/api/admin/reputation-limits', 'AdminReputationLimitsController', 'data', ['AuthMiddleware', 'AdminMiddleware']);
+$router->get('/api/admin/platform-cost', 'AdminCostController', 'data', ['AuthMiddleware', 'AdminMiddleware']);
+$router->post('/api/admin/platform-cost/budgets', 'AdminCostController', 'saveBudgets', ['AuthMiddleware', 'AdminMiddleware']);
+$router->post('/api/admin/platform-cost/pause', 'AdminCostController', 'pause', ['AuthMiddleware', 'AdminMiddleware']);
 $router->get('/api/admin/whatsapp-marketing', 'AdminWhatsAppMarketingController', 'data', ['AuthMiddleware', 'AdminMiddleware']);
 $router->get('/api/admin/whatsapp-marketing/campaigns', 'AdminWhatsAppMarketingController', 'campaigns', ['AuthMiddleware', 'AdminMiddleware']);
 $router->post('/api/admin/whatsapp-marketing/campaigns/{id}/action', 'AdminWhatsAppMarketingController', 'campaignAction', ['AuthMiddleware', 'AdminMiddleware']);
