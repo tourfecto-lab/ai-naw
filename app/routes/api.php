@@ -2027,6 +2027,12 @@ $router->get('/api/admin/reputation-limits', 'AdminReputationLimitsController', 
 $router->get('/api/admin/platform-cost', 'AdminCostController', 'data', ['AuthMiddleware', 'AdminMiddleware']);
 $router->post('/api/admin/platform-cost/budgets', 'AdminCostController', 'saveBudgets', ['AuthMiddleware', 'AdminMiddleware']);
 $router->post('/api/admin/platform-cost/pause', 'AdminCostController', 'pause', ['AuthMiddleware', 'AdminMiddleware']);
+// التحقق برقم الموبايل (OTP): مقفول افتراضيًا (otp_enabled=0)
+$router->get('/api/otp/status', 'OtpController', 'status', ['AuthMiddleware']);
+$router->post('/api/otp/send', 'OtpController', 'send', ['AuthMiddleware']);
+$router->post('/api/otp/verify', 'OtpController', 'verify', ['AuthMiddleware']);
+$router->post('/api/admin/phone-otp/settings', 'OtpController', 'saveSettings', ['AuthMiddleware', 'AdminMiddleware']);
+$router->post('/api/admin/phone-otp/test', 'OtpController', 'testSend', ['AuthMiddleware', 'AdminMiddleware']);
 $router->get('/api/admin/whatsapp-marketing', 'AdminWhatsAppMarketingController', 'data', ['AuthMiddleware', 'AdminMiddleware']);
 $router->get('/api/admin/whatsapp-marketing/campaigns', 'AdminWhatsAppMarketingController', 'campaigns', ['AuthMiddleware', 'AdminMiddleware']);
 $router->post('/api/admin/whatsapp-marketing/campaigns/{id}/action', 'AdminWhatsAppMarketingController', 'campaignAction', ['AuthMiddleware', 'AdminMiddleware']);

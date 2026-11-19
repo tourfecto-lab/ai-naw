@@ -1169,4 +1169,13 @@ return [
     'CostGuard' => dirname(__DIR__,2).'/app/Services/Cost/CostGuard.php',
     'CostReport' => dirname(__DIR__,2).'/app/Services/Cost/CostReport.php',
     'AdminCostController' => dirname(__DIR__,2).'/app/Controllers/AdminCostController.php',
+    'OtpProviderInterface' => dirname(__DIR__,2).'/app/Services/Otp/OtpProviderInterface.php',
+    'OtpHttp' => dirname(__DIR__,2).'/app/Services/Otp/OtpHttp.php',
+    'OtpPolicy' => dirname(__DIR__,2).'/app/Services/Otp/OtpPolicy.php',
+    'PhoneNumber' => dirname(__DIR__,2).'/app/Services/Otp/PhoneNumber.php',
+    'OtpService' => dirname(__DIR__,2).'/app/Services/Otp/OtpService.php',
+    'LogProvider' => dirname(__DIR__,2).'/app/Services/Otp/LogProvider.php',
+    'TwilioVerifyProvider' => dirname(__DIR__,2).'/app/Services/Otp/TwilioVerifyProvider.php',
+    'VonageProvider' => dirname(__DIR__,2).'/app/Services/Otp/VonageProvider.php',
+    'OtpController' => dirname(__DIR__,2).'/app/Controllers/OtpController.php',
 ];

@@ -77,6 +77,16 @@ class SystemSettingsService
         'wa_qr_base_url' => ['category' => 'whatsapp_qr', 'label' => 'رابط بوابة واتساب (Evolution API)', 'is_secret' => false, 'constant' => ''],
         'wa_qr_api_key' => ['category' => 'whatsapp_qr', 'label' => 'المفتاح العام للبوابة (AUTHENTICATION_API_KEY)', 'is_secret' => true, 'constant' => ''],
         // === Stripe Connect (العميل بيربط حساب Stripe بتاعه بتسجيل الدخول) ===
+        // === التحقق برقم الموبايل (OTP) - مقفول افتراضيًا ===
+        'otp_enabled' => ['category' => 'otp', 'label' => 'تفعيل التحقق برقم الموبايل (1 فقط)', 'is_secret' => false, 'constant' => ''],
+        'otp_provider' => ['category' => 'otp', 'label' => 'مزوّد رسائل OTP (log / twilio_verify / vonage)', 'is_secret' => false, 'constant' => ''],
+        'otp_cost_per_sms_usd' => ['category' => 'otp', 'label' => 'تكلفة الرسالة USD (لحارس التكلفة)', 'is_secret' => false, 'constant' => ''],
+        'otp_twilio_account_sid' => ['category' => 'otp', 'label' => 'Twilio Account SID', 'is_secret' => true, 'constant' => ''],
+        'otp_twilio_auth_token' => ['category' => 'otp', 'label' => 'Twilio Auth Token', 'is_secret' => true, 'constant' => ''],
+        'otp_twilio_verify_sid' => ['category' => 'otp', 'label' => 'Twilio Verify Service SID', 'is_secret' => false, 'constant' => ''],
+        'otp_vonage_api_key' => ['category' => 'otp', 'label' => 'Vonage API Key', 'is_secret' => true, 'constant' => ''],
+        'otp_vonage_api_secret' => ['category' => 'otp', 'label' => 'Vonage API Secret', 'is_secret' => true, 'constant' => ''],
+        'otp_vonage_from' => ['category' => 'otp', 'label' => 'Vonage Sender ID', 'is_secret' => false, 'constant' => ''],
         'stripe_connect_client_id' => ['category' => 'stripe', 'label' => 'Stripe Connect Client ID (ca_...)', 'is_secret' => false, 'constant' => 'STRIPE_CONNECT_CLIENT_ID'],
         'stripe_platform_secret_key' => ['category' => 'stripe', 'label' => 'Stripe Secret Key بتاع المنصة', 'is_secret' => true, 'constant' => 'STRIPE_API_KEY'],
         // === TikTok (تسجيل دخول العميل لحسابه) ===

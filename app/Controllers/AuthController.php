@@ -717,6 +717,8 @@ HTML;
                 Logger::error('Register verification mail error', ['message' => $e->getMessage()]);
             }
             $userData['email_verification_sent'] = !empty($verification['success']);
+            // تحقق الموبايل اختياري: بيظهر في الرد بس لو الأدمن فتحه (otp_enabled=1)؛ لو مقفول الرد زي ما هو
+            try { if (class_exists('OtpPolicy') && OtpPolicy::active()) { $userData['phone_otp'] = OtpPolicy::userStatus((int) $userData['id'], (string) ($userData['phone'] ?? '')); } } catch (Throwable $e) { /* اختياري */ }
 
             return $this->success(['user' => $userData, 'token' => $token], 'تم إنشاء الحساب بنجاح', 201);
 
