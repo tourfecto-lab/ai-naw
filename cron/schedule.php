@@ -221,6 +221,8 @@ return [
     'seo_ai_visibility_alerts' => ['file'=>'seo_ai_visibility_alerts.php','when'=>'0 12 * * 1','group'=>'seo','title'=>'تنبيه فقد ذكر/اقتباس الشركة في إجابات AI','enabled'=>true,'max_minutes'=>10],
     'seo_ai_answer_check' => ['file'=>'seo_ai_answer_check.php','when'=>'30 6 * * *','group'=>'seo','title'=>'اختبار شهري لظهور الشركة في إجابات الذكاء الاصطناعي (دفعة صغيرة يوميًا، مرة في الشهر لكل موقع)','enabled'=>true,'max_minutes'=>10],
     'seo_ai_visibility' => ['file'=>'seo_ai_visibility.php','when'=>'0 6 * * 1','group'=>'seo','title'=>'قياس ظهور AI الأسبوعي','enabled'=>true,'max_minutes'=>10],
+    // بعد قياسات 06:00/06:30: كل إجابة بتتصنف مرة واحدة بس (محفوظة)، والاستدعاء بيعدّي على CostGuard
+    'seo_ai_insights' => ['file'=>'seo_ai_insights.php','when'=>'15 8 * * *','group'=>'seo','title'=>'تحليل انطباع إجابات AI اللي ذكرت الشركة (إيجابي/محايد/سلبي)','enabled'=>true,'max_minutes'=>15],
     'ci_rankings' => [
         'file' => 'ci_keyword_rankings.php', 'when' => '0 5 * * *', 'group' => 'competitors',
         'title' => 'ترتيب المنافسين في جوجل', 'enabled' => true, 'max_minutes' => 60,
