@@ -113,7 +113,7 @@ class VoiceLanguages
     }
 
     /** Fixed opening of an outbound call: who is calling, that it is an AI, who we want, and how to stop. %1$s agent %2$s business %3$s name */
-    public static function outboundOpening(string $lang, string $agent, string $business, ?string $firstName): string
+    public static function outboundOpening(string $lang, string $agent, string $business, ?string $firstName, bool $recording = false): string
     {
         $who = [
             'en' => $firstName ? "Am I speaking with $firstName?" : 'Is this a good moment to talk?',
@@ -138,7 +138,11 @@ class VoiceLanguages
             'ru' => 'Скажите «не звоните» в любой момент, и мы больше не позвоним.', 'tr' => 'İstediğiniz an "beni aramayın" derseniz bir daha aramayız.',
         ];
         $l = self::normalize($lang);
-        return $head[$l] . ' ' . $who[$l] . ' ' . $stop[$l];
+        $rec = [
+            'en' => ' This call may be recorded.', 'ar' => ' قد يتم تسجيل هذه المكالمة.', 'fr' => ' Cet appel peut être enregistré.', 'de' => ' Dieses Gespräch kann aufgezeichnet werden.',
+            'es' => ' Esta llamada puede ser grabada.', 'it' => ' La chiamata potrebbe essere registrata.', 'ru' => ' Этот звонок может быть записан.', 'tr' => ' Bu görüşme kaydedilebilir.',
+        ];
+        return $head[$l] . ($recording ? $rec[$l] : '') . ' ' . $who[$l] . ' ' . $stop[$l];
     }
 
     /** Voicemail message: says only who called and to call back. No reason, no booking or payment detail. */

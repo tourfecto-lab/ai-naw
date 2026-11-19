@@ -61,6 +61,8 @@ HTML;
     const esc = P.esc, fetchJSON = P.fetchJSON;
     const jsonHeaders = { 'Content-Type': 'application/json' };
     let currentTool = null;
+    const LABELS = { ad_copy: 'نص إعلان', slogan: 'شعار تسويقي', email_subject: 'عنوان بريد إلكتروني', social_bio: 'نبذة سوشيال ميديا', product_description: 'وصف منتج/خدمة', campaign_ideas: 'أفكار حملة' };
+    const labelOf = (t) => LABELS[t] || t;
 
     window.selectTool = function (key, label) {
         currentTool = key;
@@ -113,7 +115,7 @@ HTML;
         const h = historyRows[index];
         if (!h) return;
         currentTool = h.type;
-        document.getElementById('toolTitle').textContent = h.type;
+        document.getElementById('toolTitle').textContent = labelOf(h.type);
         document.getElementById('toolPanel').style.display = 'block';
         document.getElementById('toolInput').value = h.title || '';
         document.getElementById('toolOutput').textContent = h.output || '';
@@ -125,7 +127,7 @@ HTML;
         const tbody = document.querySelector('#historyTable tbody');
         if (res.success && res.data.history && res.data.history.length) {
             historyRows = res.data.history;
-            tbody.innerHTML = historyRows.map((h, i) => `<tr style="cursor:pointer;" tabindex="0" onclick="showHistoryItem(${i})" onkeydown="if(event.key==='Enter')showHistoryItem(${i})"><td>${esc(h.type)}</td><td>${esc(h.title)}</td><td class="p-cell-muted">${esc(h.created_at)}</td></tr>`).join('');
+            tbody.innerHTML = historyRows.map((h, i) => `<tr style="cursor:pointer;" tabindex="0" onclick="showHistoryItem(${i})" onkeydown="if(event.key==='Enter')showHistoryItem(${i})"><td>${esc(labelOf(h.type))}</td><td>${esc(h.title)}</td><td class="p-cell-muted">${esc(h.created_at)}</td></tr>`).join('');
         } else {
             tbody.innerHTML = '<tr><td colspan="3" class="p-cell-muted text-center">لا يوجد سجل بعد</td></tr>';
         }
@@ -144,6 +146,9 @@ JS;
     {
         if (!$this->isAuthenticated()) {
             return $this->error('Unauthorized', 401);
+        }
+        if ($csrf = $this->verifyCsrf()) {
+            return $csrf;
         }
         if ($rateError = $this->rateLimitGuard('user', 'ai', 20, 60)) {
             return $rateError;

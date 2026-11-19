@@ -122,6 +122,11 @@ class VoiceCampaignService
         $rejected = $clean['rejected'];
         $added = 0;
         foreach ($clean['valid'] as $r) {
+            // the same person sent again in a later batch would get two parallel jobs (and twice the attempts)
+            if ($this->db()->query("SELECT id FROM voice_outbound_jobs WHERE tenant_user_id = ? AND campaign_id = ? AND phone_key = ? AND status IN ('scheduled','dialing') LIMIT 1", [$tenantId, $campaignId, VoiceConsentService::key($r['to'])])) {
+                $rejected[] = ['input' => $r['to'], 'reason' => 'already_in_campaign'];
+                continue;
+            }
             try {
                 $this->jobs->enqueue($tenantId, $actorUserId, $r + [
                     'purpose' => $c['purpose'], 'number_id' => (int) $c['number_id'], 'agent_id' => (int) $c['agent_id'], 'max_attempts' => (int) $c['max_attempts'],

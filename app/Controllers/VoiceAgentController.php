@@ -74,7 +74,7 @@ class VoiceAgentController extends Controller
             return $g['error'];
         }
         try {
-            $saved = $this->settings->save($g['tenant'], $this->all());
+            $saved = $this->settings->save($g['tenant'], VoiceSettingsService::customerWritable($this->all())); // test mode and outbound calling are the platform admin's switches
         } catch (InvalidArgumentException $e) {
             return $this->error($e->getMessage(), 422);
         }

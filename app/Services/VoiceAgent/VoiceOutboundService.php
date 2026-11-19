@@ -277,7 +277,7 @@ class VoiceOutboundService
                 $t, (int) $job['created_by_user_id'], (string) $number['provider'], 'start_call', ['to' => $job['to_e164'], 'purpose' => 'outbound:' . $job['purpose']], $approved,
                 fn (VoiceProviderAdapter $a) => $a->startCall($number['e164'], $job['to_e164'], [
                     'url' => $urls['outbound'] . '?job=' . (int) $job['id'], 'status_callback' => $urls['status'],
-                    'machine_detection' => $job['category'] === 'marketing' ? true : 'message_end', 'record' => !empty($settings['recording_enabled']),
+                    'machine_detection' => $job['category'] === 'marketing' ? true : 'message_end', 'record' => VoiceRecordingService::decide((string) $job['to_e164'], $settings)['record'], // same policy + spoken notice as inbound
                 ])
             );
         } catch (VoiceProviderException $e) {
@@ -353,7 +353,7 @@ class VoiceOutboundService
         $ctx = json_decode((string) $job['context_json'], true) ?: [];
         $this->db()->exec("UPDATE voice_outbound_jobs SET last_result='answered', updated_at=NOW() WHERE id=? AND tenant_user_id=?", [$job['id'], $tenantId]);
         $r = $a->turnInstructions([
-            'say' => VoiceLanguages::outboundOpening($lang, (string) ($agent['name'] ?? 'the assistant'), $business, $ctx['first_name'] ?? null),
+            'say' => VoiceLanguages::outboundOpening($lang, (string) ($agent['name'] ?? 'the assistant'), $business, $ctx['first_name'] ?? null, VoiceRecordingService::decide((string) $job['to_e164'], $settings)['record']),
             'voice' => $voice, 'language' => VoiceLanguages::speechLocale($lang),
             'gather_url' => VoiceInboundService::webhookUrls($this->baseUrl, $provider, $tenantId)['turn'] . '?call=' . $callId . '&n=1',
         ]);

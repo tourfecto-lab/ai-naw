@@ -14,6 +14,15 @@ class VoiceSettingsService
     public const BOOKING_MODES = ['request_only', 'create_pending', 'auto_confirm'];
     private const COLUMNS = ['enabled', 'sandbox_mode', 'default_language', 'outbound_enabled', 'recording_enabled', 'monthly_budget_usd', 'human_handoff_phone', 'budget_policy', 'daily_minutes_cap', 'recording_retention_days', 'transcript_retention_days', 'allowed_dial_countries', 'supervisor_enabled', 'supervisor_sample_pct', 'supervisor_daily_cap', 'timezone', 'after_hours_mode', 'knowledge_website_id', 'daily_outbound_cap', 'max_concurrent_calls', 'booking_mode', 'booking_max_amount', 'post_call_whatsapp', 'post_call_email', 'post_call_wa_template', 'post_call_wa_template_lang', 'auto_abandoned_recovery', 'auto_trip_reminders', 'auto_booking_confirmation', 'auto_followups_live_approved', 'payment_link_pct', 'whatsapp_website_id'];
 
+    /** Switches only the platform admin may change (VoiceAdminController::controlCompany asks for a typed confirmation): test mode and outbound calling. */
+    public const ADMIN_ONLY = ['sandbox_mode', 'outbound_enabled'];
+
+    /** Pure: what a company user may save through the customer API; the admin-only switches are dropped silently (the customer screen never sends them). */
+    public static function customerWritable(array $in): array
+    {
+        return array_diff_key($in, array_flip(self::ADMIN_ONLY));
+    }
+
     /** Pure: validate and normalise user input into the writable settings columns. */
     public static function sanitizeSettings(array $in): array
     {

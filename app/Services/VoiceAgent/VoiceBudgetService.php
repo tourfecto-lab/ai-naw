@@ -35,11 +35,11 @@ class VoiceBudgetService
     public function alert(int $tenantId, array $state): void
     {
         foreach ($state['alerts'] as $t) {
-            // the primary key makes the alert once-per-month even if two calls close at the same moment
-            if (!Database::getInstance()->exec('INSERT IGNORE INTO voice_budget_alerts (tenant_user_id, month, threshold, created_at) VALUES (?,?,?,NOW())', [$tenantId, gmdate('Y-m'), $t])) {
-                continue;
-            }
-            if (Database::getInstance()->getConnection()->query('SELECT ROW_COUNT()')->fetchColumn() < 1) {
+            // the primary key makes the alert once-per-month even if two calls close at the same moment.
+            // Database::exec() returns lastInsertId() for an INSERT, which is always 0 on this key-only table, so count the rows with PDO instead.
+            $st = Database::getInstance()->getConnection()->prepare('INSERT IGNORE INTO voice_budget_alerts (tenant_user_id, month, threshold, created_at) VALUES (?,?,?,NOW())');
+            $st->execute([$tenantId, gmdate('Y-m'), $t]);
+            if ($st->rowCount() < 1) {
                 continue;
             }
             if (class_exists('Notification')) {

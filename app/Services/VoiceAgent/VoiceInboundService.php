@@ -188,15 +188,19 @@ class VoiceInboundService
             return self::xml($a, ['say' => VoiceLanguages::handoffPhrase($lang), 'voice' => VoiceLanguages::defaultVoice($lang), 'transfer_to' => $human]);
         }
         if ($reason !== null) {
+            $forward = $human && $a->capabilities()['turn_mode'];
             $this->store->createCall($tenantId, $number, $agent['id'] ?? null, $provider, $ev['call_id'], $ev['from'], $to, 'fallback', $lang, null);
+            if (!$forward) {
+                // before the call row is marked missed: hasRecentMissed() would otherwise find THIS call and skip the callback task every time
+                (new VoiceMissedCallService($this->store))->record($tenantId, $ev['from'], $reason);
+            }
             $call = $this->store->findBySid($tenantId, $provider, $ev['call_id']);
             if ($call) {
-                $this->store->updateCall($tenantId, (int) $call['id'], ['status' => 'missed', 'outcome' => 'unanswered_' . $reason]);
+                $this->store->updateCall($tenantId, (int) $call['id'], ['status' => 'missed', 'outcome' => mb_substr('unanswered_' . $reason, 0, 30)]  /* voice_calls.outcome is VARCHAR(30): 'unanswered_subscription_inactive' (32) made the whole UPDATE fail and the call stayed in_progress */);
             }
-            if ($human && $a->capabilities()['turn_mode']) {
+            if ($forward) {
                 return self::xml($a, ['say' => VoiceLanguages::handoffPhrase($lang), 'voice' => VoiceLanguages::defaultVoice($lang), 'transfer_to' => $human]);
             }
-            (new VoiceMissedCallService($this->store))->record($tenantId, $ev['from'], $reason);
             return $a->capabilities()['turn_mode']
                 ? self::xml($a, ['say' => VoiceLanguages::callbackPhrase($lang), 'voice' => VoiceLanguages::defaultVoice($lang), 'hangup' => true])
                 : self::plain(200, 'unavailable');

@@ -34,6 +34,8 @@ class VoiceRetentionService
             $this->scrub($tenantId, (int) $c['id']);
         }
         $this->db()->exec('DELETE FROM voice_consents WHERE tenant_user_id = ? AND phone_key = ?', [$tenantId, $key]);
+        // queued/finished outbound jobs keep the person's first name and the offer text: stop what is waiting, drop the personal context
+        $this->db()->exec("UPDATE voice_outbound_jobs SET context_json = NULL, blocked_reason = IF(status IN ('scheduled','dialing'), 'erased', blocked_reason), status = IF(status IN ('scheduled','dialing'), 'cancelled', status), updated_at = NOW() WHERE tenant_user_id = ? AND phone_key = ?", [$tenantId, $key]);
         VoiceAuditService::record($tenantId, null, 'privacy.erase_phone', 'phone', substr($key, -4), ['calls' => count($calls)]);
         return ['calls' => count($calls), 'consents' => 1];
     }
