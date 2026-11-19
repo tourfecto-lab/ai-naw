@@ -157,6 +157,39 @@ final class SeoGrowthTest extends TestCase
         $this->assertStringContainsString('ok=', RankTrackerRunner::healthLine($this->db));
     }
 
+    public function testScheduledTrackingIncludesSitesWithoutTheConnector(): void
+    {
+        if (WebsiteSchema::has('is_connected')) $this->pdo->exec('UPDATE websites SET is_connected=0 WHERE id=' . $this->website);
+        $this->keywords(['aswan felucca']);
+        $seen = [];
+        $due = array_map('intval', array_column((new RankTrackingService($this->fakeSource($seen)))->dueWebsites($this->db, 200), 'id'));
+        $this->assertContains($this->website, $due, 'Ranks come from Google, not from the site: no connector needed');
+    }
+
+    public function testBudgetExhaustedSiteWaitsForTomorrowAndNeverAttemptedSitesComeFirst(): void
+    {
+        $this->keywords(['luxor balloon']);
+        $this->pdo->exec("INSERT INTO websites(user_id,main_url,company_name,brand_name) VALUES (" . self::USER . ",'https://second-gems.example','Second','Second')");
+        $second = (int) $this->pdo->lastInsertId();
+        $this->pdo->prepare('INSERT INTO tracked_keywords(website_id,user_id,market_id,keyword) VALUES (?,?,?,?)')->execute([$second, self::USER, $this->market, 'cairo night tour']);
+        $seen = [];
+        $service = new RankTrackingService($this->fakeSource($seen));
+        $ids = fn () => array_map('intval', array_column($service->dueWebsites($this->db, 200), 'id'));
+
+        // Attempted yesterday (any status) goes behind a site that was never attempted
+        $this->pdo->exec("INSERT INTO seo_rank_check_log(website_id,user_id,run_date,status,keywords_checked,created_at) VALUES ({$this->website}," . self::USER . ",DATE_SUB(UTC_DATE(),INTERVAL 1 DAY),'ok',1,DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 DAY))");
+        $order = $ids();
+        $this->assertLessThan(array_search($this->website, $order, true), array_search($second, $order, true));
+
+        $runner = new RankTrackerRunner($this->db, $this->fakeSource($seen), $this->client(0.05));
+        $this->assertSame('budget_exhausted', $runner->runSite($second, self::USER)['status']);
+        $this->assertNotContains($second, $ids(), 'No second attempt today once the budget said no');
+        $this->assertContains($this->website, $ids());
+
+        $this->pdo->exec("UPDATE seo_rank_check_log SET run_date=DATE_SUB(UTC_DATE(),INTERVAL 1 DAY), created_at=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 DAY) WHERE website_id={$second}");
+        $this->assertContains($second, $ids(), 'Tried again the next day');
+    }
+
     public function testWeeklyPlanDoesNotRecheckWithinAWeek(): void
     {
         $this->plan('{"seo_rank_keywords":5,"seo_rank_frequency":"weekly"}');

@@ -31,12 +31,27 @@ class RankTrackingService
         }
         return is_numeric($v)?max(5,min(500,(int)$v)):60;
     }
+    /**
+     * المواقع اللي عندها كلمات مستحقة. الترتيب ده من غير شرط الموصّل: ترتيب الكلمات بيتقاس من جوجل
+     * مش من الموقع، والتكلفة محكومة بحصة باقة العميل (SeoDataLedger: التشغيل التلقائي مابيخصمش من
+     * المحفظة إلا بسقف صريح) وميزانية المنصة.
+     * الأقدم محاولةً الأول (مش الأقدم نجاحًا): موقع ميزانيته خلصت كان بيفضل أول الطابور كل يوم ويزق غيره،
+     * وموقع اتسجّل له budget_exhausted النهارده مابيتحاولش تاني لحد بكرة.
+     */
     public function dueWebsites(Database $db,int $limit=50): array
     {
         SeoDataSchema::ensureSchema($db);
-        $connected=WebsiteSchema::has('is_connected')?' AND w.is_connected=1':'';
-        $order=WebsiteSchema::has('last_rank_tracked_at')?'w.last_rank_tracked_at ASC,':'';
-        return $db->query("SELECT w.id,w.user_id,".WebsiteSchema::col(WebsiteSchema::url(),'main_url','w')." FROM websites w WHERE 1=1".$connected.WebsiteSchema::alive('w')." AND EXISTS (SELECT 1 FROM tracked_keywords k WHERE k.website_id=w.id AND ".self::dueSql('k').") ORDER BY {$order}w.id ASC LIMIT ?",[max(1,min(200,$limit))]);
+        $log=self::hasRankCheckLog($db);
+        $lastSuccess=WebsiteSchema::has('last_rank_tracked_at')?'w.last_rank_tracked_at ASC,':'';
+        $order=$log?"(SELECT MAX(l.created_at) FROM seo_rank_check_log l WHERE l.website_id=w.id) IS NOT NULL,(SELECT MAX(l.created_at) FROM seo_rank_check_log l WHERE l.website_id=w.id) ASC,{$lastSuccess}":$lastSuccess;
+        $skipExhausted=$log?" AND NOT EXISTS (SELECT 1 FROM seo_rank_check_log x WHERE x.website_id=w.id AND x.run_date=UTC_DATE() AND x.status='budget_exhausted')":'';
+        return $db->query("SELECT w.id,w.user_id,".WebsiteSchema::col(WebsiteSchema::url(),'main_url','w')." FROM websites w WHERE 1=1".WebsiteSchema::alive('w').$skipExhausted." AND EXISTS (SELECT 1 FROM tracked_keywords k WHERE k.website_id=w.id AND ".self::dueSql('k').") ORDER BY {$order}w.id ASC LIMIT ?",[max(1,min(200,$limit))]);
+    }
+
+    private static function hasRankCheckLog(Database $db): bool
+    {
+        try { return (bool)$db->query("SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='seo_rank_check_log'"); }
+        catch (Throwable $e) { return false; }
     }
     public static function batches(KeywordRankingSourceInterface $source,string $host,array $keywords,array $hints=[]): array
     {

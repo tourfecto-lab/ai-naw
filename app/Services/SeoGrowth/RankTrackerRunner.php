@@ -23,7 +23,12 @@ final class RankTrackerRunner
     {
         SeoGrowthSchema::ensureSchema($this->db);
         $out = ['sites' => 0, 'ok' => 0, 'keywords_checked' => 0, 'budget_exhausted' => 0, 'skipped' => 0, 'errors' => 0];
-        foreach ((new RankTrackingService($this->source))->dueWebsites($this->db, $limit) as $site) {
+        $due = (new RankTrackingService($this->source))->dueWebsites($this->db, $limit);
+        if (count($due) >= $limit && class_exists('Logger')) {
+            // الباقي بيتلف عليه في التشغيلات الجاية (الأقدم محاولةً الأول)، بس لازم يبان إن الحد اتملى
+            Logger::warning('Rank tracker: due websites reached the per-run limit; the rest rotate into later runs', ['limit' => $limit]);
+        }
+        foreach ($due as $site) {
             $out['sites']++;
             try {
                 $r = $this->runSite((int) $site['id'], (int) $site['user_id']);
