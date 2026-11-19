@@ -215,6 +215,10 @@ class MailRetryQueue
 
     public static function cleanup(): void
     {
+        // قبل تطبيق الـ migration الجدول مش موجود: DELETE كان بيسجّل خطأ كل 4 ساعات على الموقع الحي
+        if (!MailPolicy::available()) {
+            return;
+        }
         try {
             Database::getInstance()->exec("DELETE FROM mail_retry_queue WHERE status IN ('sent','failed') AND done_at < DATE_SUB(NOW(), INTERVAL 14 DAY)");
         } catch (Throwable $e) {
