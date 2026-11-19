@@ -53,6 +53,37 @@ class Mailer
             } catch (Throwable $e) {
             }
         }
+        // أي configure() بعد كده بحساب SMTP مختلف (عميل/صندوق تسويق) بيطلع برّه سياسة الصندوق الأساسي
+        $this->primaryKey = $this->accountKey();
+    }
+
+    /** @var string بصمة الصندوق الأساسي للنظام (بعد إعدادات الأدمن/.env) */
+    private $primaryKey = '';
+    /** @var string|null فئة الأولوية لو اتحددت يدويًا (critical|normal|bulk) */
+    private $priorityOverride = null;
+
+    /** بصمة حساب SMTP الحالي (بدون الباسورد) */
+    public function accountKey(): string
+    {
+        return md5(strtolower($this->host) . '|' . strtolower($this->username) . '|' . $this->port);
+    }
+
+    public function smtpHost(): string
+    {
+        return $this->host;
+    }
+
+    /** هل الإرسال على الصندوق الأساسي للنظام (اللي عليه ميزانية وتأجيل)؟ حسابات العملاء وصناديق التسويق الإضافية لأ. */
+    public function isPrimaryAccount(): bool
+    {
+        return $this->accountKey() === $this->primaryKey;
+    }
+
+    /** يحدد فئة الأولوية صراحةً (critical|normal|bulk) بدل التخمين من نوع الرسالة */
+    public function priority(string $class): self
+    {
+        $this->priorityOverride = in_array($class, MailPolicy::CLASSES, true) ? $class : null;
+        return $this;
     }
 
     /**
@@ -175,14 +206,36 @@ class Mailer
     public function send(string $toEmail, string $toName, string $subject, string $htmlBody, array $extraHeaders = []): array
     {
         $t = microtime(true);
-        $res = $this->deliver($toEmail, $toName, $subject, $htmlBody, $extraHeaders);
-        if (class_exists('MailLog')) {
-            $isBulk = false;
-            foreach (array_keys($extraHeaders) as $h) {
-                if (stripos((string) $h, 'List-Unsubscribe') === 0) {
-                    $isBulk = true;
-                }
+        $isBulk = false;
+        foreach (array_keys($extraHeaders) as $h) {
+            if (stripos((string) $h, 'List-Unsubscribe') === 0) {
+                $isBulk = true;
             }
+        }
+        $context = $this->logContext ?? ($isBulk ? 'campaign' : self::inferContext());
+        $class = MailPolicy::classify($context, $extraHeaders, $this->priorityOverride);
+        $managed = $this->isPrimaryAccount() && MailPolicy::available();
+
+        // بوابة الفئة: غير الحرج بيتأجل (مش بيتفقد) لو ميزانيته خلصت أو الصندوق في تبريد
+        if ($managed && ($gate = MailPolicy::gate($class, $this->host, $this->accountKey())) !== null) {
+            $d = $this->deferMail($toEmail, $toName, $subject, $htmlBody, $extraHeaders, $context, $class, $gate, 0, $gate, (int) round((microtime(true) - $t) * 1000), $isBulk);
+            if ($d) {
+                return $d;
+            }
+        }
+
+        $res = $this->deliver($toEmail, $toName, $subject, $htmlBody, $extraHeaders);
+
+        // رد مؤقت من المزوّد (451 Ratelimit...): تأجيل مع إعادة محاولة، مش فشل نهائي
+        if ($managed && empty($res['success']) && MailPolicy::isTransient($res['error'] ?? null)) {
+            MailPolicy::openCooldown($this->accountKey());
+            $d = $this->deferMail($toEmail, $toName, $subject, $htmlBody, $extraHeaders, $context, $class, 'provider', 1, (string) $res['error'], (int) round((microtime(true) - $t) * 1000), $isBulk);
+            if ($d) {
+                return $d;
+            }
+        }
+
+        if (class_exists('MailLog')) {
             MailLog::record([
                 'to_email' => $toEmail,
                 'to_name' => $toName,
@@ -191,7 +244,7 @@ class Mailer
                 'body_html' => $isBulk ? null : $htmlBody,
                 'status' => !empty($res['success']) ? 'sent' : 'failed',
                 'error' => $res['error'] ?? null,
-                'context' => $this->logContext ?? ($isBulk ? 'campaign' : self::inferContext()),
+                'context' => $context,
                 'smtp_host' => $this->host,
                 'from_email' => $this->fromEmail,
                 'user_id' => $this->logUserId,
@@ -200,6 +253,60 @@ class Mailer
             ]);
         }
         return $res;
+    }
+
+    /**
+     * يسجّل الرسالة deferred ويحطها في طابور الإعادة. بيرجّع success=true + deferred=true (الرسالة هتتبعت لوحدها)،
+     * أو null لو التخزين فشل أو الطابور ممتلي (والمرسل يكمل بالسلوك القديم).
+     */
+    private function deferMail(string $toEmail, string $toName, string $subject, string $htmlBody, array $extraHeaders, ?string $context, string $class, string $reason, int $attempts, string $error, int $ms, bool $isBulk): ?array
+    {
+        // طابور الميزانية مايكبرش بلا حدود: لو فيه 300+ رسالة غير حرجة منتظرة، الجديد بيتسجّل failed بدل ما يتراكم
+        if ($attempts === 0 && $class !== MailPolicy::CRITICAL) {
+            try {
+                $n = (int) (Database::getInstance()->query("SELECT COUNT(*) n FROM mail_retry_queue WHERE status = 'pending' AND priority <> 'critical'")[0]['n'] ?? 0);
+                if ($n >= 300) {
+                    $msg = 'حد الإرسال لفئة الرسالة خلص والطابور ممتلي (' . $error . ')';
+                    MailLog::record([
+                        'to_email' => $toEmail, 'to_name' => $toName, 'subject' => $subject, 'body_html' => null, 'status' => 'failed', 'error' => $msg,
+                        'context' => $context, 'smtp_host' => $this->host, 'from_email' => $this->fromEmail, 'user_id' => $this->logUserId,
+                    ]);
+                    return ['success' => false, 'error' => $msg];
+                }
+            } catch (Throwable $e) {
+                return null;
+            }
+        }
+        $logId = MailLog::record([
+            'to_email' => $toEmail, 'to_name' => $toName, 'subject' => $subject,
+            'body_html' => $isBulk ? null : $htmlBody, 'status' => 'deferred',
+            'error' => ($attempts === 0 ? 'مؤجل: ' : 'محاولة 1: ') . $error, 'context' => $context, 'smtp_host' => $this->host,
+            'from_email' => $this->fromEmail, 'user_id' => $this->logUserId, 'resent_from_id' => $this->resentFromId, 'duration_ms' => $ms,
+        ]);
+        $id = MailRetryQueue::enqueue([
+            'to_email' => $toEmail, 'to_name' => $toName, 'subject' => $subject, 'body_html' => $htmlBody, 'headers' => $extraHeaders,
+            'context' => $context, 'from_email' => $this->fromEmail, 'from_name' => $this->fromName, 'user_id' => $this->logUserId, 'priority' => $class,
+        ], $reason, $attempts, $error, $logId, $this->accountKey());
+        if (!$id) {
+            if ($logId) {
+                MailLog::finalize($logId, 'failed', $error, $ms);
+            }
+            return null;
+        }
+        return ['success' => true, 'deferred' => true, 'error' => null, 'queue_id' => $id, 'reason' => $reason];
+    }
+
+    /** @internal إعادة إرسال صف من طابور الإعادة (على الصندوق الأساسي، بنفس اسم/بريد المرسل الأصلي) */
+    public function deliverQueued(array $row): array
+    {
+        if (!empty($row['from_email'])) {
+            $this->fromEmail = (string) $row['from_email'];
+        }
+        if (!empty($row['from_name'])) {
+            $this->fromName = (string) $row['from_name'];
+        }
+        $headers = json_decode((string) ($row['headers_json'] ?? '[]'), true);
+        return $this->deliver((string) $row['to_email'], (string) ($row['to_name'] ?? ''), (string) $row['subject'], (string) ($row['body_html'] ?? ''), is_array($headers) ? $headers : []);
     }
 
     /** نوع الرسالة من مكان الإرسال (عشان سجل البريد يبقى مفهوم من غير ما نعدّل كل مكان بيبعت) */
@@ -227,7 +334,7 @@ class Mailer
         return null;
     }
 
-    private function deliver(string $toEmail, string $toName, string $subject, string $htmlBody, array $extraHeaders = []): array
+    protected function deliver(string $toEmail, string $toName, string $subject, string $htmlBody, array $extraHeaders = []): array
     {
         if (!$this->isConfigured()) {
             return ['success' => false, 'error' => 'إعدادات البريد (MAIL_USERNAME/MAIL_PASSWORD في .env) لسه مش متظبطة'];

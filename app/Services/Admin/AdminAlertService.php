@@ -37,6 +37,9 @@ class AdminAlertService
             'emails' => $get('admin_alert_emails', ''),
             'whatsapp' => $get('admin_alert_whatsapp', ''),
             'min_mrr' => (float) ($get('admin_alert_min_mrr', '99') ?: 99),
+            // حدود بريد النظام (ساعة/يوم لكل فئة) ونافذة تجميع التنبيهات + الاستهلاك الحالي
+            'mail' => class_exists('MailPolicy') ? MailPolicy::settings() : [],
+            'mail_overview' => class_exists('MailPolicy') ? MailPolicy::overview() : [],
         ];
     }
 
@@ -54,6 +57,9 @@ class AdminAlertService
         $s->set('admin_alert_emails', implode(',', $emails));
         $s->set('admin_alert_whatsapp', $wa);
         $s->set('admin_alert_min_mrr', (string) max(0, (float) ($in['min_mrr'] ?? 99)));
+        if (class_exists('MailPolicy') && !empty($in['mail']) && is_array($in['mail'])) {
+            MailPolicy::saveSettings($in['mail']);
+        }
         return ['ok' => true, 'settings' => $this->settings()];
     }
 
@@ -175,24 +181,45 @@ class AdminAlertService
         $emails = $cfg['emails'] !== '' ? explode(',', $cfg['emails']) : array_column($admins, 'email');
         $base = rtrim(defined('APP_URL') ? APP_URL : '', '/');
 
+        // العاجل بس (فشل صحة حرج، دفع فشل) بيتبعت إيميل فورًا؛ الباقي بيتجمّع في ملخص واحد كل 30 دقيقة (AdminMailBatcher) + إشعار داخل اللوحة
+        $batching = class_exists('AdminMailBatcher') && AdminMailBatcher::available();
+        $mailRows = $rows;
+        if ($batching) {
+            $mailRows = [];
+            foreach ($rows as $r) {
+                if (AdminMailBatcher::isUrgent((string) $r['alert_key'], (string) $r['severity'])) {
+                    $mailRows[] = $r;
+                } else {
+                    AdminMailBatcher::add('alert', (string) $r['alert_key'], (string) $r['title'], (string) $r['body'], ['severity' => $r['severity'], 'link' => $r['link']]);
+                }
+            }
+        }
+
         // رسالة واحدة مجمّعة بدل إيميل لكل تنبيه
         $items = '';
         $wa = [];
         foreach ($rows as $r) {
+            $wa[] = ($r['severity'] === 'critical' ? '🔴 ' : ($r['severity'] === 'warning' ? '🟠 ' : '🔵 ')) . $r['title'];
+            if (!in_array($r, $mailRows, true)) {
+                continue;
+            }
             $color = ['critical' => '#dc2626', 'warning' => '#d97706', 'info' => '#2563eb'][$r['severity']] ?? '#555';
             $items .= '<tr><td style="padding:10px 0;border-bottom:1px solid #eee"><b style="color:' . $color . '">●</b> <b>' . htmlspecialchars($r['title']) . '</b><br>'
                 . '<span style="color:#555;font-size:13px">' . nl2br(htmlspecialchars((string) $r['body'])) . '</span>'
                 . ($r['link'] ? '<br><a href="' . htmlspecialchars($base . $r['link']) . '" style="font-size:13px">افتح في لوحة الأدمن</a>' : '') . '</td></tr>';
-            $wa[] = ($r['severity'] === 'critical' ? '🔴 ' : ($r['severity'] === 'warning' ? '🟠 ' : '🔵 ')) . $r['title'];
         }
-        $crit = count(array_filter($rows, fn ($r) => $r['severity'] === 'critical'));
+        $crit = count(array_filter($mailRows, fn ($r) => $r['severity'] === 'critical'));
         $subject = ($crit ? "🔴 {$crit} مشكلة حرجة" : '🟠 تنبيهات') . ' - Tourfecto';
         $html = '<div dir="rtl" style="font-family:Tahoma,Arial;max-width:600px"><h2 style="font-size:18px">' . htmlspecialchars($subject) . '</h2>'
             . '<table style="width:100%;border-collapse:collapse">' . $items . '</table>'
             . '<p style="color:#888;font-size:12px">الإعدادات: لوحة الأدمن ← التنبيهات</p></div>';
 
         $sent = false;
-        if (class_exists('Mailer') && $emails) {
+        if ($batching) {
+            if ($mailRows) {
+                $sent = AdminMailBatcher::sendUrgent('urgent:' . md5(implode(',', array_column($mailRows, 'alert_key'))), $subject, $html);
+            }
+        } elseif (class_exists('Mailer') && $emails) {
             foreach (array_slice(array_unique($emails), 0, 10) as $to) {
                 $r = (new Mailer())->context('admin_alert')->send(trim($to), 'Tourfecto Admin', $subject, $html);
                 $sent = $sent || !empty($r['success']);

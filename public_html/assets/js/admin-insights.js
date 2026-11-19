@@ -916,19 +916,41 @@
                     '<div class="ai-form2"><div><label class="ap-lbl">إيميلات (افصل بفاصلة - فاضي = كل الأدمنز)</label><input class="p-input" id="alEm" value="' + esc(s.emails) + '" dir="ltr" placeholder="you@tourfecto.pro"></div>' +
                     '<div><label class="ap-lbl">واتساب (بيستخدم UltraMsg)</label><input class="p-input" id="alWa" value="' + esc(s.whatsapp) + '" dir="ltr" placeholder="+2010…"></div>' +
                     '<div><label class="ap-lbl">نبّهني لو عميل لغى واشتراكه ≥ ($/شهر)</label><input type="number" min="0" class="p-input" id="alMrr" value="' + esc(s.min_mrr) + '"></div></div>' +
-                    '<div class="ap-actions" style="margin-top:14px">' + (can('settings.manage') ? '<button class="p-btn primary xs" data-save>حفظ</button>' : '') + '</div>');
+                    '<div class="ap-actions" style="margin-top:14px">' + (can('settings.manage') ? '<button class="p-btn primary xs" data-save>حفظ</button>' : '') + '</div>') +
+                mailPanel(s);
             root.onclick = async e => {
                 const b = e.target.closest('[data-st]'); if (b) { status = b.dataset.st; return draw(); }
                 const rs = e.target.closest('[data-resolve],[data-mute]');
                 if (rs) { const id = rs.dataset.resolve || rs.dataset.mute; const r = await api('/api/admin/insights/alerts/' + id + '/resolve', 'POST', { mute: !!rs.dataset.mute }); toast(r.message || r.error, r.success ? 'success' : 'error'); return draw(); }
                 if (e.target.closest('[data-run]')) { const r = await api('/api/admin/insights/alerts/run', 'POST', {}); toast(r.message || r.error, r.success ? 'success' : 'error'); return draw(); }
-                if (e.target.closest('[data-save]')) { const r = await api('/api/admin/insights/alerts/settings', 'PUT', { enabled: $('#alEn', root).checked, emails: $('#alEm', root).value, whatsapp: $('#alWa', root).value, min_mrr: $('#alMrr', root).value }); toast(r.message || r.error, r.success ? 'success' : 'error'); }
+                if (e.target.closest('[data-save]')) { const r = await api('/api/admin/insights/alerts/settings', 'PUT', { enabled: $('#alEn', root).checked, emails: $('#alEm', root).value, whatsapp: $('#alWa', root).value, min_mrr: $('#alMrr', root).value, mail: readMail(root) }); toast(r.message || r.error, r.success ? 'success' : 'error'); }
             };
         });
         draw();
     }
 
     // ================================================================== أمان الأدمن
+    // حدود بريد النظام: ميزانية ساعة/يوم لكل فئة + نافذة تجميع التنبيهات (الحرج مابيتمنعش أبدًا)
+    const MAIL_CLS = [['normal', 'عادي (تجربة/ترحيب/تفعيل/أتمتة)'], ['bulk', 'جماعي (ملخصات/تنبيهات/حملات على صندوق النظام)']];
+    function mailPanel(s) {
+        const m = s.mail || {}, ov = s.mail_overview || {}, cl = ov.classes || {};
+        if (!Object.keys(m).length) return '';
+        const use = c => cl[c] ? '<span class="ap-sub"> · مستخدم ' + cl[c].hour_used + '/ساعة · ' + cl[c].day_used + '/24 ساعة</span>' : '';
+        const rows = MAIL_CLS.map(c => '<div><label class="ap-lbl">' + c[1] + use(c[0]) + '</label><div style="display:flex;gap:8px">' +
+            '<input type="number" min="0" class="p-input" data-mail="mail_budget_' + c[0] + '_hour" value="' + esc(m['mail_budget_' + c[0] + '_hour']) + '" title="كل ساعة (0 = بدون حد)" placeholder="ساعة">' +
+            '<input type="number" min="0" class="p-input" data-mail="mail_budget_' + c[0] + '_day" value="' + esc(m['mail_budget_' + c[0] + '_day']) + '" title="كل 24 ساعة (0 = بدون حد)" placeholder="يوم"></div></div>').join('');
+        const p = ov.pending || {};
+        return panel('حدود بريد النظام', 'الحرج (تأكيد البريد، استعادة الباسورد، رابط الدخول، الفواتير، تأكيد الحجز) مسموح دايمًا ومابيتحسبش على الميزانية. اللي يزيد عن الحد بيتأجّل ويتبعت لوحده، مش بيضيع.',
+            (ov.ready ? '' : '<div class="ap-sub" style="color:var(--ap-red,#d92d20)">ملف الـ migration (2026_11_19_000001_system_mail_priority.sql) لسه ماتطبّقش: الحدود والتأجيل والتجميع مش شغّالين.</div>') +
+            '<div class="ai-form2">' + rows +
+            '<div><label class="ap-lbl">تجميع التنبيهات: ابعت ملخص واحد كل (دقيقة)</label><input type="number" min="5" max="1440" class="p-input" data-mail="admin_mail_batch_minutes" value="' + esc(m.admin_mail_batch_minutes) + '"></div>' +
+            '<div><label class="ap-lbl">تبريد الصندوق بعد رد 451 (ثانية)</label><input type="number" min="30" max="3600" class="p-input" data-mail="mail_cooldown_seconds" value="' + esc(m.mail_cooldown_seconds) + '"></div></div>' +
+            '<div class="ap-sub" style="margin-top:8px">منتظر إعادة محاولة: ' + (+p.pending || 0) + ' (حرج ' + (+p.pending_critical || 0) + ') · أحداث منتظرة في الملخص: ' + (+ov.batch_pending_events || 0) + (+ov.cooldown_seconds_left ? ' · الصندوق في تبريد ' + ov.cooldown_seconds_left + ' ث' : '') + '</div>');
+    }
+    function readMail(root) {
+        const o = {}; root.querySelectorAll('[data-mail]').forEach(i => { o[i.dataset.mail] = i.value; }); return o;
+    }
+
     async function pageAdminSecurity(root) {
         load(root, '/api/admin/insights/security', d => {
             const s = d.settings, canEdit = can('security.manage');

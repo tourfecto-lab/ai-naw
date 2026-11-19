@@ -391,6 +391,9 @@ class PlatformHealthService
                 "{$s['sent']} اتبعتت · {$s['failed']} فشلت" . ($s['failed'] && $s['last_error'] ? ' - آخر غلط: ' . mb_substr($s['last_error'], 0, 140) : ''),
                 $s['failed'] ? 'افتح سجل البريد وشوف الرسايل اللي فشلت، ودوس اختبار في البريد (SMTP).' : null);
         }
+        foreach ($this->mailClassChecks() as $check) {
+            $checks[] = $check;
+        }
         foreach ($this->listBounceChecks() as $check) {
             $checks[] = $check;
         }
@@ -400,6 +403,40 @@ class PlatformHealthService
         return ['title' => 'البريد', 'checks' => $checks, 'stats' => $s];
     }
 
+    /** البريد حسب الفئة (حرج/عادي/جماعي): مرسل/مؤجّل/فاشل، تحذير لو الحرج اتأجل أكتر من 30 دقيقة، وأكتر 3 أنواع حجمًا (عشان الفيضان يبان) */
+    private function mailClassChecks(): array
+    {
+        $checks = [];
+        if (!class_exists('MailPolicy')) {
+            return $checks;
+        }
+        $by = MailLog::statsByClass(24);
+        $names = ['critical' => 'حرج', 'normal' => 'عادي', 'bulk' => 'جماعي/تنبيهات'];
+        $lines = [];
+        foreach ($by as $c => $v) {
+            $lines[] = "{$names[$c]}: {$v['sent']} اتبعتت · {$v['deferred']} مؤجّلة · {$v['failed']} فشلت";
+        }
+        $pending = MailRetryQueue::pendingSummary();
+        $failedCritical = $by['critical']['failed'];
+        $status = $failedCritical >= 3 ? 'fail' : ($failedCritical > 0 ? 'warn' : 'ok');
+        $checks[] = $this->c('mail_classes', 'البريد حسب الأولوية (24 ساعة)', $status,
+            implode(' | ', $lines) . ($pending['pending'] ? " — منتظر إعادة محاولة: {$pending['pending']} (حرج {$pending['pending_critical']})" : ''),
+            $failedCritical ? 'رسايل حرجة (تأكيد/استعادة/دخول) فشلت: راجع سجل البريد.' : null);
+
+        $delay = MailRetryQueue::criticalDelays(30, 7);
+        if ($delay['count'] > 0) {
+            $checks[] = $this->c('mail_critical_delay', 'تأخير بريد العملاء الحرج', 'warn',
+                "{$delay['count']} رسالة حرجة اتأخرت أكتر من 30 دقيقة في آخر 7 أيام (أقصاها {$delay['max_minutes']} دقيقة)",
+                'المزوّد بيحدّ الإرسال: قلّل التنبيهات الجماعية أو اتصل بالمزوّد لرفع الحد.');
+        }
+
+        $top = MailLog::topContexts(24, 3);
+        if ($top) {
+            $checks[] = $this->c('mail_top_contexts', 'أكتر أنواع الرسايل حجمًا (24 ساعة)', 'ok',
+                implode(' · ', array_map(fn ($t) => "{$t['context']}: {$t['count']}" . ($t['failed'] ? " ({$t['failed']} فشلت)" : ''), $top)));
+        }
+        return $checks;
+    }
     /** سطر وصفات الأتمتة: كام وصفة وقفها قاطع الأمان وكام وصفة فيها أخطاء (من غير أي تغيير) */
     private function automationRecipeChecks(): array
     {

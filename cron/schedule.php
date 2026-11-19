@@ -23,6 +23,10 @@ return [
         'file' => 'process_queue.php', 'when' => '* * * * *', 'group' => 'core',
         'title' => 'طابور المهام: بيشغّل كل الشغل اللي في الخلفية', 'enabled' => true, 'max_minutes' => 10,
     ],
+    'mail_queue' => [
+        'file' => 'process_mail_queue.php', 'when' => '*/2 * * * *', 'group' => 'core',
+        'title' => 'بريد النظام: إعادة محاولة المؤجّل (451/Ratelimit) + ملخص تنبيهات الأدمن المجمّع', 'enabled' => true, 'max_minutes' => 5,
+    ],
     'email_automations' => [
         'file' => 'process_email_automations.php', 'when' => '*/5 * * * *', 'group' => 'core',
         'title' => 'الإيميلات التلقائية', 'enabled' => true, 'max_minutes' => 10,
