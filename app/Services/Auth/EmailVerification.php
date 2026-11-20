@@ -147,7 +147,7 @@ class EmailVerification
 
     /**
      * بيعمل توكن جديد ويبعت الإيميل.
-     * @return array{success:bool, error?:string, throttled?:bool}
+     * @return array{success:bool, error?:string, throttled?:bool, already?:bool, deferred?:bool}
      */
     public static function send(int $userId): array
     {
@@ -201,7 +201,7 @@ class EmailVerification
             Logger::error('Email verification exception', ['user_id' => $userId, 'message' => $e->getMessage()]);
             return ['success' => false, 'error' => 'send_failed'];
         }
-        return ['success' => true];
+        return ['success' => true, 'deferred' => !empty($res['deferred'])];
     }
 
     /**
