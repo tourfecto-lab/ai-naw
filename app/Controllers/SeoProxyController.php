@@ -200,30 +200,10 @@ class SeoProxyController extends Controller
         }
     }
 
-    /**
-     * IP الزائر للحد: لو الطلب جاي من بروكسي موثوق (loopback/شبكة خاصة، زي nginx قدام PHP) بنقرا الهيدرز اللي
-     * هو كتبها (X-Real-IP، وإلا آخر عنصر في X-Forwarded-For)، وإلا مفيش ثقة في أي هيدر ونستخدم REMOTE_ADDR.
-     * من غير كده كل الزوار ورا nginx بيبانوا IP واحد، والهيدر المزوّر من زائر مباشر كان هيفلت من الحد.
-     * مقصودة منفصلة عن get_client_ip() اللي بتصدّق الهيدرز دايمًا.
-     */
+    /** IP الزائر للحد: مصدر واحد مشترك مع باقي المنصة (ClientIp). */
     public static function clientIp(array $server): string
     {
-        $remote = (string) ($server['REMOTE_ADDR'] ?? '');
-        if ($remote === '') {
-            return 'unknown';
-        }
-        if (!class_exists('HttpsDetector') || !HttpsDetector::isTrustedProxy($remote)) {
-            return $remote;
-        }
-        $candidates = [(string) ($server['HTTP_X_REAL_IP'] ?? '')];
-        $forwarded = array_map('trim', explode(',', (string) ($server['HTTP_X_FORWARDED_FOR'] ?? '')));
-        $candidates[] = (string) end($forwarded);
-        foreach ($candidates as $candidate) {
-            if ($candidate !== '' && filter_var($candidate, FILTER_VALIDATE_IP)) {
-                return $candidate;
-            }
-        }
-        return $remote;
+        return ClientIp::resolve($server);
     }
 
     /** Public proxy limit: 120 requests per client IP per minute. */

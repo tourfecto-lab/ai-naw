@@ -184,7 +184,7 @@ final class SeoProxyOwnershipTest extends TestCase
 
     public function testRateLimitIpTrustsForwardHeadersOnlyFromAPrivateProxy(): void
     {
-        require_once __DIR__ . '/../../app/Security/HttpsDetector.php';
+        require_once __DIR__ . '/../../app/Security/ClientIp.php';
         require_once __DIR__ . '/../../app/Controllers/SeoProxyController.php';
 
         // nginx on the same host: its X-Real-IP / last X-Forwarded-For entry is the visitor
@@ -194,7 +194,7 @@ final class SeoProxyOwnershipTest extends TestCase
 
         // a visitor connecting directly cannot choose their own bucket
         $this->assertSame('198.51.100.7', SeoProxyController::clientIp(['REMOTE_ADDR' => '198.51.100.7', 'HTTP_X_REAL_IP' => '9.9.9.9', 'HTTP_X_FORWARDED_FOR' => '8.8.8.8', 'HTTP_CF_CONNECTING_IP' => '7.7.7.7']));
-        $this->assertSame('unknown', SeoProxyController::clientIp([]));
+        $this->assertSame('0.0.0.0', SeoProxyController::clientIp([]));
     }
 
     public function testHostLookupStillMatchesWhenOtherVerifiedSitesShareAnotherTld(): void

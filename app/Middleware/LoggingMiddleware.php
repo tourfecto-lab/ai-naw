@@ -211,25 +211,7 @@ class LoggingMiddleware
      */
     private function getClientIP(): string
     {
-        $ips = [
-            $_SERVER['HTTP_CF_CONNECTING_IP'] ?? null,
-            $_SERVER['HTTP_X_FORWARDED_FOR'] ?? null,
-            $_SERVER['HTTP_X_REAL_IP'] ?? null,
-            $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'
-        ];
-
-        foreach ($ips as $ip) {
-            if ($ip) {
-                $ip = explode(',', $ip)[0];
-                $ip = trim($ip);
-
-                if (filter_var($ip, FILTER_VALIDATE_IP)) {
-                    return $ip;
-                }
-            }
-        }
-
-        return '0.0.0.0';
+        return ClientIp::resolve($_SERVER);
     }
 
     /**
