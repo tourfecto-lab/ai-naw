@@ -182,6 +182,35 @@ final class SeoProxyOwnershipTest extends TestCase
         $this->assertSame(23, (int) $svc->findByHost('pending-claim.example')['id'], 'Only verified routed domains are protected');
     }
 
+    public function testRateLimitIpTrustsForwardHeadersOnlyFromAPrivateProxy(): void
+    {
+        require_once __DIR__ . '/../../app/Security/HttpsDetector.php';
+        require_once __DIR__ . '/../../app/Controllers/SeoProxyController.php';
+
+        // nginx on the same host: its X-Real-IP / last X-Forwarded-For entry is the visitor
+        $this->assertSame('203.0.113.9', SeoProxyController::clientIp(['REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_REAL_IP' => '203.0.113.9']));
+        $this->assertSame('203.0.113.9', SeoProxyController::clientIp(['REMOTE_ADDR' => '10.0.0.5', 'HTTP_X_FORWARDED_FOR' => '1.1.1.1, 203.0.113.9']), 'The entry our proxy appended, not the spoofable first one');
+        $this->assertSame('127.0.0.1', SeoProxyController::clientIp(['REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_REAL_IP' => 'not-an-ip']));
+
+        // a visitor connecting directly cannot choose their own bucket
+        $this->assertSame('198.51.100.7', SeoProxyController::clientIp(['REMOTE_ADDR' => '198.51.100.7', 'HTTP_X_REAL_IP' => '9.9.9.9', 'HTTP_X_FORWARDED_FOR' => '8.8.8.8', 'HTTP_CF_CONNECTING_IP' => '7.7.7.7']));
+        $this->assertSame('unknown', SeoProxyController::clientIp([]));
+    }
+
+    public function testHostLookupStillMatchesWhenOtherVerifiedSitesShareAnotherTld(): void
+    {
+        $db = new SeoProxyOwnershipSqliteDb();
+        $db->site(40, 1, 'https://nile-trips.com', 1);
+        $db->site(41, 2, 'https://nile-trips.net', 1);
+        $db->site(42, 3, 'https://100%_club.example', 1);
+        $svc = new SeoProxyService($db);
+
+        $this->assertSame(40, (int) $svc->findByHost('www.nile-trips.com')['id']);
+        $this->assertSame(41, (int) $svc->findByHost('shop.nile-trips.net')['id']);
+        $this->assertNull($svc->findByHost('nile-trips.org'));
+        $this->assertNull($svc->findByHost('_club.example'), 'LIKE wildcards in the host are literal');
+    }
+
     public function testMissingRoutedDomainTablesDoNotBreakVerifiedMatching(): void
     {
         $db = new SeoProxyOwnershipSqliteDb(false);

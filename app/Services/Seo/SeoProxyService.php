@@ -247,10 +247,14 @@ class SeoProxyService
         // بس المواقع اللي ملكيتها اتأكدت (ملف/meta/DNS TXT/إيميل الدومين/أدمن ووردبريس).
         // ربط Auto SEO لوحده مش إثبات ملكية: أي حساب كان يقدر يكتب دومين عميل تاني
         // (أو لاحقة زي com.eg) فيمسك زياراته لو الدومين ده مشاور على سيرفرنا.
+        // نضيّق في SQL بآخر لفظين من الهوست (blog.x.com -> x.com)؛ المطابقة الدقيقة بتتعمل تحت.
+        // قبل كده كل المواقع المتحقق منها كانت بتتسحب وتتفحص في PHP مع كل طلب لدومين عميل.
+        $labels = explode('.', $host);
+        $tail = implode('.', array_slice($labels, -2));
         $sites = $this->db->query(
             "SELECT id, user_id, main_url, company_name, auto_pilot_mode, indexnow_key FROM websites
-              WHERE is_connected = 1 AND is_verified = 1 ORDER BY id ASC",
-            []
+              WHERE is_connected = 1 AND is_verified = 1 AND LOWER(main_url) LIKE ? ESCAPE '!' ORDER BY id ASC",
+            ['%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $tail) . '%']
         );
         $best = null;
         $bestLength = -1;

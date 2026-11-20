@@ -25,7 +25,7 @@ class HttpsDetector
         }
     }
 
-    private static function isTrustedProxy(string $ip): bool
+    public static function isTrustedProxy(string $ip): bool
     {
         if (!filter_var($ip, FILTER_VALIDATE_IP)) {
             return false;
