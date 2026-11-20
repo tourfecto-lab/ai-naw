@@ -160,7 +160,9 @@ final class AgencyCommissionIntegrationTest extends TestCase
             return;
         }
         $this->cleanup();
-        unset($_SESSION['user']);
+        // sessionAs() fills these request globals; Controller merges $_POST into its input, so a leftover csrf_token
+        // from here made later controller tests (random order) send a stale token and get HTTP 419.
+        unset($_SESSION['user'], $_POST['csrf_token'], $_SERVER['CONTENT_TYPE']);
     }
 
     /** تنظيف كامل للبيانات اللي بتتسجّل جوه الاختبار (قبل وبعد) */

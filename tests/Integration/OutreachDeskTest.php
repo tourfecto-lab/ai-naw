@@ -876,10 +876,26 @@ final class OutreachDeskTest extends TestCase
         $b = $this->lead('Real Open Tours', 'EG', '+201000000082');
         $this->db->query("UPDATE platform_leads SET desk_action='contacted', desk_at=NOW() - INTERVAL 3 DAY, report_viewed_at=NOW() - INTERVAL 3 DAY + INTERVAL 1 MINUTE, report_views=0 WHERE id=?", [$a]);
         $this->db->query("UPDATE platform_leads SET desk_action='contacted', desk_at=NOW() - INTERVAL 3 DAY, report_viewed_at=NOW() - INTERVAL 1 DAY, report_views=0 WHERE id=?", [$b]);
-        (new SystemSettingsService())->set('outreach_views_v1', '');
-        $this->svc->scan(0, 0);
-        $this->assertNull($this->db->query('SELECT report_viewed_at FROM platform_leads WHERE id=?', [$a])[0]['report_viewed_at']);
-        $this->assertNotNull($this->db->query('SELECT report_viewed_at FROM platform_leads WHERE id=?', [$b])[0]['report_viewed_at']);
+        // scan() runs three one-time view migrations keyed by system settings. v2 wipes every view without a counter
+        // and v3 recomputes counts, so with v2/v3 unset (this test is the first scan() of the run, which random order
+        // decides) the "real open" would be wiped too. Pin v2/v3 as already done, leave only v1 under test, then restore.
+        $settings = new SystemSettingsService();
+        $saved = [];
+        foreach (['outreach_views_v1', 'outreach_views_v2', 'outreach_views_v3'] as $key) {
+            $saved[$key] = (string) $settings->get($key, '');
+        }
+        try {
+            $settings->set('outreach_views_v1', '');
+            $settings->set('outreach_views_v2', 'done-by-test');
+            $settings->set('outreach_views_v3', 'done-by-test');
+            $this->svc->scan(0, 0);
+            $this->assertNull($this->db->query('SELECT report_viewed_at FROM platform_leads WHERE id=?', [$a])[0]['report_viewed_at']);
+            $this->assertNotNull($this->db->query('SELECT report_viewed_at FROM platform_leads WHERE id=?', [$b])[0]['report_viewed_at']);
+        } finally {
+            foreach ($saved as $key => $value) {
+                $settings->set($key, $value);
+            }
+        }
     }
 
     public function testStaffSignatureNameIsSavedByTheStaffMemberAndRejectsLinksAndDigits(): void

@@ -121,6 +121,10 @@ final class OutreachBacklinkMonitoringIntegrationTest extends TestCase
     protected function setUp(): void
     {
         // المتحكم بقى بيطلب CSRF (Controller::verifyCsrf بيقرأ هيدر X-CSRF-Token زي Panel.fetchJSON)
+        // Controller merges $_POST into its input and prefers a body csrf_token over the header, so request
+        // globals left by an earlier test (random order) would override the header: start from a clean request.
+        $_POST = [];
+        unset($_REQUEST['csrf_token'], $_SERVER['CONTENT_TYPE']);
         $_SERVER['HTTP_X_CSRF_TOKEN'] = Csrf::token();
         $pdo = $this->db();
         if ($pdo === null) {
