@@ -172,6 +172,28 @@ class AdminInsightsController extends Controller
             return $this->error('الرسالة مش موجودة', 404);
         }
         $m = $r[0];
+        // Verification emails need a fresh token, not a replay of an expired stored link.
+        // Resolve the current account by recipient; an old log's user_id may be stale.
+        if (($m['context'] ?? '') === 'email_verification') {
+            $users = $this->db->query('SELECT id FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1', [(string) $m['to_email']]);
+            if (!$users) {
+                return $this->error('مفيش حساب حالي بالبريد الموجود في الرسالة', 404);
+            }
+            $res = EmailVerification::send((int) $users[0]['id']);
+            if (!empty($res['already'])) {
+                return $this->success(['already_verified' => true], 'بريد العميل متأكد بالفعل؛ مفيش رسالة جديدة اتبعتت');
+            }
+            if (!empty($res['throttled'])) {
+                return $this->error('وصلنا لحد روابط التأكيد للحساب ده؛ حاول بعد ساعة', 429);
+            }
+            if (empty($res['success'])) {
+                return $this->error('تعذر إرسال رابط تأكيد جديد؛ راجع إعداد البريد وسجل الإرسال', 503);
+            }
+            $deferred = !empty($res['deferred']);
+            return $this->success(['deferred' => $deferred], $deferred
+                ? 'اتجهز رابط تأكيد جديد واتحط في طابور إعادة المحاولة؛ لسه ما اتبعتش'
+                : 'اتبعتت رسالة تأكيد جديدة برابط صالح لمدة 24 ساعة');
+        }
         if ($m['body_html'] === null || $m['body_html'] === '') {
             return $this->error('محتوى الرسالة مش متخزّن (رسالة حملة أو أقدم من ' . MailLog::BODY_DAYS . ' يوم)', 422);
         }
