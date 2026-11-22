@@ -334,45 +334,8 @@ ${filters.country && Object.keys(cities).length > 1 ? `<select id="grFCity" clas
         if (approvable) v('grDlgActs').innerHTML = `<button class="p-btn" data-approve="${id}">وافق وابعت الرسالة 1 في الدور</button>`;
     };
 
-    /** كل بيانات الشركة: اللي اتسحب، فحص الموقع، جوجل، المقارنة، الرسايل والسجل (بيتعرض جوه iframe عشان أي نص من موقعها يفضل معزول) */
-    const LBL = {
-        company: 'الاسم', email: 'الإيميل', phone: 'التليفون', website: 'الموقع', domain: 'الدومين', city: 'المدينة', country: 'الدولة', category: 'النشاط', rating: 'التقييم', reviews: 'عدد التقييمات',
-        maps_url: 'رابط الخريطة', language: 'اللغة', status: 'الحالة', step: 'رقم آخر رسالة', source: 'المصدر', track: 'المسار الأساسي', track2: 'المسار التاني', score: 'الدرجة', priority: 'الأولوية',
-        approved: 'متوافق عليها', created_at: 'اتضافت', scanned_at: 'آخر فحص', last_sent_at: 'آخر إرسال', next_send_at: 'الإرسال الجاي', report_views: 'مرات فتح التقرير', report_viewed_at: 'أول فتح للتقرير',
-        whatsapp_at: 'ضغطت واتساب', clicked_at: 'ضغطت اللينك', notes: 'ملاحظات', desk_action: 'آخر تواصل يدوي', desk_note: 'ملاحظة التواصل', desk_tag: 'تصنيف',
-        title: 'عنوان الصفحة', meta_description: 'وصف جوجل', h1: 'العنوان الرئيسي', https: 'HTTPS', load_ms: 'سرعة الفتح (مللي ثانية)', sitemap: 'Sitemap', pages: 'صفحات اتفحصت', whatsapp: 'زر واتساب', viewport: 'مناسب للموبايل',
-        found: 'لقيناها على جوجل', hours: 'مواعيد العمل', gaps: 'النواقص', bench: 'المقارنة بالمنافسين', google: 'جوجل', site: 'فحص الموقع', audit: 'الفحص', ta: 'TripAdvisor', ranking: 'الترتيب', photos: 'الصور', award: 'جايزة', negative: 'تقييمات سلبية',
-        median_reviews: 'متوسط التقييمات عند المنافسين', avg_rating: 'متوسط تقييمهم', top: 'أقوى المنافسين', total: 'الإجمالي', at: 'وقت الفحص', site_status: 'حالة الموقع'
-    };
-    const kv = (val, depth = 0) => {
-        if (val === null || val === undefined || val === '') return '<span class="m">—</span>';
-        if (typeof val === 'boolean') return val ? 'نعم' : 'لا';
-        if (typeof val !== 'object') { const s = String(val); return esc(s.length > 400 ? s.slice(0, 400) + '…' : s); }
-        const items = Array.isArray(val) ? val.map((x, i) => [i + 1, x]) : Object.entries(val);
-        if (!items.length) return '<span class="m">—</span>';
-        if (depth > 3) return '<span class="m">' + esc(JSON.stringify(val).slice(0, 300)) + '</span>';
-        return '<table>' + items.map(([k, x]) => `<tr><th>${esc(Array.isArray(val) ? k : (LBL[k] || k))}</th><td>${kv(x, depth + 1)}</td></tr>`).join('') + '</table>';
-    };
-    const leadDetail = async id => {
-        const dlg = v('grDlg');
-        v('grDlgTitle').textContent = 'بيحمّل…'; v('grDlgFrame').srcdoc = ''; v('grDlgNeeds').textContent = ''; v('grDlgActs').innerHTML = '';
-        if (!dlg.open) { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', ''); }
-        const r = await api('/api/admin/growth/leads/' + id);
-        const l = r.lead, d = r.data || {};
-        v('grDlgTitle').textContent = l.company || 'الشركة';
-        const sec = (title, body) => `<h3>${title}</h3>${body}`;
-        const { site, audit, ta, ...rest } = d;
-        const html = `<!doctype html><meta charset="utf-8"><body dir="rtl" style="font:14px/1.6 system-ui,Tahoma,sans-serif;margin:12px;color:#1a2233;background:#fff"><style>h3{margin:18px 0 6px;font-size:15px;border-bottom:1px solid #dde3ee;padding-bottom:4px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #e3e8f2;padding:4px 8px;text-align:right;vertical-align:top}th{background:#f5f7fb;width:34%;font-weight:600}table table{margin:-4px}.m{color:#8a94a8}</style>`
-            + sec('بيانات الشركة (اللي اتسحب والمسجّل)', kv(l))
-            + (r.needs && r.needs.length ? sec('الاحتياجات اللي طلعت من الفحص', kv(r.needs.map(n => ({ المسار: trackName(n.track), الدرجة: n.score, تفاصيل: n.facts })))) : '')
-            + (audit ? sec('نتيجة الفحص (النواقص، جوجل، المقارنة بالمنافسين)', kv(audit)) : sec('نتيجة الفحص', '<span class="m">لسه ماتفحصتش</span>'))
-            + (site ? sec('فحص الموقع', kv(site)) : '')
-            + (ta && Object.keys(ta).length ? sec('بيانات TripAdvisor', kv(ta)) : '')
-            + (Object.keys(rest).length ? sec('بيانات تانية', kv(rest)) : '')
-            + sec('الرسايل اللي اتبعتت (' + (r.messages || []).length + ')', (r.messages || []).length ? kv(r.messages) : '<span class="m">لسه مفيش</span>')
-            + sec('سجل النشاط', (r.timeline || []).length ? kv(r.timeline.map(e => ({ الوقت: e.at, الحدث: (e.icon || '') + ' ' + e.text, بواسطة: e.by }))) : '<span class="m">لسه مفيش</span>');
-        v('grDlgFrame').srcdoc = html;
-    };
+    /** كل بيانات الشركة: النافذة المشتركة (admin-lead-detail.js) */
+    const leadDetail = async id => window.TFLeadDetail.open(id, trackName);
 
     // ---- الحملات اللي اتبعتت: ملخص + حملة لكل (دولة × مسار × رسالة) + سجل الرسايل + تفاصيل كل رسالة
     let mf = { country: '', track: '', step: '', status: '', q: '', page: 1 };
@@ -403,7 +366,7 @@ ${cs.length ? `<div class="gr-scroll"><table class="gr-table"><thead><tr><th>ا�
             const r = await api('/api/admin/growth/messages?' + new URLSearchParams(mf).toString());
             const state = m => m.status === 'failed' ? `<span class="gr-badge red" title="${esc(m.error)}">فشلت</span>` : '<span class="gr-badge green">اتبعتت</span>';
             const dot = at => at ? `<span title="${esc(at)}">✔</span>` : '<span class="gr-muted">—</span>';
-            box.innerHTML = r.rows.length ? `<div class="gr-scroll"><table class="gr-table"><thead><tr><th>وقت الإرسال</th><th>الشركة</th><th>المستلم</th><th>الرسالة</th><th>العنوان</th><th>الحالة</th><th>ضغط</th><th>التقرير</th><th>واتساب</th><th>حالة الشركة</th><th></th></tr></thead><tbody>${r.rows.map(m => `<tr><td class="gr-nowrap">${esc(m.sent_at)}</td><td>${flag(m.country || '?')} ${esc(m.company)}</td><td dir="ltr">${esc(m.to_email)}</td><td>${m.step}) ${esc(STEP_NAME[m.step] || '')}<br><span class="gr-muted">${esc(trackName(m.track))}</span></td><td>${esc(m.subject)}</td><td>${state(m)}</td><td>${dot(m.clicked_at)}</td><td>${dot(m.report_viewed_at)}</td><td>${dot(m.whatsapp_at)}</td><td>${esc((STATUS[m.lead_status] || [m.lead_status])[0])}</td><td><button class="p-btn outline xs" data-msg="${m.id}">التفاصيل</button></td></tr>`).join('')}</tbody></table></div>
+            box.innerHTML = r.rows.length ? `<div class="gr-scroll"><table class="gr-table"><thead><tr><th>وقت الإرسال</th><th>الشركة</th><th>المستلم</th><th>الرسالة</th><th>العنوان</th><th>الحالة</th><th>ضغط</th><th>التقرير</th><th>واتساب</th><th>حالة الشركة</th><th></th></tr></thead><tbody>${r.rows.map(m => `<tr><td class="gr-nowrap">${esc(m.sent_at)}</td><td>${flag(m.country || '?')} ${esc(m.company)}</td><td dir="ltr">${esc(m.to_email)}</td><td>${m.step}) ${esc(STEP_NAME[m.step] || '')}<br><span class="gr-muted">${esc(trackName(m.track))}</span></td><td>${esc(m.subject)}</td><td>${state(m)}</td><td>${dot(m.clicked_at)}</td><td>${dot(m.report_viewed_at)}</td><td>${dot(m.whatsapp_at)}</td><td>${esc((STATUS[m.lead_status] || [m.lead_status])[0])}</td><td><button class="p-btn outline xs" data-msg="${m.id}">التفاصيل</button> <button class="p-btn outline xs" data-lead-detail="${m.lead_id}">بيانات الشركة</button></td></tr>`).join('')}</tbody></table></div>
 <div class="gr-pager"><span class="gr-muted">${r.total} رسالة · صفحة ${r.page} من ${r.pages}</span> ${r.page > 1 ? '<button class="p-btn outline xs" data-mpage="-1">السابق</button>' : ''} ${r.page < r.pages ? '<button class="p-btn outline xs" data-mpage="1">التالي</button>' : ''}</div>` : '<p class="gr-muted">مفيش رسايل بالفلتر ده.</p>';
         } catch (e) { box.innerHTML = `<p class="gr-msg bad">${esc(e.message)}</p>`; }
     };

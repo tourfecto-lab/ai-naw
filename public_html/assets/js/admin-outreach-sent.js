@@ -59,7 +59,7 @@
         ${items.map(x => `<tr data-row="${x.lead_id}"><td data-l="الوقت">${esc(x.at)}</td><td data-l="الشركة"><b>${esc(x.company)}</b>${x.tag ? ` <span class="dk-b tag">🏷️ ${esc(x.tag)}</span>` : ''}</td><td data-l="البلد">${esc([x.country, x.city].filter(Boolean).join(' · '))}</td><td data-l="الرقم" dir="ltr">${esc(x.phone)}</td>${all ? `<td data-l="مين بعت">${esc(x.staff)}</td>` : ''}
             <td data-l="النوع"><span class="dk-b ${x.kind === 'followup' ? 'hot' : ''}">${KIND[x.kind]}</span></td><td data-l="النتيجة">${x.result && x.result !== 'contacted' ? `<span class="dk-b ${RESULT_CLS[x.result] || ''}">${esc(x.result_label)}</span>` : '<span class="dk-muted">لسه من غير رد</span>'}</td>
             <td data-l="ملاحظة">${esc(x.note)}</td><td data-l="تفاصيل" class="dk-sm">${x.email_step > 0 ? 'اتبعتلها إيميل ' + x.email_step : 'من غير إيميل'}${x.report_viewed ? ' · فتحت التقرير' : ''} · <a href="${esc(x.report_url)}" target="_blank" rel="noopener noreferrer">التقرير ↗</a></td>
-            <td><button class="dk-btn xs" data-sn-toggle="${x.lead_id}">▾ تسجيل نتيجة</button></td></tr>
+            <td><button class="dk-btn xs" data-lead-all="${x.lead_id}">📋 بيانات</button> <button class="dk-btn xs" data-sn-toggle="${x.lead_id}">▾ تسجيل نتيجة</button></td></tr>
             <tr class="dk-act-row" data-act-row="${x.lead_id}" ${openRow === x.lead_id ? '' : 'hidden'}><td colspan="20">${actPanel(x)}</td></tr>`).join('')}
         </tbody></table></div></section>`;
     };
@@ -172,6 +172,7 @@
             if (th) { if (sortKey === th.dataset.sort) sortDir = -sortDir; else { sortKey = th.dataset.sort; sortDir = -1; } return render(); }
             const t = e.target.closest('button'); if (!t) return;
             if (t.dataset.onlyNoreply !== undefined) { onlyNoReply = !onlyNoReply; return render(); }
+            if (t.dataset.leadAll !== undefined) { window.TFLeadDetail.open(Number(t.dataset.leadAll)); return; }
             if (t.dataset.snToggle !== undefined) { const id = Number(t.dataset.snToggle); openRow = openRow === id ? null : id; return render(); }
             if (t.dataset.snAct) {
                 const action = t.dataset.snAct, row = t.closest('[data-act-row]'), id = Number(row.dataset.actRow);

@@ -121,7 +121,7 @@
             <select class="dk-reason" data-reason ${d.action === 'not_interested' ? '' : 'hidden'}><option value="">سبب الرفض…</option>${reasonOpts}</select>
             <input class="dk-note" placeholder="ملاحظة (اختياري): مين ردّ، هنكلمه إمتى..." maxlength="500" value="${esc(d.note || '')}">
             <label class="dk-followup-l">📅 موعد متابعة مخصّص (اختياري)<input type="datetime-local" class="dk-followup" data-followup value="${d.followup_at ? esc(String(d.followup_at).replace(' ', 'T').slice(0, 16)) : ''}"></label>
-            <button class="dk-btn xs" data-asst-for="${r.id}">🤖 اسألي المساعد عن الشركة دي</button><button class="dk-btn xs" data-hist>📜 السجل</button>${last}<div class="dk-hist" hidden></div></div>`;
+            <button class="dk-btn xs" data-asst-for="${r.id}">🤖 اسألي المساعد عن الشركة دي</button><button class="dk-btn xs" data-hist>📜 السجل</button><button class="dk-btn xs" data-lead-all="${r.id}">📋 كل بيانات الشركة</button>${last}<div class="dk-hist" hidden></div></div>`;
         const isOpen = openCards.has(r.id);
         const quick = `<div class="dk-quick">${r.wa_url ? `<a class="dk-btn green" data-wa href="${esc(r.wa_url)}" target="_blank" rel="noopener noreferrer">${r.wa_has_text ? '💬 افتح واتساب بالرسالة' : '💬 افتح واتساب'}</a>` : ''}${probBadge(r)}${d.action ? `<span class="dk-sent ${BUCKET[d.action] === 'hot' ? 'hot' : ''}">${d.action === 'contacted' ? '✅' : '•'} ${esc(sentLabel)} · <b>${esc(d.by || '')}</b></span>` : ''}${r.report_viewed && r.report_last_at ? `<span class="dk-b hot" title="آخر فتح للتقرير">👀 فتحت التقرير ${esc(rel(r.report_last_at))}${r.report_views > 1 ? ' · ' + r.report_views + ' مرات' : ''}</span>` : ''}<button class="dk-btn xs dk-toggle" data-toggle-card>${isOpen ? '⌃ إخفاء' : '⌄ التفاصيل والنتيجة'}</button></div>`;
         return `<article class="dk-card${isOpen ? ' open' : ''}" data-id="${r.id}">${head}${quick}<div class="dk-body">${details}${msg}</div>${acts}</article>`;
@@ -193,7 +193,7 @@
     const vwHtml = () => {
         if (viewers === null) return '<p class="dk-muted">⏳ بيحمّل…</p>';
         if (!viewers.length) return '<p class="dk-muted">مفيش شركة فتحت التقرير لسه.</p>';
-        const cards = viewers.map(v => `<div class="dk-card dk-vw" data-vw="${v.id}"><div class="dk-line"><b>${esc(v.company)}</b>
+        const cards = viewers.map(v => `<div class="dk-card dk-vw" data-vw="${v.id}"><div class="dk-line"><b>${esc(v.company)}</b> <button class="dk-btn xs" data-lead-all="${v.id}">📋 بيانات</button>
                 <span class="dk-b ${v.views >= 3 ? 'hot' : ''}">👀 ${num(v.views)} ${v.views === 1 ? 'مرة' : 'مرات'}</span>${v.signed ? '<span class="dk-b green">🎉 سجّلت</span>' : ''}${v.action ? `<span class="dk-b ${BUCKET[v.action] === 'hot' ? 'green' : ''}">${esc(ACTION_LABEL[v.action] || v.action)}</span>` : ''}</div>
             <div class="dk-line dk-muted">آخر فتح ${esc(rel(v.last_at))} (${esc(String(v.last_at || '').slice(0, 16))})${v.first_at && v.first_at !== v.last_at ? ' · أول فتح ' + esc(String(v.first_at).slice(5, 16)) : ''}${v.by ? ' · بعتلها: <b>' + esc(v.by) + '</b>' : ''}</div>
             ${v.device || v.where ? `<div class="dk-line dk-muted">📱 ${esc([v.device, v.where, NET[v.net] || ''].filter(Boolean).join(' · '))}</div>` : ''}
@@ -885,6 +885,7 @@
                     box.readOnly = !on; box.classList.toggle('editing', on); t.textContent = on ? '🔒 تثبيت' : '✏️ تعديل قبل النسخ';
                     if (on) { box.focus(); toast('عدّلي الرسالة وبعدين «نسخ الرسالة». زرار واتساب بيفتح الرسالة الأصلية، فاستخدمي النسخ بعد التعديل.'); } return;
                 }
+                if (t.dataset.leadAll !== undefined) { window.TFLeadDetail.open(Number(t.dataset.leadAll)); return; }
                 if (t.dataset.vwCopy !== undefined) { const v = (viewers || []).find(x => x.id === Number(t.dataset.vwCopy)); toast(v && await copy(v.message) ? 'اتنسخت رسالة المتابعة ✅' : 'مقدرتش أنسخ', false); return; }
                 if (t.dataset.vwHist !== undefined) {
                     const box = t.closest('.dk-vw').querySelector('.dk-hist');

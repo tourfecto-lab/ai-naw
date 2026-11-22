@@ -50,7 +50,7 @@ class PlatformOutreachController extends Controller
         }
         $css = htmlspecialchars(asset_v('/assets/css/admin-growth.css'), ENT_QUOTES, 'UTF-8');
         $js = htmlspecialchars(asset_v('/assets/js/admin-growth.js'), ENT_QUOTES, 'UTF-8');
-        $body = '<link rel="stylesheet" href="' . $css . '"><section id="growthRoot" class="gr" dir="rtl"><p>جاري التحميل…</p></section><script src="' . htmlspecialchars(asset_v('/assets/js/admin-section-tabs.js'), ENT_QUOTES, 'UTF-8') . '"></script><script src="' . $js . '"></script>';
+        $body = '<link rel="stylesheet" href="' . $css . '"><section id="growthRoot" class="gr" dir="rtl"><p>جاري التحميل…</p></section><script src="' . htmlspecialchars(asset_v('/assets/js/admin-lead-detail.js'), ENT_QUOTES, 'UTF-8') . '"></script><script src="' . htmlspecialchars(asset_v('/assets/js/admin-section-tabs.js'), ENT_QUOTES, 'UTF-8') . '"></script><script src="' . $js . '"></script>';
         echo $this->renderPanelPage('platform-growth', 'تسويق المنصة', 'جيب شركات سياحة جديدة بالإيميل - بشكل احترافي وآمن', $body, 'window.AdminGrowth&&window.AdminGrowth.init(window.Panel);');
         exit;
     }
@@ -96,7 +96,7 @@ class PlatformOutreachController extends Controller
         }
         $css = htmlspecialchars(asset_v('/assets/css/admin-outreach-desk.css'), ENT_QUOTES, 'UTF-8');
         $js = htmlspecialchars(asset_v('/assets/js/admin-outreach-desk.js'), ENT_QUOTES, 'UTF-8');
-        $body = '<link rel="stylesheet" href="' . $css . '"><section id="deskRoot" class="dk" dir="rtl"><p>جاري التحميل…</p></section><script src="' . $js . '"></script>';
+        $body = '<link rel="stylesheet" href="' . $css . '"><section id="deskRoot" class="dk" dir="rtl"><p>جاري التحميل…</p></section><script src="' . htmlspecialchars(asset_v('/assets/js/admin-lead-detail.js'), ENT_QUOTES, 'UTF-8') . '"></script><script src="' . $js . '"></script>';
         echo $this->renderPanelPage('outreach-desk', 'مكتب التواصل', 'اختيار الدولة وإرسال واتساب لكل شركة: بياناتها ورقمها والرسالة جاهزين للنسخ', $body, 'window.OutreachDesk&&window.OutreachDesk.init(window.Panel);');
         exit;
     }
@@ -686,7 +686,7 @@ class PlatformOutreachController extends Controller
         }
         $css = htmlspecialchars(asset_v('/assets/css/admin-outreach-desk.css'), ENT_QUOTES, 'UTF-8');
         $js = htmlspecialchars(asset_v('/assets/js/admin-outreach-sent.js'), ENT_QUOTES, 'UTF-8');
-        $body = '<link rel="stylesheet" href="' . $css . '"><section id="sentRoot" class="dk" dir="rtl"><p>جاري التحميل…</p></section><script src="' . $js . '"></script>';
+        $body = '<link rel="stylesheet" href="' . $css . '"><section id="sentRoot" class="dk" dir="rtl"><p>جاري التحميل…</p></section><script src="' . htmlspecialchars(asset_v('/assets/js/admin-lead-detail.js'), ENT_QUOTES, 'UTF-8') . '"></script><script src="' . $js . '"></script>';
         echo $this->renderPanelPage('outreach-sent', 'المرسول لهم', 'كل شركة اتبعتلها واتساب: مين بعت ومتى والنتيجة، حسب اليوم', $body, 'window.OutreachSent&&window.OutreachSent.init(window.Panel);');
         exit;
     }
@@ -943,7 +943,11 @@ class PlatformOutreachController extends Controller
         }
         header('Cache-Control: private, no-store');
         try {
-            $d = $this->service()->leadDetail((int) ($params['id'] ?? 0));
+            $id = (int) ($params['id'] ?? 0);
+            if (!$this->service()->leadVisibleTo($id, (int) ($this->user['id'] ?? 0), $this->canSeeTeam())) {
+                return $this->error('الشركة دي مع موظف تاني', 403);
+            }
+            $d = $this->service()->leadDetail($id);
             return $d ? $this->success($d) : $this->error('الشركة مش موجودة', 404);
         } catch (Throwable $e) {
             Logger::error('Outreach lead detail failed', ['error' => $e->getMessage()]);
