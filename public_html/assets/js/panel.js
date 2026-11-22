@@ -808,10 +808,13 @@
     'use strict';
     var root = document.documentElement;
     var ar = /^ar/i.test(root.lang || '');
-    function get(k) { try { return localStorage.getItem(k) === '1'; } catch (e) { return false; } }
-    function put(k) { try { localStorage.setItem(k, '1'); } catch (e) { /* private mode */ } }
+    var DAY = 24 * 3600 * 1000;
+    var INSTALL_KEY = 'tf_hide_install_fab';
+    // ms = how long the "x" hides the bubble; no ms = for good. A snoozed install bubble comes back after that time while the app is still not installed.
+    function get(k) { try { var v = localStorage.getItem(k); return v === '1' || (v !== null && parseInt(v, 10) > Date.now()); } catch (e) { return false; } }
+    function put(k, ms) { try { localStorage.setItem(k, ms ? String(Date.now() + ms) : '1'); } catch (e) { /* private mode */ } }
 
-    var HIDE = [['.tf-help-fab', 'tf_hide_help_fab', 'tf-no-help'], ['.pwa-install-fab', 'tf_hide_install_fab', 'tf-no-install-fab']];
+    var HIDE = [['.tf-help-fab', 'tf_hide_help_fab', 'tf-no-help'], ['.pwa-install-fab', INSTALL_KEY, 'tf-no-install-fab', 3 * DAY]];
     HIDE.forEach(function (h) { if (get(h[1])) root.classList.add(h[2]); });
 
     function addClose() {
@@ -825,7 +828,7 @@
             x.setAttribute('aria-label', ar ? 'إخفاء' : 'Hide');
             x.title = ar ? 'إخفاء' : 'Hide';
             x.textContent = '×';
-            function hide(e) { e.preventDefault(); e.stopPropagation(); put(h[1]); root.classList.add(h[2]); }
+            function hide(e) { e.preventDefault(); e.stopPropagation(); put(h[1], h[3]); root.classList.add(h[2]); if (h[1] === INSTALL_KEY && hdr) hdr.style.display = 'none'; }
             x.addEventListener('click', hide);
             x.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') hide(e); });
             el.appendChild(x);
@@ -835,7 +838,7 @@
     var standalone = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     var hdr = null, deferred = null;
     function addHeaderInstall() {
-        if (standalone) return;
+        if (standalone || get(INSTALL_KEY)) return;
         var bar = document.querySelector('.panel-topbar-actions');
         if (!bar || document.getElementById('pwaInstallHdr')) return;
         hdr = document.createElement('button');
@@ -851,6 +854,7 @@
             var p = deferred;
             deferred = null;
             hdr.style.display = 'none';
+            put(INSTALL_KEY, DAY);
             var fab = document.getElementById('pwaInstallBtn');
             if (fab) fab.style.display = 'none';
             try { p.prompt(); } catch (e) { /* already used by the floating button */ }
@@ -860,11 +864,21 @@
     }
     window.addEventListener('beforeinstallprompt', function (e) {
         deferred = e;
-        if (hdr) hdr.style.display = '';
+        if (hdr && !get(INSTALL_KEY)) hdr.style.display = '';
     });
-    window.addEventListener('appinstalled', function () {
+    // Installed: hide both install buttons now and keep them away for a year (they only return if the app is removed and the browser offers the install again).
+    function installed() {
         deferred = null;
+        put(INSTALL_KEY, 365 * DAY);
+        root.classList.add('tf-no-install-fab');
         if (hdr) hdr.style.display = 'none';
+    }
+    window.addEventListener('appinstalled', installed);
+    if (standalone) installed();
+    else if (navigator.getInstalledRelatedApps) navigator.getInstalledRelatedApps().then(function (apps) { if (apps && apps.length) installed(); }).catch(function () {});
+    // Tapping the floating install button opens the browser prompt: if it is dismissed the button returns tomorrow.
+    document.addEventListener('click', function (e) {
+        if (e.target.closest && e.target.closest('.pwa-install-fab') && !e.target.closest('.tf-fab-x')) put(INSTALL_KEY, DAY);
     });
 
     function init() { addClose(); addHeaderInstall(); setTimeout(addClose, 1500); }
