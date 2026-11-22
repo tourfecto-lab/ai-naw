@@ -5828,6 +5828,19 @@ class PlatformOutreachService
             $where[] = 'status=?';
             $args[] = $f['status'];
         }
+        // مراحل القمع (نفس تعريف unifiedFunnel): الضغط على أي رقم في أول الصفحة بيعرض الشركات اللي اتحسبت فيه
+        $reached = "(step>0 OR (desk_action IS NOT NULL AND desk_action<>'wrong_number'))";
+        $stages = [
+            'valid' => "status<>'invalid'",
+            'reached' => "status<>'invalid' AND {$reached}",
+            'viewed' => "status<>'invalid' AND {$reached} AND report_viewed_at IS NOT NULL",
+            'replied' => "status<>'invalid' AND {$reached} AND (status IN ('replied','interested','signed_up') OR desk_action IN ('replied','interested','trial','subscribed'))",
+            'signed' => "status<>'invalid' AND {$reached} AND (status='signed_up' OR desk_action='subscribed')",
+        ];
+        $stage = (string) ($f['stage'] ?? '');
+        if (isset($stages[$stage])) {
+            $where[] = '(' . $stages[$stage] . ')';
+        }
         if (($f['country'] ?? '') === '?') {
             $where[] = 'country IS NULL';
         } elseif (!empty($f['country']) && preg_match('/^[A-Z]{2}$/', (string) $f['country'])) {
@@ -5853,7 +5866,8 @@ class PlatformOutreachService
         $page = max(1, (int) ($f['page'] ?? 1));
         $sql = 'SELECT id,company,email,phone,website,city,country,category,rating,reviews,language,status,step,next_send_at,last_sent_at,opened_at,clicked_at,maps_url,notes,track,track2,phase,approved,scanned_at,report_viewed_at,whatsapp_at,needs_json FROM platform_leads WHERE ' . implode(' AND ', $where);
         $total = (int) $this->q('SELECT COUNT(*) FROM platform_leads WHERE ' . implode(' AND ', $where), $args)->fetchColumn();
-        $rows = $this->q($sql . ' ORDER BY updated_at DESC,id DESC LIMIT 50 OFFSET ' . (($page - 1) * 50), $args)->fetchAll(PDO::FETCH_ASSOC);
+        $order = ($stage === 'viewed' ? 'report_last_at DESC,' : '') . 'updated_at DESC,id DESC';
+        $rows = $this->q($sql . ' ORDER BY ' . $order . ' LIMIT 50 OFFSET ' . (($page - 1) * 50), $args)->fetchAll(PDO::FETCH_ASSOC);
         return ['rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => (int) ceil($total / 50)];
     }
 

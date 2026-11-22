@@ -849,7 +849,7 @@ class PlatformOutreachController extends Controller
         if (!$this->allowed()) {
             return $this->error('غير مصرح', 403);
         }
-        return $this->success($this->service()->leads(['status' => $this->get('status', ''), 'country' => $this->get('country', ''), 'city' => $this->get('city', ''), 'track' => $this->get('track', ''), 'approval' => $this->get('approval', ''), 'q' => $this->get('q', ''), 'page' => $this->get('page', 1)]));
+        return $this->success($this->service()->leads(['status' => $this->get('status', ''), 'country' => $this->get('country', ''), 'city' => $this->get('city', ''), 'track' => $this->get('track', ''), 'approval' => $this->get('approval', ''), 'stage' => $this->get('stage', ''), 'q' => $this->get('q', ''), 'page' => $this->get('page', 1)]));
     }
 
     /** GET /api/admin/growth/campaigns - الحملات اللي اتبعتت بأرقامها */

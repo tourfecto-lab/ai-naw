@@ -120,12 +120,12 @@
 <div id="grMsg" class="gr-msg" hidden></div>
 <section class="gr-funnel">
  ${(() => { const f = s.funnel || {}; const ch = f.channels || {}; const em = ch.email || {}; const wa = ch.whatsapp || {};
-  const step = (l, n, sub, hint) => `<div class="gr-fstep"><span>${l}</span><b>${n}</b><small>${sub || ''}</small></div>`;
-  return step('شركات صالحة', f.valid || 0, f.invalid ? f.invalid + ' مستبعدة' : '') +
-   step('وصلنا لها', f.reached || 0, pct(f.reached, f.valid) + ' من الصالحة · إيميل ' + (f.reached_email || 0) + ' · واتساب ' + (f.reached_whatsapp || 0)) +
-   step('فتحوا التقرير', f.viewed || 0, pct(f.viewed, f.reached) + ' ممن وصلنا لهم') +
-   step('ردّوا / مهتمين', f.replied || 0, pct(f.replied, f.reached) + ' ممن وصلنا لهم') +
-   step('سجّلوا 🎉', f.signed_up || 0, pct(f.signed_up, f.reached) + ' ممن وصلنا لهم'); })()}
+  const step = (l, n, sub, key) => `<div class="gr-fstep gr-click" role="button" tabindex="0" data-stage="${key}" title="اضغط عشان تشوف الشركات دي"><span>${l}</span><b>${n}</b><small>${sub || ''}</small></div>`;
+  return step('شركات صالحة', f.valid || 0, f.invalid ? f.invalid + ' مستبعدة' : '', 'valid') +
+   step('وصلنا لها', f.reached || 0, pct(f.reached, f.valid) + ' من الصالحة · إيميل ' + (f.reached_email || 0) + ' · واتساب ' + (f.reached_whatsapp || 0), 'reached') +
+   step('فتحوا التقرير', f.viewed || 0, pct(f.viewed, f.reached) + ' ممن وصلنا لهم', 'viewed') +
+   step('ردّوا / مهتمين', f.replied || 0, pct(f.replied, f.reached) + ' ممن وصلنا لهم', 'replied') +
+   step('سجّلوا 🎉', f.signed_up || 0, pct(f.signed_up, f.reached) + ' ممن وصلنا لهم', 'signed'); })()}
 </section>
 <section class="gr-box" id="grSignups"><h3>🆕 المشتركون الجدد (آخر 14 يوم)</h3><p class="gr-muted">جاري التحميل…</p></section>
 <section class="gr-box" id="grSegments"><h3>🧪 مقارنة الفئات: مين بيتفاعل أكتر؟</h3><p class="gr-muted">جاري الحساب…</p></section>
@@ -137,7 +137,7 @@
  <p class="gr-muted">الشركة اللي اتواصل معاها بالإيميل والواتساب بتتحسب مرة واحدة في القمع فوق. فتح التقرير بيتحسب على الشركة مش على القناة.</p>
 </section>
 <section class="gr-mini">
- ${[['مستنية موافقتك', s.awaiting_approval || 0], ['مالهاش إيميل', by.no_email || 0], ['واقفة (Paused)', by.paused || 0], ['ألغوا الاشتراك', by.unsubscribed || 0], ['إيميل راجع', by.bounced || 0]].map(([l, n]) => `<div><span>${l}</span><b>${n}</b></div>`).join('')}
+ ${[['مستنية موافقتك', s.awaiting_approval || 0, 'approval:pending'], ['مالهاش إيميل', by.no_email || 0, 'status:no_email'], ['واقفة (Paused)', by.paused || 0, 'status:paused'], ['ألغوا الاشتراك', by.unsubscribed || 0, 'status:unsubscribed'], ['إيميل راجع', by.bounced || 0, 'status:bounced']].map(([l, n, k]) => `<div class="gr-click" role="button" tabindex="0" data-mini="${k}" title="اضغط عشان تشوف الشركات دي"><span>${l}</span><b>${n}</b></div>`).join('')}
 </section>
 <section class="gr-today"><div><b>النهارده:</b> اتبعت ${s.today.sent} من ${s.today.limit} <span class="gr-muted">(${esc((s.capacity || {}).why || 'الحد بيزيد كل يوم عشان الإيميل مايدخلش سبام')})</span></div>
 ${(() => { const c = s.capacity; if (!c) return ''; const cool = c.cooldown_until ? `<div class="gr-warn">⏸ المزوّد حدّ السرعة (Rate limit): الإرسال التسويقي واقف لحد ${esc(new Date(c.cooldown_until * 1000).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }))} وبيرجع لوحده. الرسائل المؤجلة مش فشل، وإيميلات النظام والعملاء مش متأثرة.</div>` : ''; return `<div><b>الحد الحالي:</b> ${c.limit} · <b>حد بكرة (متوقع):</b> ${c.tomorrow_limit} · <b>اتأجّل النهارده من المزوّد:</b> ${c.deferred_today}${c.ramp.enabled ? ` · <span class="gr-muted">تسخين تلقائي ${c.ramp.pct}% في اليوم، السقف ${c.ramp.ceiling}</span>` : ''}</div>${cool}<div class="gr-muted">${(c.accounts || []).map(a => `${esc(a.from_email || 'الأساسي')}: متبقي ${a.left} اليوم / ${a.hourly_left} الساعة${a.cooling_until ? ' (تبريد)' : ''}`).join(' · ')}</div>`; })()}<div><b>مستني الإرسال:</b> ${s.pending} رسالة · <span class="gr-muted">آخر تشغيل: ${esc(s.last_run || 'لسه')}</span></div>
@@ -232,6 +232,22 @@ ${filters.country && Object.keys(cities).length > 1 ? `<select id="grFCity" clas
     };
     const f = (k, label, type = 'text') => `<label class="gr-f">${label}<input id="s_${k}" type="${type}" class="p-select" value="${esc(data.settings[k])}" ${['from_email', 'reply_to', 'smtp_host', 'smtp_username', 'signup_url', 'timezone'].includes(k) ? 'dir="ltr"' : ''}></label>`;
 
+    const STAGE_LABEL = { valid: 'شركات صالحة', reached: 'وصلنا لها', viewed: 'فتحوا التقرير (الأحدث فتحًا الأول)', replied: 'ردّوا / مهتمين', signed: 'سجّلوا 🎉' };
+    const stageBanner = () => filters.stage ? `<div class="gr-pickbar"><b>🔎 عارض: ${esc(STAGE_LABEL[filters.stage] || filters.stage)}</b> <button class="p-btn outline xs" data-stage-clear>شيل الفلتر</button></div>` : '';
+    // الضغط على رقم من القمع أو العدادات: يفتح تبويب «الشركات» على الفلتر ده
+    const goCompanies = () => {
+        const b = [...root.querySelectorAll('.st-nav button')].find(x => x.textContent.includes('الشركات') && !x.textContent.includes('استيراد'));
+        if (b) b.click();
+        const el = v('grLeads'); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    };
+    const applyFilter = patch => {
+        filters = { status: '', country: '', city: '', track: '', approval: '', q: '', page: 1, stage: '', ...patch };
+        ['grFStatus', 'grFCountry', 'grFTrack', 'grFApproval', 'grFQ'].forEach(id => { const el = v(id); if (el) el.value = ''; });
+        if (filters.status && v('grFStatus')) v('grFStatus').value = filters.status;
+        if (filters.approval && v('grFApproval')) v('grFApproval').value = filters.approval;
+        goCompanies(); loadLeads();
+    };
+
     const loadLeads = async () => {
         const box = v('grLeads'); if (!box) return;
         box.innerHTML = '<p class="gr-muted">بيحمّل…</p>';
@@ -240,7 +256,7 @@ ${filters.country && Object.keys(cities).length > 1 ? `<select id="grFCity" clas
             const r = await api('/api/admin/growth/leads?' + q);
             const canPick = l => l.track && l.status === 'new' && !+l.approved && l.email;
             lastRows = r.rows;
-            box.innerHTML = r.rows.length ? `${pickBarHtml()}<table class="gr-table"><thead><tr><th><input type="checkbox" data-pick-all title="علّم كل اللي في الصفحة"></th><th>الشركة</th><th>الإيميل</th><th>المكان</th><th>التقييم</th><th>الاحتياج</th><th>الحالة</th><th>آخر رسالة</th><th></th></tr></thead><tbody>${r.rows.map(l => `<tr>
+            box.innerHTML = stageBanner() + (r.rows.length ? `${pickBarHtml()}<table class="gr-table"><thead><tr><th><input type="checkbox" data-pick-all title="علّم كل اللي في الصفحة"></th><th>الشركة</th><th>الإيميل</th><th>المكان</th><th>التقييم</th><th>الاحتياج</th><th>الحالة</th><th>آخر رسالة</th><th></th></tr></thead><tbody>${r.rows.map(l => `<tr>
 <td>${canPick(l) ? `<input type="checkbox" data-pick="${l.id}" ${picked.has(String(l.id)) ? 'checked' : ''}>` : ''}</td>
 <td><b>${esc(l.company || '—')}</b>${l.category ? `<div class="gr-muted">${esc(l.category)}</div>` : ''}${l.website ? `<a href="${esc(l.website)}" target="_blank" rel="noopener noreferrer" dir="ltr">${esc(l.website.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40))}</a>` : ''}</td>
 <td dir="ltr">${esc(l.email || '—')}${l.phone ? `<div class="gr-muted">${esc(l.phone)}</div>` : ''}</td>
@@ -251,7 +267,7 @@ ${filters.country && Object.keys(cities).length > 1 ? `<select id="grFCity" clas
 <td class="gr-muted">${esc(l.last_sent_at || '—')}${l.next_send_at && ['contacted'].includes(l.status) ? `<div>الجاية: ${esc(l.next_send_at.slice(0, 10))}</div>` : ''}</td>
 <td><button class="p-btn outline xs" data-lead-detail="${l.id}">بيانات</button> ${l.report_viewed_at ? `<button class="p-btn xs" data-follow-up="${l.id}">📨 رسالة المتابعة</button> ` : ""}${l.track && l.email ? `<button class="p-btn outline xs" data-preview-lead="${l.id}">معاينة</button>` : ''}${l.track && l.status === 'new' && !+l.approved && l.email ? ` <button class="p-btn xs" data-approve="${l.id}">وافق</button>` : ''}<select class="p-select gr-act" data-lead="${l.id}"><option value="">إجراء…</option><option value="replied">ردّت (وقّف الرسايل)</option><option value="interested">مهتمة</option><option value="signed_up">سجّلت</option><option value="paused">وقّف</option><option value="contacted">كمّل الرسايل</option><option value="unsubscribed">ألغت الاشتراك</option><option value="bounced">الإيميل راجع</option><option value="delete">امسح</option></select></td></tr>`).join('')}</tbody></table>
 <div class="gr-row">${r.page > 1 ? '<button class="p-btn outline xs" data-page="-1">السابق</button>' : ''}<span class="gr-muted">صفحة ${r.page} من ${Math.max(1, r.pages)} · ${r.total} شركة</span>${r.page < r.pages ? '<button class="p-btn outline xs" data-page="1">التالي</button>' : ''}</div>`
-                : '<p class="gr-muted">مفيش شركات هنا. استورد من فوق.</p>';
+                : '<p class="gr-muted">مفيش شركات هنا. استورد من فوق.</p>');
         } catch (e) { box.innerHTML = `<p class="gr-msg bad">${esc(e.message)}</p>`; }
     };
 
@@ -389,7 +405,13 @@ ${cs.length ? `<div class="gr-scroll"><table class="gr-table"><thead><tr><th>ا�
     };
 
     const bind = () => {
+        root.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-stage],[data-mini]')) { e.preventDefault(); e.target.click(); } });
         root.addEventListener('click', e => {
+            const c = e.target.closest('[data-stage],[data-mini]');
+            if (c && !e.target.closest('button')) {
+                if (c.dataset.stage) return applyFilter({ stage: c.dataset.stage });
+                const [k, val] = String(c.dataset.mini).split(':'); return applyFilter({ [k]: val });
+            }
             const t = e.target.closest('button'); if (!t) return;
             if (t.dataset.toggle !== undefined) return run(t, async () => {
                 const on = data.settings.enabled === '1';
@@ -484,6 +506,7 @@ ${cs.length ? `<div class="gr-scroll"><table class="gr-table"><thead><tr><th>ا�
                 const row = t.closest('tr');
                 return run(t, () => previewLead(t.dataset.previewLead, !!row?.querySelector('[data-approve]')));
             }
+            if (t.dataset.stageClear !== undefined) { filters.stage = ''; filters.page = 1; return loadLeads(); }
             if (t.dataset.leadDetail) return run(t, () => leadDetail(t.dataset.leadDetail));
             if (t.dataset.followUp) return run(t, () => window.TFLeadDetail.followUp(t.dataset.followUp));
             if (t.dataset.msg) return run(t, () => showMessage(t.dataset.msg));
