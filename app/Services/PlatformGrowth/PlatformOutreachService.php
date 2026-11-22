@@ -2874,6 +2874,53 @@ class PlatformOutreachService
     }
 
     /**
+     * رسالة المتابعة لشركة فتحت التقرير: الرسالة القصيرة + أهم نقطة لقيناها في فحصها (لو الفحص موجود)،
+     * عشان الشركة تحس إن الرسالة عنها هي مش قالب.
+     */
+    public static function viewerFollowUpText(array $lead, string $lang, string $sender): string
+    {
+        $company = OutreachAudit::cleanName((string) ($lead['company'] ?? ''));
+        $msg = self::viewerMessage($lang, $company, $sender);
+        $data = json_decode((string) ($lead['data_json'] ?? ''), true) ?: [];
+        $gaps = array_values(array_filter((array) ($data['audit']['gaps'] ?? []), static fn ($g) => is_array($g) && !OutreachNeeds::isPaused((string) ($g['track'] ?? ''))));
+        if (!$gaps) {
+            return $msg;
+        }
+        usort($gaps, static fn ($a, $b) => (int) ($b['sev'] ?? 0) <=> (int) ($a['sev'] ?? 0));
+        try {
+            $text = trim((string) OutreachAudit::gapText($gaps[0], $lead, $lang));
+        } catch (Throwable $e) {
+            $text = '';
+        }
+        if ($text === '') {
+            return $msg;
+        }
+        $lead_in = ['ar' => ' أهم نقطة لقيناها: ', 'en' => ' The main thing we found: ', 'tr' => ' Bulduğumuz en önemli nokta: '][$lang] ?? ' ';
+        return $msg . $lead_in . $text;
+    }
+
+    /** زرار «رسالة المتابعة» لأي شركة فتحت التقرير: الرسالة جاهزة + لينك واتساب (لو ليها رقم) + إيميل (لو ليها إيميل) */
+    public function followUp(int $id, string $sender = ''): ?array
+    {
+        $r = $this->q('SELECT * FROM platform_leads WHERE id=?', [$id])->fetch(PDO::FETCH_ASSOC);
+        if (!$r) {
+            return null;
+        }
+        $lang = in_array($r['language'], OutreachNeeds::LANGS, true) ? $r['language'] : 'en';
+        $msg = self::viewerFollowUpText($r, $lang, $sender);
+        $digits = !empty($r['phone']) ? self::deskPhone((string) $r['phone'], $r['country']) : '';
+        $email = (string) ($r['email'] ?? '');
+        $company = OutreachAudit::cleanName((string) $r['company']);
+        return [
+            'id' => (int) $r['id'], 'company' => $company, 'language' => $lang, 'message' => $msg,
+            'viewed' => !empty($r['report_viewed_at']), 'views' => (int) ($r['report_views'] ?? 0), 'last_at' => $r['report_last_at'] ?: $r['report_viewed_at'],
+            'phone' => $digits !== '' ? '+' . $digits : '', 'email' => $email,
+            'wa_url' => $digits !== '' ? 'https://wa.me/' . $digits . '?text=' . rawurlencode($msg) : '',
+            'mailto' => $email !== '' ? 'mailto:' . rawurlencode($email) . '?subject=' . rawurlencode('Tourfecto · ' . $company) . '&body=' . rawurlencode($msg) : '',
+        ];
+    }
+
+    /**
      * كل الشركات اللي فتحت التقرير، الأكتر فتحًا الأول: عدد المرات، أول وآخر فتح، مين بعتلها وحالتها، وآخر جهاز ومكان معروفين،
      * مع رسالة متابعة قصيرة ولينك واتساب جاهز. الموظف العادي بيشوف شركاته بس.
      * @return array<int,array<string,mixed>>
@@ -2884,8 +2931,8 @@ class PlatformOutreachService
         $me = (int) ($staff['user_id'] ?? 0);
         $mine = $me > 0 && empty($staff['all']) ? ' AND desk_user_id=' . $me : '';
         $limit = max(1, min(200, $limit));
-        $rows = $this->q("SELECT id, token, company, phone, country, language, report_views, report_viewed_at, report_last_at, desk_action, desk_by, desk_at, status
-            FROM platform_leads WHERE report_viewed_at IS NOT NULL AND status<>'unsubscribed' AND phone IS NOT NULL AND phone<>''{$mine}
+        $rows = $this->q("SELECT id, token, company, phone, email, website, domain, city, data_json, country, language, report_views, report_viewed_at, report_last_at, desk_action, desk_by, desk_at, status
+            FROM platform_leads WHERE report_viewed_at IS NOT NULL AND status<>'unsubscribed' AND ((phone IS NOT NULL AND phone<>'') OR (email IS NOT NULL AND email<>'')){$mine}
             ORDER BY COALESCE(report_views,0) DESC, report_last_at DESC LIMIT {$limit}")->fetchAll(PDO::FETCH_ASSOC);
         $sender = !empty($staff['name']) ? (string) $staff['name'] : '';
         $internal = $this->internalIps();
@@ -2912,10 +2959,12 @@ class PlatformOutreachService
             }
             $lang = in_array($r['language'], OutreachNeeds::LANGS, true) ? $r['language'] : 'en';
             $company = OutreachAudit::cleanName((string) $r['company']);
-            $msg = self::viewerMessage($lang, $company, $sender);
-            $digits = self::deskPhone((string) $r['phone'], $r['country']);
+            $msg = self::viewerFollowUpText($r, $lang, $sender);
+            $digits = !empty($r['phone']) ? self::deskPhone((string) $r['phone'], $r['country']) : '';
+            $email = (string) ($r['email'] ?? '');
             $out[] = [
-                'id' => (int) $r['id'], 'company' => $company, 'phone' => $digits !== '' ? '+' . $digits : (string) $r['phone'],
+                'id' => (int) $r['id'], 'company' => $company, 'phone' => $digits !== '' ? '+' . $digits : (string) $r['phone'], 'email' => $email,
+                'mailto' => $email !== '' ? 'mailto:' . rawurlencode($email) . '?subject=' . rawurlencode('Tourfecto · ' . $company) . '&body=' . rawurlencode($msg) : '',
                 'views' => $opens ? count($real) : (int) $r['report_views'], 'team_opens' => $opens ? count($opens) - count($real) : 0,
                 'first_at' => $opens ? $real[count($real) - 1]['created_at'] : $r['report_viewed_at'], 'last_at' => $opens ? $real[0]['created_at'] : ($r['report_last_at'] ?: $r['report_viewed_at']),
                 'action' => $r['desk_action'], 'by' => $r['desk_by'], 'signed' => $r['status'] === 'signed_up',

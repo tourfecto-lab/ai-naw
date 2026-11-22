@@ -2091,6 +2091,7 @@ $router->post('/api/admin/growth/scan', 'PlatformOutreachController', 'scan', ['
 $router->post('/api/admin/growth/approve', 'PlatformOutreachController', 'approve', ['AuthMiddleware','AdminMiddleware']);
 $router->get('/api/admin/growth/leads/{id}/preview', 'PlatformOutreachController', 'leadPreview', ['AuthMiddleware','AdminMiddleware']);
 $router->get('/api/admin/growth/leads/{id}', 'PlatformOutreachController', 'leadDetail', ['AuthMiddleware','AdminMiddleware']);
+$router->get('/api/admin/growth/leads/{id}/follow-up', 'PlatformOutreachController', 'leadFollowUp', ['AuthMiddleware','AdminMiddleware']);
 $router->get('/api/admin/growth/campaigns', 'PlatformOutreachController', 'campaigns', ['AuthMiddleware','AdminMiddleware']);
 $router->get('/api/admin/growth/messages', 'PlatformOutreachController', 'sentMessages', ['AuthMiddleware','AdminMiddleware']);
 $router->get('/api/admin/growth/messages/{id}', 'PlatformOutreachController', 'messageDetail', ['AuthMiddleware','AdminMiddleware']);

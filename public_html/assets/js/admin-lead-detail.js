@@ -67,5 +67,38 @@
             el.querySelector('[data-f]').srcdoc = '<body dir="rtl" style="font:14px system-ui;margin:16px">' + esc(e.message || 'حصلت مشكلة') + '</body>';
         }
     };
-    window.TFLeadDetail = { open };
+    // ---- رسالة المتابعة لشركة فتحت التقرير: الرسالة جاهزة (تتعدّل)، نسخ، واتساب بالرسالة، إيميل بالرسالة
+    let fdlg;
+    const followUp = async id => {
+        if (!fdlg) {
+            fdlg = document.createElement('dialog');
+            fdlg.setAttribute('dir', 'rtl');
+            fdlg.style.cssText = 'width:min(640px,94vw);padding:16px;border:1px solid #cfd6e4;border-radius:12px;background:#fff;color:#1a2233';
+            fdlg.addEventListener('click', e => { if (e.target === fdlg || e.target.closest('[data-x]')) fdlg.close(); });
+            document.body.appendChild(fdlg);
+        }
+        fdlg.innerHTML = '<p>بيحمّل…</p>';
+        if (!fdlg.open) { if (fdlg.showModal) fdlg.showModal(); else fdlg.setAttribute('open', ''); }
+        try {
+            const F = window.Panel && window.Panel.fetchJSON;
+            const r = F ? await F('/api/admin/growth/leads/' + Number(id) + '/follow-up') : await (await fetch('/api/admin/growth/leads/' + Number(id) + '/follow-up', { credentials: 'same-origin' })).json();
+            if (!r || !r.success) throw new Error((r && r.error) || 'حصلت مشكلة');
+            const d = r.data;
+            const btn = 'display:inline-block;padding:7px 14px;border-radius:8px;border:1px solid #cfd6e4;background:#f5f7fb;color:#1a2233;text-decoration:none;cursor:pointer;font:inherit;margin:0 0 6px 6px';
+            const green = 'display:inline-block;padding:7px 14px;border-radius:8px;border:1px solid #16a34a;background:#16a34a;color:#fff;text-decoration:none;cursor:pointer;font:inherit;margin:0 0 6px 6px';
+            fdlg.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b style="font-size:16px">📨 رسالة المتابعة لـ ${esc(d.company)}</b><button type="button" data-x style="${btn}">إغلاق</button></div>
+<p style="margin:0 0 8px;color:#5b667a;font-size:13px">${d.viewed ? '👀 فتحت التقرير ' + (d.views || 1) + ' مرة' + (d.last_at ? ' · آخر مرة ' + esc(String(d.last_at).slice(0, 16)) : '') : 'لسه مافتحتش التقرير'}${d.phone ? ' · 📞 <span dir="ltr">' + esc(d.phone) + '</span>' : ''}${d.email ? ' · ✉️ <span dir="ltr">' + esc(d.email) + '</span>' : ''}</p>
+<textarea data-m rows="7" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #cfd6e4;border-radius:8px;font:inherit;line-height:1.7">${esc(d.message)}</textarea>
+<p style="margin:6px 0 10px;color:#5b667a;font-size:12px">الرسالة بتتعدّل قبل الإرسال. زرار واتساب بيفتح الرسالة الأصلية، فانسخي المعدّلة وابعتيها بنفسك لو غيّرتي فيها.</p>
+<div><button type="button" data-copy style="${green}">📋 نسخ الرسالة</button>${d.wa_url ? `<a href="${esc(d.wa_url)}" target="_blank" rel="noopener noreferrer" style="${btn}">💬 افتح واتساب بالرسالة</a>` : ''}${d.mailto ? `<a href="${esc(d.mailto)}" style="${btn}">✉️ افتح إيميل بالرسالة</a>` : ''}${!d.wa_url && !d.mailto ? '<span style="color:#b45309">مفيش رقم ولا إيميل للشركة دي.</span>' : ''}</div>`;
+            fdlg.querySelector('[data-copy]').addEventListener('click', async e => {
+                const ta = fdlg.querySelector('[data-m]');
+                try { await navigator.clipboard.writeText(ta.value); } catch (x) { ta.select(); document.execCommand('copy'); }
+                e.target.textContent = '✅ اتنسخت';
+            });
+        } catch (e) {
+            fdlg.innerHTML = '<p>' + esc(e.message || 'حصلت مشكلة') + '</p><button type="button" data-x>إغلاق</button>';
+        }
+    };
+    window.TFLeadDetail = { open, followUp };
 })();

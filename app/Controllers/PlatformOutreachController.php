@@ -955,6 +955,26 @@ class PlatformOutreachController extends Controller
         }
     }
 
+    /** GET /api/admin/growth/leads/{id}/follow-up - رسالة المتابعة الجاهزة لشركة فتحت التقرير (واتساب/إيميل) */
+    public function leadFollowUp(array $params = []): array
+    {
+        if (!$this->allowed()) {
+            return $this->error('غير مصرح', 403);
+        }
+        header('Cache-Control: private, no-store');
+        try {
+            $id = (int) ($params['id'] ?? 0);
+            if (!$this->service()->leadVisibleTo($id, (int) ($this->user['id'] ?? 0), $this->canSeeTeam())) {
+                return $this->error('الشركة دي مع موظف تاني', 403);
+            }
+            $d = $this->service()->followUp($id, $this->staffName());
+            return $d ? $this->success($d) : $this->error('الشركة مش موجودة', 404);
+        } catch (Throwable $e) {
+            Logger::error('Outreach follow-up failed', ['error' => $e->getMessage()]);
+            return $this->error('تعذر تجهيز الرسالة', 503);
+        }
+    }
+
     /** POST /api/admin/growth/settings */
     public function saveSettings(array $params = []): array
     {
