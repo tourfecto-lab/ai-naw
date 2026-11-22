@@ -1185,10 +1185,11 @@ class PlatformOutreachService
         if (empty($lead['track'])) {
             return [null, $step];
         }
+        // مسار مش جاهز للبيع (الشات الذكي: «قريبًا» في الأسعار) بيتبدّل بمسار بديل وقت الكتابة، من غير ما نلمس الصف
         if ($step <= 3) {
-            return [(string) $lead['track'], $step];
+            return [OutreachNeeds::deliverableTrack($lead, (string) $lead['track']), $step];
         }
-        return [(string) ($lead['track2'] ?: $lead['track']), $step === 4 ? 1 : 3];
+        return [OutreachNeeds::deliverableTrack($lead, (string) ($lead['track2'] ?: $lead['track'])), $step === 4 ? 1 : 3];
     }
 
     public static function lastStep(array $lead): int
@@ -3079,6 +3080,10 @@ class PlatformOutreachService
             $needs = OutreachNeeds::diagnose($l, (array) ($data['ta'] ?? []), $data['site'] ?? null);
         }
         $items = [];
+        $needs = array_values(array_filter($needs, static fn ($n) => !OutreachNeeds::isPaused((string) ($n['track'] ?? ''))));
+        if (!$needs) {
+            $needs = [['track' => OutreachNeeds::deliverableTrack($l, 'chat'), 'facts' => ['gaps' => []]]];
+        }
         foreach (array_slice($needs, 0, 3) as $n) {
             $items[] = [
                 'track' => $n['track'],
@@ -3101,7 +3106,7 @@ class PlatformOutreachService
                     'pillar_label' => OutreachAudit::pillarLabel($g['pillar'], $lang),
                     'sev' => (int) $g['sev'],
                     'text' => OutreachAudit::gapText($g, $l, $lang),
-                    'fix' => OutreachNeeds::SHORT[$g['track']][$lang] ?? null,
+                    'fix' => OutreachNeeds::isPaused((string) $g['track']) ? null : (OutreachNeeds::SHORT[$g['track']][$lang] ?? null),
                     'icon' => OutreachNeeds::SHORT[$g['track']]['icon'] ?? '•',
                 ];
             }

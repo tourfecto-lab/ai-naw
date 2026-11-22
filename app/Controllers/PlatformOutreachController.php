@@ -1314,7 +1314,9 @@ class PlatformOutreachController extends Controller
                 : '⚠️ ' . $e($L['g_missing'])) . '</p>';
         }
         $b = $a['bench'];
-        if (!empty($b['top'])) {
+        // لو الشركة أعلى من أقوى المنافسين في عدد التقييمات، الجدول بيبان إنها الأحسن وبيناقض باقي التقرير: مانعرضوش
+        $topReviews = !empty($b['top']) ? max(array_map(static fn ($t) => (int) ($t['reviews'] ?? 0), (array) $b['top'])) : 0;
+        if (!empty($b['top']) && (int) ($l['reviews'] ?? 0) < $topReviews) {
             $rows = '';
             foreach ($b['top'] as $t) {
                 $rows .= '<tr><td>' . $e($t['company']) . '</td><td>' . number_format((int) $t['reviews']) . '</td><td>' . $e($fr($t['rating'] ?? null)) . '</td></tr>';

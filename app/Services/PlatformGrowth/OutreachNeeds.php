@@ -537,6 +537,30 @@ class OutreachNeeds
         return self::SERVICES[$track][$lang] ?? self::SERVICES[$track]['en'] ?? [];
     }
 
+    /**
+     * خدمات مش جاهزة للبيع لسه (صفحة الأسعار مكتوب فيها «قريبًا»): مانعرضهاش كوعد في الإيميل ولا التقرير،
+     * عشان الشركة اللي تسجّل بسبب وعد ماتلاقيهوش. شيل المسار من هنا أول ما الخدمة تتفعّل.
+     */
+    public const PAUSED_TRACKS = ['chat'];
+
+    public static function isPaused(?string $track): bool
+    {
+        return $track !== null && in_array($track, self::PAUSED_TRACKS, true);
+    }
+
+    /** مسار بديل جاهز للبيع: اللي في المسار التاني لو متاح، وإلا الظهور في جوجل (فيه موقع) أو الموقع (مفيش) */
+    public static function deliverableTrack(array $lead, string $track): string
+    {
+        if (!self::isPaused($track)) {
+            return $track;
+        }
+        $second = (string) ($lead['track2'] ?? '');
+        if ($second !== '' && !self::isPaused($second)) {
+            return $second;
+        }
+        return !empty($lead['website']) ? 'seo' : 'website';
+    }
+
     /** سطر واحد لكل خدمة (قسم "وكمان Tourfecto بيساعدك في" في الإيميل) */
     public const SHORT = [
         'reputation' => ['icon' => '⭐', 'ar' => ['السمعة والتقييمات', 'مسودات ردود على التقييمات وطلب تقييم بعد الرحلة'], 'en' => ['Reviews & reputation', 'Draft replies to reviews and post-trip review requests'], 'tr' => ['Yorumlar ve itibar', 'Yorumlar için yanıt taslakları ve tur sonrası yorum isteği']],
@@ -556,7 +580,7 @@ class OutreachNeeds
         foreach (['direct_booking', 'reputation', 'chat', 'social', 'seo', 'ads', 'crm', 'website'] as $t) {
             $order[] = $t;
         }
-        return array_slice(array_values(array_unique(array_diff($order, [$track]))), 0, $max);
+        return array_slice(array_values(array_unique(array_diff($order, [$track], self::PAUSED_TRACKS))), 0, $max);
     }
 
     public const UI = [
