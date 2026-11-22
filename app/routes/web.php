@@ -435,6 +435,8 @@ $router->group('/admin', function ($router) {
     // حوكمة الأدمن (سجل النشاط + مراجعة الأدوار)
     $router->get('/activity-log', 'AdminGovernanceController', 'activityPage', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/role-review', 'AdminGovernanceController', 'rolesPage', ['AuthMiddleware', 'AdminMiddleware']);
+    // المكتب: موظفين افتراضيين بمهام حقيقية
+    $router->get('/office', 'AdminOfficeController', 'page', ['AuthMiddleware', 'AdminMiddleware']);
 }, ['AuthMiddleware', 'AdminMiddleware']);
 
 // صفحة حالة الخدمة وسجل التحديثات (عامة)

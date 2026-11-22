@@ -744,6 +744,15 @@ $router->group('/api/admin', function ($router) {
     $router->post('/governance/roles/{id}/reset-2fa', 'AdminGovernanceController', 'reset2fa', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/governance/2fa-policy', 'AdminGovernanceController', 'setPolicy', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/governance/roles/{id}/demote', 'AdminGovernanceController', 'demote', ['AuthMiddleware', 'AdminMiddleware']);
+    // المكتب (Office)
+    $router->get('/office', 'AdminOfficeController', 'state', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->get('/office/tasks', 'AdminOfficeController', 'tasks', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->get('/office/tasks/{id}', 'AdminOfficeController', 'task', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/tasks/{id}/status', 'AdminOfficeController', 'status', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/tasks/{id}/execute', 'AdminOfficeController', 'execute', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/tasks/{id}/draft', 'AdminOfficeController', 'draft', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/employees/{key}', 'AdminOfficeController', 'employee', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/run', 'AdminOfficeController', 'run', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/insights/cleanup', 'AdminInsightsController', 'cleanupPreview', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/insights/cleanup', 'AdminInsightsController', 'cleanupRun', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/insights/emails', 'AdminInsightsController', 'emails', ['AuthMiddleware', 'AdminMiddleware']);
