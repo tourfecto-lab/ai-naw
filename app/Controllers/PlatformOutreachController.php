@@ -935,6 +935,22 @@ class PlatformOutreachController extends Controller
         }
     }
 
+    /** GET /api/admin/growth/leads/{id} - كل بيانات الشركة (السحب، فحص الموقع، جوجل، المقارنة، الرسايل، السجل) */
+    public function leadDetail(array $params = []): array
+    {
+        if (!$this->allowed()) {
+            return $this->error('غير مصرح', 403);
+        }
+        header('Cache-Control: private, no-store');
+        try {
+            $d = $this->service()->leadDetail((int) ($params['id'] ?? 0));
+            return $d ? $this->success($d) : $this->error('الشركة مش موجودة', 404);
+        } catch (Throwable $e) {
+            Logger::error('Outreach lead detail failed', ['error' => $e->getMessage()]);
+            return $this->error('تعذر تحميل بيانات الشركة', 503);
+        }
+    }
+
     /** POST /api/admin/growth/settings */
     public function saveSettings(array $params = []): array
     {

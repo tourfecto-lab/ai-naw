@@ -4510,6 +4510,31 @@ class PlatformOutreachService
         return count($p) === 4 ? $p[0] . '.' . $p[1] . '.' . $p[2] . '.x' : '؟';
     }
 
+    /**
+     * كل اللي النظام عارفه عن شركة واحدة: اللي اتسحب وقت الاستيراد (جوجل/TripAdvisor)، نتيجة فحص الموقع والمقارنة،
+     * الاحتياجات، الرسايل اللي اتبعتت، وسجل النشاط. التوكن ماببيرجعش.
+     */
+    public function leadDetail(int $id): ?array
+    {
+        $l = $this->q('SELECT * FROM platform_leads WHERE id=?', [$id])->fetch(PDO::FETCH_ASSOC);
+        if (!$l) {
+            return null;
+        }
+        $data = json_decode((string) ($l['data_json'] ?? ''), true) ?: [];
+        $needs = json_decode((string) ($l['needs_json'] ?? ''), true) ?: [];
+        unset($l['token'], $l['data_json'], $l['needs_json']);
+        if (isset($data['site']) && is_array($data['site'])) {
+            unset($data['site']['links']);
+        }
+        $messages = $this->q('SELECT step, subject, status, error, sent_at, clicked_at, sender, to_email FROM platform_lead_messages WHERE lead_id=? ORDER BY id', [$id])->fetchAll(PDO::FETCH_ASSOC);
+        try {
+            $timeline = $this->leadTimeline($id, true);
+        } catch (Throwable $e) {
+            $timeline = [];
+        }
+        return ['lead' => self::tidy($l), 'data' => $data, 'needs' => $needs, 'messages' => $messages, 'timeline' => $timeline];
+    }
+
     /** الموظف العادي يشوف سجل الشركة اللي ليه أو اللي لسه محدش خدها بس؛ من عنده صلاحية الفريق يشوف الكل */
     public function leadVisibleTo(int $leadId, int $userId, bool $all): bool
     {

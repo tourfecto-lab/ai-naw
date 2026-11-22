@@ -249,7 +249,7 @@ ${filters.country && Object.keys(cities).length > 1 ? `<select id="grFCity" clas
 <td>${l.track ? `<b>${esc(trackName(l.track))}</b>${l.track2 ? `<div class="gr-muted">بعدها: ${esc(trackName(l.track2))}</div>` : ''}` : (l.scanned_at ? '—' : '<span class="gr-muted">لسه ماتفحصتش</span>')}${l.report_viewed_at ? '<div class="gr-muted">📄 فتح التقرير</div>' : ''}${l.whatsapp_at ? '<div class="gr-muted">💬 ضغط واتساب</div>' : ''}</td>
 <td><span class="gr-badge ${STATUS[l.status]?.[1] || ''}">${esc(STATUS[l.status]?.[0] || l.status)}</span>${Number(l.step) ? `<div class="gr-muted">رسالة ${l.step} من ${l.track && l.track2 ? 5 : 3}${l.clicked_at ? ' · ضغط اللينك' : ''}</div>` : (l.track && l.status === 'new' ? `<div class="gr-muted">${+l.approved ? '✔ متوافق عليها' : '⏳ مستنية موافقتك'}</div>` : '')}</td>
 <td class="gr-muted">${esc(l.last_sent_at || '—')}${l.next_send_at && ['contacted'].includes(l.status) ? `<div>الجاية: ${esc(l.next_send_at.slice(0, 10))}</div>` : ''}</td>
-<td>${l.track && l.email ? `<button class="p-btn outline xs" data-preview-lead="${l.id}">معاينة</button>` : ''}${l.track && l.status === 'new' && !+l.approved && l.email ? ` <button class="p-btn xs" data-approve="${l.id}">وافق</button>` : ''}<select class="p-select gr-act" data-lead="${l.id}"><option value="">إجراء…</option><option value="replied">ردّت (وقّف الرسايل)</option><option value="interested">مهتمة</option><option value="signed_up">سجّلت</option><option value="paused">وقّف</option><option value="contacted">كمّل الرسايل</option><option value="unsubscribed">ألغت الاشتراك</option><option value="bounced">الإيميل راجع</option><option value="delete">امسح</option></select></td></tr>`).join('')}</tbody></table>
+<td><button class="p-btn outline xs" data-lead-detail="${l.id}">بيانات</button> ${l.track && l.email ? `<button class="p-btn outline xs" data-preview-lead="${l.id}">معاينة</button>` : ''}${l.track && l.status === 'new' && !+l.approved && l.email ? ` <button class="p-btn xs" data-approve="${l.id}">وافق</button>` : ''}<select class="p-select gr-act" data-lead="${l.id}"><option value="">إجراء…</option><option value="replied">ردّت (وقّف الرسايل)</option><option value="interested">مهتمة</option><option value="signed_up">سجّلت</option><option value="paused">وقّف</option><option value="contacted">كمّل الرسايل</option><option value="unsubscribed">ألغت الاشتراك</option><option value="bounced">الإيميل راجع</option><option value="delete">امسح</option></select></td></tr>`).join('')}</tbody></table>
 <div class="gr-row">${r.page > 1 ? '<button class="p-btn outline xs" data-page="-1">السابق</button>' : ''}<span class="gr-muted">صفحة ${r.page} من ${Math.max(1, r.pages)} · ${r.total} شركة</span>${r.page < r.pages ? '<button class="p-btn outline xs" data-page="1">التالي</button>' : ''}</div>`
                 : '<p class="gr-muted">مفيش شركات هنا. استورد من فوق.</p>';
         } catch (e) { box.innerHTML = `<p class="gr-msg bad">${esc(e.message)}</p>`; }
@@ -332,6 +332,46 @@ ${filters.country && Object.keys(cities).length > 1 ? `<select id="grFCity" clas
         v('grDlgNeeds').innerHTML = `<div class="gr-actions" style="margin:0 0 8px">${tabs}</div>المسار: <b>${esc(trackName(r.track))}</b> · اللي لقيناه: ${(r.needs || []).map((n, i) => `${i + 1}) ${esc(trackName(n.track))} <span class="gr-muted">(${n.score})</span>`).join(' · ')}<br><span class="gr-muted">الرسالة 1 بتتبعت يوم 0، وكل رسالة بعدها على حسب الأيام اللي في الإعدادات. والمسار التاني بيبدأ لو مارديتش.</span>`;
         v('grDlgFrame').srcdoc = '<!doctype html><meta charset="utf-8"><body style="margin:0;background:#F2F4F7">' + r.html + '</body>';
         if (approvable) v('grDlgActs').innerHTML = `<button class="p-btn" data-approve="${id}">وافق وابعت الرسالة 1 في الدور</button>`;
+    };
+
+    /** كل بيانات الشركة: اللي اتسحب، فحص الموقع، جوجل، المقارنة، الرسايل والسجل (بيتعرض جوه iframe عشان أي نص من موقعها يفضل معزول) */
+    const LBL = {
+        company: 'الاسم', email: 'الإيميل', phone: 'التليفون', website: 'الموقع', domain: 'الدومين', city: 'المدينة', country: 'الدولة', category: 'النشاط', rating: 'التقييم', reviews: 'عدد التقييمات',
+        maps_url: 'رابط الخريطة', language: 'اللغة', status: 'الحالة', step: 'رقم آخر رسالة', source: 'المصدر', track: 'المسار الأساسي', track2: 'المسار التاني', score: 'الدرجة', priority: 'الأولوية',
+        approved: 'متوافق عليها', created_at: 'اتضافت', scanned_at: 'آخر فحص', last_sent_at: 'آخر إرسال', next_send_at: 'الإرسال الجاي', report_views: 'مرات فتح التقرير', report_viewed_at: 'أول فتح للتقرير',
+        whatsapp_at: 'ضغطت واتساب', clicked_at: 'ضغطت اللينك', notes: 'ملاحظات', desk_action: 'آخر تواصل يدوي', desk_note: 'ملاحظة التواصل', desk_tag: 'تصنيف',
+        title: 'عنوان الصفحة', meta_description: 'وصف جوجل', h1: 'العنوان الرئيسي', https: 'HTTPS', load_ms: 'سرعة الفتح (مللي ثانية)', sitemap: 'Sitemap', pages: 'صفحات اتفحصت', whatsapp: 'زر واتساب', viewport: 'مناسب للموبايل',
+        found: 'لقيناها على جوجل', hours: 'مواعيد العمل', gaps: 'النواقص', bench: 'المقارنة بالمنافسين', google: 'جوجل', site: 'فحص الموقع', audit: 'الفحص', ta: 'TripAdvisor', ranking: 'الترتيب', photos: 'الصور', award: 'جايزة', negative: 'تقييمات سلبية',
+        median_reviews: 'متوسط التقييمات عند المنافسين', avg_rating: 'متوسط تقييمهم', top: 'أقوى المنافسين', total: 'الإجمالي', at: 'وقت الفحص', site_status: 'حالة الموقع'
+    };
+    const kv = (val, depth = 0) => {
+        if (val === null || val === undefined || val === '') return '<span class="m">—</span>';
+        if (typeof val === 'boolean') return val ? 'نعم' : 'لا';
+        if (typeof val !== 'object') { const s = String(val); return esc(s.length > 400 ? s.slice(0, 400) + '…' : s); }
+        const items = Array.isArray(val) ? val.map((x, i) => [i + 1, x]) : Object.entries(val);
+        if (!items.length) return '<span class="m">—</span>';
+        if (depth > 3) return '<span class="m">' + esc(JSON.stringify(val).slice(0, 300)) + '</span>';
+        return '<table>' + items.map(([k, x]) => `<tr><th>${esc(Array.isArray(val) ? k : (LBL[k] || k))}</th><td>${kv(x, depth + 1)}</td></tr>`).join('') + '</table>';
+    };
+    const leadDetail = async id => {
+        const dlg = v('grDlg');
+        v('grDlgTitle').textContent = 'بيحمّل…'; v('grDlgFrame').srcdoc = ''; v('grDlgNeeds').textContent = ''; v('grDlgActs').innerHTML = '';
+        if (!dlg.open) { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', ''); }
+        const r = await api('/api/admin/growth/leads/' + id);
+        const l = r.lead, d = r.data || {};
+        v('grDlgTitle').textContent = l.company || 'الشركة';
+        const sec = (title, body) => `<h3>${title}</h3>${body}`;
+        const { site, audit, ta, ...rest } = d;
+        const html = `<!doctype html><meta charset="utf-8"><body dir="rtl" style="font:14px/1.6 system-ui,Tahoma,sans-serif;margin:12px;color:#1a2233;background:#fff"><style>h3{margin:18px 0 6px;font-size:15px;border-bottom:1px solid #dde3ee;padding-bottom:4px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #e3e8f2;padding:4px 8px;text-align:right;vertical-align:top}th{background:#f5f7fb;width:34%;font-weight:600}table table{margin:-4px}.m{color:#8a94a8}</style>`
+            + sec('بيانات الشركة (اللي اتسحب والمسجّل)', kv(l))
+            + (r.needs && r.needs.length ? sec('الاحتياجات اللي طلعت من الفحص', kv(r.needs.map(n => ({ المسار: trackName(n.track), الدرجة: n.score, تفاصيل: n.facts })))) : '')
+            + (audit ? sec('نتيجة الفحص (النواقص، جوجل، المقارنة بالمنافسين)', kv(audit)) : sec('نتيجة الفحص', '<span class="m">لسه ماتفحصتش</span>'))
+            + (site ? sec('فحص الموقع', kv(site)) : '')
+            + (ta && Object.keys(ta).length ? sec('بيانات TripAdvisor', kv(ta)) : '')
+            + (Object.keys(rest).length ? sec('بيانات تانية', kv(rest)) : '')
+            + sec('الرسايل اللي اتبعتت (' + (r.messages || []).length + ')', (r.messages || []).length ? kv(r.messages) : '<span class="m">لسه مفيش</span>')
+            + sec('سجل النشاط', (r.timeline || []).length ? kv(r.timeline.map(e => ({ الوقت: e.at, الحدث: (e.icon || '') + ' ' + e.text, بواسطة: e.by }))) : '<span class="m">لسه مفيش</span>');
+        v('grDlgFrame').srcdoc = html;
     };
 
     // ---- الحملات اللي اتبعتت: ملخص + حملة لكل (دولة × مسار × رسالة) + سجل الرسايل + تفاصيل كل رسالة
@@ -481,6 +521,7 @@ ${cs.length ? `<div class="gr-scroll"><table class="gr-table"><thead><tr><th>ا�
                 const row = t.closest('tr');
                 return run(t, () => previewLead(t.dataset.previewLead, !!row?.querySelector('[data-approve]')));
             }
+            if (t.dataset.leadDetail) return run(t, () => leadDetail(t.dataset.leadDetail));
             if (t.dataset.msg) return run(t, () => showMessage(t.dataset.msg));
             if (t.dataset.campC !== undefined) { mf = { ...mf, country: t.dataset.campC, track: t.dataset.campT, step: t.dataset.campS, page: 1 }; loadCampaigns(); return; }
             if (t.dataset.campClear !== undefined) { mf = { country: '', track: '', step: '', status: mf.status, q: mf.q, page: 1 }; loadCampaigns(); return; }
