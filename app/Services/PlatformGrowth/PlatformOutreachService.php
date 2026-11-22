@@ -2899,6 +2899,97 @@ class PlatformOutreachService
         return $msg . $lead_in . $text;
     }
 
+    /** اختبارات: بدل الإرسال الحقيقي. (int $websiteId, string $digits, string $text, string $company): array{ok:bool, via?:string, id?:?string, code?:string, error?:?string} */
+    public $waFollowUpSender = null;
+
+    /** موقع المنصة اللي عليه رقم واتساب الرسمي (إعداد outreach_wa_website_id، وإلا أول موقع للمالك عليه ربط واتساب، وموقع tourfecto الأول) */
+    private function platformWhatsAppSite(int $userId): int
+    {
+        $fixed = (int) $this->settings->get('outreach_wa_website_id', 0);
+        if ($fixed > 0 && WhatsAppCloudAPI::forWebsite($fixed)) {
+            return $fixed;
+        }
+        $rows = $this->q('SELECT id FROM websites WHERE user_id=? ORDER BY (main_url LIKE ?) DESC, id', [$userId, '%tourfecto.pro%'])->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($rows as $wid) {
+            if (WhatsAppCloudAPI::forWebsite((int) $wid)) {
+                return (int) $wid;
+            }
+        }
+        return 0;
+    }
+
+    /** الإرسال الفعلي: نص حر لو الشركة كلمتنا آخر 24 ساعة، وإلا قالب متوافق عليه (إعداد outreach_wa_template) */
+    private function sendViaPlatformCloud(int $websiteId, string $digits, string $text, string $company): array
+    {
+        $cm = new ChatManager();
+        if ($cm->sendMessageForWebsite($websiteId, $digits, $text, 'whatsapp')) {
+            return ['ok' => true, 'via' => 'text', 'id' => $cm->lastSendMessageId];
+        }
+        if ($cm->lastSendError !== 'outside_24h') {
+            return ['ok' => false, 'code' => (string) ($cm->lastSendError ?: 'provider_rejected')];
+        }
+        $name = trim((string) $this->settings->get('outreach_wa_template', ''));
+        if ($name === '') {
+            return ['ok' => false, 'code' => 'needs_template'];
+        }
+        $cloud = WhatsAppCloudAPI::forWebsite($websiteId);
+        if (!$cloud) {
+            return ['ok' => false, 'code' => 'not_connected'];
+        }
+        $lang = trim((string) $this->settings->get('outreach_wa_template_lang', 'ar')) ?: 'ar';
+        $r = $cloud->sendTemplate($digits, $name, $lang, [$company]);
+        return ['ok' => !empty($r['ok']), 'via' => 'template', 'id' => $r['id'] ?? null, 'code' => !empty($r['ok']) ? '' : 'provider_rejected', 'error' => $r['error'] ?? null];
+    }
+
+    /**
+     * «ابعت من واتساب المنصة»: بيبعت رسالة المتابعة من رقم واتساب الرسمي (Cloud API) بدل ما يفتح واتساب برّه.
+     * بيتسجّل في مكتب التواصل كـ «اتبعتلها». ممنوع لو الشركة ألغت الاشتراك.
+     * @return array{sent:bool, via:string, message_id:?string}
+     */
+    public function sendFollowUpViaWhatsApp(int $id, string $message, int $userId, string $userName): array
+    {
+        $message = trim($message);
+        if ($message === '' || mb_strlen($message) > 1000) {
+            throw new InvalidArgumentException('اكتبي رسالة من غير فراغ وحتى 1000 حرف');
+        }
+        $l = self::tidyOrNull($this->q('SELECT * FROM platform_leads WHERE id=?', [$id])->fetch(PDO::FETCH_ASSOC) ?: null);
+        if (!$l) {
+            throw new InvalidArgumentException('الشركة مش موجودة');
+        }
+        if ($l['status'] === 'unsubscribed') {
+            throw new InvalidArgumentException('الشركة دي ألغت الاشتراك: ممنوع التواصل معاها');
+        }
+        $digits = !empty($l['phone']) ? self::deskPhone((string) $l['phone'], $l['country']) : '';
+        if ($digits === '') {
+            throw new InvalidArgumentException('مفيش رقم واتساب صالح للشركة دي');
+        }
+        $websiteId = 0;
+        if ($this->waFollowUpSender === null) {
+            $websiteId = $this->platformWhatsAppSite($userId);
+            if ($websiteId <= 0) {
+                throw new InvalidArgumentException('واتساب الرسمي مش مربوط على موقع المنصة. اربطيه من إعدادات الشات');
+            }
+        }
+        $send = $this->waFollowUpSender ?: [$this, 'sendViaPlatformCloud'];
+        $res = $send($websiteId, $digits, $message, (string) $l['company']);
+        if (empty($res['ok'])) {
+            $why = [
+                'needs_template' => 'الشركة دي ماكلمتناش في آخر 24 ساعة، وواتساب بيسمح وقتها بقالب متوافق عليه بس. لسه مفيش قالب متحدد للمتابعة (إعداد outreach_wa_template)، فاستخدمي «افتح واتساب برّه».',
+                'outside_24h' => 'الشركة دي ماكلمتناش في آخر 24 ساعة: لازم قالب متوافق عليه.',
+                'not_connected' => 'واتساب الرسمي مش مربوط على موقع المنصة.',
+                'no_recipient' => 'رقم الشركة مش صالح لواتساب.',
+            ][(string) ($res['code'] ?? '')] ?? ('Meta رفضت الرسالة' . (!empty($res['error']) ? ': ' . $res['error'] : '') . '. لو الرسالة بتقول وسيلة دفع، ضيفيها في WhatsApp Manager.');
+            throw new InvalidArgumentException($why);
+        }
+        try {
+            $this->deskAction($id, 'contacted', 'واتساب المنصة الرسمي (' . ($res['via'] ?? 'text') . ')', $userId, $userName, true);
+        } catch (Throwable $e) {
+            // الرسالة اتبعتت فعلًا: فشل تسجيلها في المكتب مايغيّرش النتيجة
+            Logger::warning('Follow-up sent but desk log failed', ['lead' => $id, 'error' => $e->getMessage()]);
+        }
+        return ['sent' => true, 'via' => (string) ($res['via'] ?? 'text'), 'message_id' => isset($res['id']) ? (string) $res['id'] : null];
+    }
+
     /** زرار «رسالة المتابعة» لأي شركة فتحت التقرير: الرسالة جاهزة + لينك واتساب (لو ليها رقم) + إيميل (لو ليها إيميل) */
     public function followUp(int $id, string $sender = ''): ?array
     {

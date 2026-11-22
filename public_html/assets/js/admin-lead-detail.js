@@ -90,7 +90,27 @@
 <p style="margin:0 0 8px;color:#5b667a;font-size:13px">${d.viewed ? '👀 فتحت التقرير ' + (d.views || 1) + ' مرة' + (d.last_at ? ' · آخر مرة ' + esc(String(d.last_at).slice(0, 16)) : '') : 'لسه مافتحتش التقرير'}${d.phone ? ' · 📞 <span dir="ltr">' + esc(d.phone) + '</span>' : ''}${d.email ? ' · ✉️ <span dir="ltr">' + esc(d.email) + '</span>' : ''}</p>
 <textarea data-m rows="7" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #cfd6e4;border-radius:8px;font:inherit;line-height:1.7">${esc(d.message)}</textarea>
 <p style="margin:6px 0 10px;color:#5b667a;font-size:12px">الرسالة بتتعدّل قبل الإرسال. زرار واتساب بيفتح الرسالة الأصلية، فانسخي المعدّلة وابعتيها بنفسك لو غيّرتي فيها.</p>
-<div><button type="button" data-copy style="${green}">📋 نسخ الرسالة</button>${d.wa_url ? `<a href="${esc(d.wa_url)}" target="_blank" rel="noopener noreferrer" style="${btn}">💬 افتح واتساب بالرسالة</a>` : ''}${d.mailto ? `<a href="${esc(d.mailto)}" style="${btn}">✉️ افتح إيميل بالرسالة</a>` : ''}${!d.wa_url && !d.mailto ? '<span style="color:#b45309">مفيش رقم ولا إيميل للشركة دي.</span>' : ''}</div>`;
+<div>${d.phone ? `<button type="button" data-send style="${green}" title="بيبعت من رقم واتساب المنصة الرسمي من غير ما يفتح واتساب برّه">📤 ابعت من واتساب المنصة</button>` : ''}<button type="button" data-copy style="${btn}">📋 نسخ الرسالة</button>${d.wa_url ? `<a href="${esc(d.wa_url)}" target="_blank" rel="noopener noreferrer" style="${btn}">💬 افتح واتساب برّه (تطبيق/ويب)</a>` : ''}${d.mailto ? `<a href="${esc(d.mailto)}" style="${btn}">✉️ افتح إيميل بالرسالة</a>` : ''}${!d.wa_url && !d.mailto ? '<span style="color:#b45309">مفيش رقم ولا إيميل للشركة دي.</span>' : ''}</div>
+<p data-st style="margin:8px 0 0;font-size:13px;line-height:1.7" hidden></p>`;
+            const sendBtn = fdlg.querySelector('[data-send]');
+            if (sendBtn) {
+                const st = fdlg.querySelector('[data-st]');
+                sendBtn.addEventListener('click', async e => {
+                    const b = e.currentTarget;
+                    // تأكيد بضغطتين (متصفح التطبيق بيلغي confirm())
+                    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.dataset.orig = b.textContent; b.textContent = 'اضغطي تاني للتأكيد: هتتبعت لـ ' + d.company; setTimeout(() => { if (b.dataset.armed === '1') { delete b.dataset.armed; b.textContent = b.dataset.orig; } }, 6000); return; }
+                    delete b.dataset.armed; b.disabled = true; b.textContent = '⏳ بيتبعت…'; st.hidden = false; st.style.color = '#5b667a'; st.textContent = '';
+                    try {
+                        const F = window.Panel && window.Panel.fetchJSON;
+                        const r = await F('/api/admin/growth/leads/' + Number(id) + '/whatsapp-send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: fdlg.querySelector('[data-m]').value }) });
+                        if (!r || !r.success) throw new Error((r && (r.error || r.message)) || 'حصلت مشكلة');
+                        b.textContent = '✅ اتبعتت من واتساب المنصة'; st.style.color = '#16a34a';
+                        st.textContent = r.data && r.data.via === 'template' ? 'اتبعتت بقالب متوافق عليه. أي رد منهم هيوصل في الوارد والبوت يكمّل.' : 'اتبعتت. أي رد منهم هيوصل في الوارد والبوت يكمّل.';
+                    } catch (err) {
+                        b.disabled = false; b.textContent = b.dataset.orig || '📤 ابعت من واتساب المنصة'; st.style.color = '#b45309'; st.textContent = err.message || 'حصلت مشكلة';
+                    }
+                });
+            }
             fdlg.querySelector('[data-copy]').addEventListener('click', async e => {
                 const ta = fdlg.querySelector('[data-m]');
                 try { await navigator.clipboard.writeText(ta.value); } catch (x) { ta.select(); document.execCommand('copy'); }

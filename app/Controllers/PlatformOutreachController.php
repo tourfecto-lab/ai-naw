@@ -975,6 +975,27 @@ class PlatformOutreachController extends Controller
         }
     }
 
+    /** POST /api/admin/growth/leads/{id}/whatsapp-send - {message}: بيبعت رسالة المتابعة من واتساب المنصة الرسمي (Cloud API) */
+    public function leadWhatsAppSend(array $params = []): array
+    {
+        if ($e = $this->guard()) {
+            return $e;
+        }
+        try {
+            $id = (int) ($params['id'] ?? 0);
+            if (!$this->service()->leadVisibleTo($id, (int) ($this->user['id'] ?? 0), $this->canSeeTeam())) {
+                return $this->error('الشركة دي مع موظف تاني', 403);
+            }
+            $r = $this->service()->sendFollowUpViaWhatsApp($id, (string) $this->get('message', ''), (int) ($this->user['id'] ?? 0), $this->staffLabel());
+            return $this->success($r, 'اتبعتت من واتساب المنصة');
+        } catch (InvalidArgumentException $e) {
+            return $this->error($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            Logger::error('Outreach WhatsApp follow-up failed', ['error' => $e->getMessage()]);
+            return $this->error('تعذر الإرسال دلوقتي', 503);
+        }
+    }
+
     /** POST /api/admin/growth/settings */
     public function saveSettings(array $params = []): array
     {
