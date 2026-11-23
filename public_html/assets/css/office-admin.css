@@ -217,3 +217,13 @@
   .of-replay-btn { min-height: 34px; }
 }
 @media (prefers-reduced-motion: reduce) { .of-mic-btn.of-mic-live { animation: none; } }
+
+/* Open-conversation controls: readable contrast in both themes. */
+.of-voice .of-btn, .of-voice .of-voice-label, .of-voice .of-chk { color: inherit; }
+.of-voice .of-mic-btn, .of-meeting-voicebar .of-mic-btn {
+    background: #0f766e; color: #fff !important; border: 1px solid #0d9488;
+}
+.of-voice .of-mic-btn:hover, .of-meeting-voicebar .of-mic-btn:hover { background: #115e59; color: #fff !important; }
+.of-voice [data-voice-preview] { background: #1e3a5f; color: #fff !important; border: 1px solid #365475; }
+.of-voice #ofVState { color: #cbd5e1; font-weight: 600; line-height: 1.55; }
+[data-theme="dark"] .of-voice .of-chk, [data-theme="dark"] .of-voice .of-voice-label { color: #f8fafc; }
