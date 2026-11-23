@@ -760,6 +760,7 @@ $router->group('/api/admin', function ($router) {
     $router->get('/office/briefing', 'AdminOfficeController', 'briefing', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/office/search', 'AdminOfficeController', 'search', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/office/voice/speak', 'AdminOfficeController', 'voiceSpeak', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/chat-ai', 'AdminOfficeController', 'chatAiSwitch', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/office/chat/{key}', 'AdminOfficeController', 'chatHistory', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/office/chat/{key}', 'AdminOfficeController', 'chat', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/office/agenda', 'AdminOfficeController', 'agenda', ['AuthMiddleware', 'AdminMiddleware']);
