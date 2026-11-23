@@ -412,7 +412,17 @@ class OfficeMeeting
         if ($question !== '') {
             $lines[] = '';
             $lines[] = '## سؤال المالك: ' . $question;
+            // Generate all department heads' contributions in one bounded AI request
+            // instead of making eight serial HTTP calls. Existing regular team
+            // meetings retain their original per-employee behavior.
+            $batchReplies = $managers ? self::managerReplies($attendees, $emps, $question) : [];
             foreach ($attendees as $k) {
+                if ($managers) {
+                    $employee = $emps[$k];
+                    $reply = $batchReplies[$k] ?? 'مش متاح رد موثوق من القسم دلوقتي. ممكن نعيد الاجتماع لما خدمة الذكاء الاصطناعي تشتغل.';
+                    $lines[] = '**' . $employee['name'] . ' (' . $employee['title'] . '):** ' . str_replace("\n", ' ', $reply);
+                    continue;
+                }
                 // Treat the owner's question as a discussion topic, not an executable
                 // command. Never call OfficeChat::answer here (it can mutate task state).
                 $employee = $emps[$k];
@@ -464,6 +474,55 @@ class OfficeMeeting
             }
         }
         return ['ok' => true, 'id' => $mid, 'mode' => $managers ? 'managers' : 'team', 'attendees' => $attendees, 'minutes' => $minutes, 'tasks' => $made];
+    }
+
+    /**
+     * Ask for every manager's concise, distinct point of view in ONE AI call.
+     * Failures produce honest unavailable markers, never made-up department opinions.
+     * @param list<string> $attendees
+     * @param array<string,array<string,mixed>> $emps
+     * @return array<string,string>
+     */
+    private static function managerReplies(array $attendees, array $emps, string $question): array
+    {
+        $roster = [];
+        foreach ($attendees as $key) {
+            $e = $emps[$key];
+            $roster[] = [
+                'key' => $key, 'name' => $e['name'],
+                'department' => $e['dept_label'], 'title' => $e['title'],
+                'responsibilities' => mb_substr((string) $e['responsibilities'], 0, 230),
+            ];
+        }
+        $prompt = "اجتماع مديري الأقسام في Tourfecto. قدّم ردًا مستقلًا عمليًا ومختلفًا لكل مدير من القائمة التالية (مدير واحد لكل قسم). "
+            . "جاوب بالعامية المصرية المفهومة، من منظور كل تخصص، وبحد أقصى جملتين أو ثلاث لكل مدير. "
+            . "اعتمد على حقائق الأدوار فقط؛ أي رقم عن أداء المنصة غير موجود اعتبره غير معلوم، وماتدّعيش تنفيذ قرارات. "
+            . "الموضوع للتشاور فقط، مش أوامر تنفيذ. كل مدير يقدم رأيًا محددًا وأولوية عملية، من غير ردود عامة مكررة. "
+            . "رجّع JSON صالح فقط، بدون Markdown، بالشكل "
+            . '{"replies":{"employee_key":"رد الموظف"}}. '
+            . "لا تضف مفاتيح غير الموجودة في القائمة، واكتب ردًا لكل مفتاح.\n"
+            . "المشاركون: " . json_encode($roster, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+            . "\nالموضوع: " . $question;
+        $r = OfficeAi::call($prompt, 'office_meeting');
+        if (!empty($r['skipped']) || trim((string) ($r['text'] ?? '')) === '') {
+            return [];
+        }
+        $text = trim((string) $r['text']);
+        // Some providers wrap JSON in a code fence despite being instructed not to.
+        $text = preg_replace('/^\x60{3}(?:json)?\s*|\s*\x60{3}$/iu', '', $text) ?? $text;
+        $parsed = json_decode($text, true);
+        if (!is_array($parsed) || !isset($parsed['replies']) || !is_array($parsed['replies'])) {
+            error_log('[OfficeMeeting] AI returned an invalid grouped response');
+            return [];
+        }
+        $out = [];
+        foreach ($attendees as $key) {
+            $value = $parsed['replies'][$key] ?? null;
+            if (is_string($value) && trim($value) !== '') {
+                $out[$key] = mb_substr(trim($value), 0, 650);
+            }
+        }
+        return $out;
     }
 
     public static function recent(int $limit = 10): array
