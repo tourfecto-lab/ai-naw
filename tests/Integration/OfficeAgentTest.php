@@ -446,6 +446,30 @@ final class OfficeAgentTest extends TestCase
         $this->assertStringContainsString('أنا معاك', $r['reply']);
     }
 
+    public function testManagersMeetingCallsAiOnlyOnceForAllDepartments(): void
+    {
+        $this->setting('office_chat_ai_enabled', '1');
+        $calls = 0;
+        OfficeAi::$generator = static function (string $prompt) use (&$calls): string {
+            $calls++;
+            $thisMeeting = [];
+            foreach (OfficeMeeting::departmentManagers() as $e) {
+                if ($e['available']) {
+                    $thisMeeting[$e['key']] = 'من قسم ' . $e['dept_label'] . '، أقترح خطوة عملية أولًا.';
+                }
+            }
+            return json_encode(['replies' => $thisMeeting], JSON_UNESCAPED_UNICODE);
+        };
+        $r = OfficeMeeting::hold('اجتماع اختبار', [], 'إزاي نزود الاشتراكات؟', [], 1, true);
+        $this->assertTrue($r['ok'], $r['error'] ?? '');
+        $this->assertSame('managers', $r['mode']);
+        $this->assertSame(1, $calls, 'اجتماع المديرين لازم يستخدم نداء AI واحد مش نداء لكل مدير');
+        $this->assertCount(count(array_filter(OfficeMeeting::departmentManagers(), static fn ($m) => $m['available'])), $r['attendees']);
+        foreach ($r['attendees'] as $key) {
+            $this->assertStringContainsString(OfficeStaff::get($key)['name'], $r['minutes']);
+        }
+    }
+
     public function testPremiumVoiceIsOffByDefaultAndGatedByItsOwnCostCap(): void
     {
         $this->assertArrayHasKey('office_voice', CostLedger::PROVIDERS);
