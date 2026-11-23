@@ -114,8 +114,9 @@ ${list.map(e => `<div class="of-load" data-emp="${esc(e.key)}"><span class="of-a
 <div class="of-kpis"><div><b>${e.open}</b><span>مفتوحة</span></div><div><b>${e.today_done}</b><span>اتقفل</span></div><div><b>${sc.score == null ? '—' : sc.score + '%'}</b><span>درجة</span></div></div>
 <button class="of-btn ghost" data-emp-detail="${esc(key)}">إعدادات الموظف</button><h4>مهام اليوم</h4><div id="ofSideTasks">…</div>
 <h4>اتكلم معاه</h4><div class="of-chat-mode"><button type="button" class="of-btn ${S.cost && S.cost.chat_enabled ? "primary" : ""}" data-chat-ai-toggle="${S.cost && S.cost.chat_enabled ? 0 : 1}">${S.cost && S.cost.chat_enabled ? "✨ المحادثة الذكية شغالة" : "✨ فعّل محادثة ذكية"}</button><span class="of-muted">محادثة طبيعية بسياق الأسئلة السابقة، مع سقف تكلفة المكتب. تشغيل الشات مش بيشغّل تنفيذ المهام تلقائيًا.</span></div><div id="ofChat" class="of-chat"></div>
-<div class="of-voice"><button type="button" class="of-btn" data-mic title="اضغط وكلّم">🎤</button><label class="of-chk"><input type="checkbox" data-hands> محادثة مفتوحة</label><label class="of-chk"><input type="checkbox" data-textonly${voice.textOnly ? ' checked' : ''}> نص فقط</label><span id="ofVState" class="of-muted"></span></div><p class="of-muted">${SR ? 'الصوت بيتعالج في متصفحك (مفيش تسجيل بيتخزّن عندنا). تنبيه: متصفح Chrome ممكن يبعت الصوت لخدمة جوجل للتعرّف عليه.' : 'متصفحك مابيدعمش التعرّف على الصوت: اكتب رسالتك.'}</p>
+<div class="of-voice"><button type="button" class="of-btn" data-mic title="اضغط وكلّم">🎤</button><label class="of-voice-label">صوت الموظف <select class="of-sel" data-employee-voice></select></label><button type="button" class="of-btn" data-voice-preview>🔊 جرّب الصوت</button><label class="of-chk"><input type="checkbox" data-hands> محادثة مفتوحة</label><label class="of-chk"><input type="checkbox" data-textonly${voice.textOnly ? ' checked' : ''}> نص فقط</label><span id="ofVState" class="of-muted"></span></div><p class="of-muted">${SR ? 'الصوت بيتعالج في متصفحك (مفيش تسجيل بيتخزّن عندنا). تنبيه: متصفح Chrome ممكن يبعت الصوت لخدمة جوجل للتعرّف عليه.' : 'متصفحك مابيدعمش التعرّف على الصوت: اكتب رسالتك.'}</p>
 <form data-chat="${esc(key)}" class="of-chatform"><textarea name="message" rows="2" maxlength="3000" placeholder="اتكلم معاه بحرية... اسأله، ناقشه، أو اطلب منه يشرحلك أي حاجة"></textarea><button class="of-btn primary">ابعت</button></form>`;
+        populateVoicePicker(key);
         const [tk, ch] = await Promise.all([act(() => api('/api/admin/office/tasks?status=open&employee=' + encodeURIComponent(key))), act(() => api('/api/admin/office/chat/' + encodeURIComponent(key)))]);
         if (chatKey !== key) return;
         const tb = side.querySelector('#ofSideTasks'); if (tb) tb.innerHTML = tk && tk.tasks.length ? tk.tasks.slice(0, 6).map(t => `<div class="of-hist">${pill(t.status_label, 'st')} <span>#${t.id} ${esc(t.title)}</span></div>`).join('') : '<p class="of-empty">مفيش مهام.</p>';
@@ -164,11 +165,28 @@ ${f.weakest ? `<p class="of-sum">أضعف مرحلة: <b>${esc(f.weakest.label)}
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const voice = { rec: null, on: false, hands: false, textOnly: (() => { try { return localStorage.getItem('of_text_only') === '1'; } catch (e) { return false; } })(), speaking: false, state: 'idle' };
     const hashN = k => { let h = 0; for (const c of String(k)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+    const voiceKey = key => 'of_emp_voice_' + String(key);
+    function savedVoice(key) { try { return localStorage.getItem(voiceKey(key)) || ''; } catch (_) { return ''; } }
+    function arabicVoices() {
+        return (window.speechSynthesis?.getVoices() || []).filter(v => /^ar(?:[-_]|$)/i.test(v.lang));
+    }
+    function populateVoicePicker(key) {
+        const el = root.querySelector('#ofSide [data-employee-voice]');
+        if (!el || key !== chatKey) return;
+        const voices = arabicVoices(), saved = savedVoice(key);
+        el.innerHTML = '<option value="">صوت تلقائي</option>' +
+            voices.map(v => `<option value="${esc(v.voiceURI)}"${saved === v.voiceURI ? ' selected' : ''}>${esc(v.name + ' (' + v.lang + ')')}</option>`).join('');
+        if (!voices.length) el.innerHTML += '<option disabled>مفيش أصوات عربية متاحة على الجهاز</option>';
+    }
     function pickVoice(key) {
-        const vs = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
-        const eg = vs.filter(v => /^ar[-_]EG/i.test(v.lang)), ar = vs.filter(v => /^ar/i.test(v.lang));
-        const pool = eg.length ? eg : ar;
-        return { v: pool.length ? pool[hashN(key) % pool.length] : null, pitch: 0.8 + (hashN(key) % 7) * 0.08, rate: 0.95 + (hashN(key + 'r') % 4) * 0.05 };
+        const pool = arabicVoices(), preferred = savedVoice(key), picked = pool.find(v => v.voiceURI === preferred);
+        const eg = pool.filter(v => /^ar[-_]EG/i.test(v.lang));
+        const available = eg.length ? eg : pool;
+        return {
+            v: picked || (available.length ? available[hashN(key) % available.length] : null),
+            pitch: 0.87 + (hashN(key) % 6) * 0.045,
+            rate: 0.92 + (hashN(key + 'r') % 5) * 0.035
+        };
     }
     function setVState(st) { voice.state = st; const el = root.querySelector('#ofVState'); if (el) el.textContent = { idle: '', listening: '🎤 بسمعك…', thinking: '💭 بفكّر…', speaking: '🔊 بتكلّم…' }[st] || ''; }
     function speak(text, key, done, inMeeting = false) {
@@ -394,6 +412,12 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
             if (t.hasAttribute('data-meet-open')) { return meetBox(); }
             if (t.hasAttribute('data-play-meeting')) { return speakMinutes(lastMeetingMinutes); }
             if (t.hasAttribute('data-stop-meeting')) { stopMeetingSpeech(); return; }
+            if (t.hasAttribute('data-voice-preview')) {
+                if (!window.speechSynthesis) { toast('المتصفح مش بيدعم الصوت.', true); return; }
+                const emp = S.floor.find(x => x.key === chatKey);
+                if (emp) speak('أهلاً، أنا ' + emp.name + '، ' + emp.title + '. ده صوتي في المكتب.', chatKey);
+                return;
+            }
             if (t.hasAttribute('data-mic')) { if (!SR) { toast('المتصفح مابيدعمش الصوت: اكتب رسالتك', true); return; } listen(); return; }
             if (t.dataset.agentRun) { const r = await act(() => api('/api/admin/office/agents/run', { employee: t.dataset.agentRun, dry: true }), 'خلصت الدورة'); if (r) root.querySelector('#ofAgentOut').innerHTML = `<div class="of-agenda"><b>${esc(r.status)}</b> ${esc(r.reason || '')}<ul>${r.calls.map(c => `<li>${esc(c.tool)}: ${esc(c.result)}</li>`).join('')}</ul>${esc(r.report || '')}</div>`; return; }
             if (t.hasAttribute('data-brief')) { const b = await act(() => api('/api/admin/office/briefing')); if (b) { root.querySelector('#ofBriefOut').innerHTML = `<pre class="of-minutes">${esc(b.text)}</pre>`; speak(b.spoken, 'secretary'); } return; }
@@ -424,6 +448,11 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
         });
         root.addEventListener('change', async ev => {
             const t = ev.target;
+            if (t.hasAttribute('data-employee-voice')) {
+                if (chatKey) { try { localStorage.setItem(voiceKey(chatKey), t.value); } catch (_) {} }
+                toast('اتحفظ اختيار الصوت على المتصفح ده.');
+                return;
+            }
             if (t.hasAttribute('data-dept')) { deptF = t.value; return dash(); }
             if (t.hasAttribute('data-hands')) { voice.hands = t.checked; if (t.checked) listen(); else { try { voice.rec && voice.rec.stop(); } catch (e) { /* */ } window.speechSynthesis && speechSynthesis.cancel(); setVState('idle'); } return; }
             if (t.hasAttribute('data-textonly')) { voice.textOnly = t.checked; try { localStorage.setItem('of_text_only', t.checked ? '1' : '0'); } catch (e) { /* */ } if (t.checked) { window.speechSynthesis && speechSynthesis.cancel(); try { voice.rec && voice.rec.stop(); } catch (e) { /* */ } } return; }
@@ -434,6 +463,7 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
                 await act(() => api('/api/admin/office/dev/' + t.dataset.devStatus + '/status', body), r => r.message || 'اتحدّثت'); await load(); if (tab === 'eng') eng();
             }
         });
+        if (window.speechSynthesis) speechSynthesis.addEventListener?.('voiceschanged', () => { if (chatKey) populateVoicePicker(chatKey); });
         window.addEventListener('pagehide', () => { stopMeetingSpeech(); if (scene) { scene.dispose(); scene = null; } });
         root.addEventListener('submit', async ev => {
             const f = ev.target;
