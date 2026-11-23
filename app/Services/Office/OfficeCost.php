@@ -32,6 +32,24 @@ class OfficeCost
         }
     }
 
+    /** Free-form conversation is separate from autonomous agents: explicitly opt in, never starts background cycles. */
+    public static function chatEnabled(): bool
+    {
+        try {
+            return trim((string) self::settings()->get('office_chat_ai_enabled', '0')) === '1';
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    public static function setChatEnabled(bool $on): void
+    {
+        self::settings()->set('office_chat_ai_enabled', $on ? '1' : '0');
+        if (class_exists('CostGuard')) {
+            CostGuard::resetCache();
+        }
+    }
+
     public static function dailyCap(): float
     {
         try {
@@ -53,9 +71,12 @@ class OfficeCost
     }
 
     /** @return array{allowed:bool,reason:string} */
-    public static function gate(float $estimate): array
+    public static function gate(float $estimate, bool $forChat = false): array
     {
-        if (!self::aiEnabled()) {
+        if ($forChat && !self::chatEnabled()) {
+            return ['allowed' => false, 'reason' => 'المحادثة الذكية مقفولة: فعّلها من نافذة الموظف.'];
+        }
+        if (!$forChat && !self::aiEnabled()) {
             return ['allowed' => false, 'reason' => 'الذكاء الاصطناعي في المكتب مقفول (office_ai_enabled=0): الموظفين بيشتغلوا قواعد بس.'];
         }
         if (self::spendToday() + $estimate > self::dailyCap()) {
@@ -83,7 +104,7 @@ class OfficeCost
         } catch (Throwable $e) {
         }
         return [
-            'ai_enabled' => self::aiEnabled(),
+            'ai_enabled' => self::aiEnabled(), 'chat_enabled' => self::chatEnabled(),
             'ai_today' => round(self::spendToday(), 4), 'ai_daily_cap' => self::dailyCap(),
             'ai_month' => round(self::spendMonth(), 4), 'ai_month_budget' => (float) CostGuard::budget(self::PROVIDER),
             'emails_sent_today' => $mail['normal_day_used'], 'emails_day_budget' => $mail['normal_day_budget'],
