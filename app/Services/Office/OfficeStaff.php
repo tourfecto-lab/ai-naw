@@ -19,6 +19,10 @@ class OfficeStaff
     /** @var array<string,array>|null */
     private static $overrides = null;
 
+    /** مظهر الشخصية في مشهد المكتب (3D): الجنس والحجاب. الباقي (لون البشرة/الشعر/الملابس) بيتحدد من مفتاح الموظف. */
+    public const FEMALE = ['seo', 'support', 'success', 'accountant', 'content', 'secretary', 'hr', 'conversion', 'reputation', 'pricing', 'chat', 'agencies', 'mailer', 'crm', 'i18n', 'help', 'frontend_dev', 'qa_test', 'qa_lead'];
+    public const HIJAB = ['support', 'content', 'hr', 'agencies', 'help', 'i18n'];
+
     public const DEPTS = [
         'mgmt' => 'الإدارة', 'growth' => 'النمو والتسويق', 'service' => 'خدمة العملاء والنجاح', 'product' => 'المنتج والخدمات',
         'finance' => 'المالية والفواتير', 'eng' => 'الهندسة والتشغيل', 'qa' => 'جودة الخدمات', 'people' => 'الموارد البشرية',
@@ -97,6 +101,8 @@ class OfficeStaff
             'key' => $key,
             'class' => $r['class'],
             'dept' => (string) ($r['dept'] ?? 'mgmt'),
+            'gender' => in_array($key, self::FEMALE, true) ? 'f' : 'm',
+            'hijab' => in_array($key, self::HIJAB, true),
             'dept_label' => self::DEPTS[$r['dept'] ?? 'mgmt'] ?? '',
             'name' => (string) $pick('display_name', $r['name']),
             'title' => (string) $pick('job_title', $r['title']),
