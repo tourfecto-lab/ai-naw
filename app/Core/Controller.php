@@ -921,6 +921,24 @@ abstract class Controller
             . ($sub !== '' ? '<div class="seo-hub-sub">' . $sub . '</div>' : '') . '</nav>';
     }
 
+    /** Virtual office shortcut, visible only to authorized admins on /admin pages. */
+    protected function adminOfficeHeaderLink(string $lang, string $path): string
+    {
+        if (!in_array((string) ($this->user['role'] ?? ''), ['admin', 'super_admin'], true)
+            || !preg_match('#^/admin(?:/|$)#', $path)
+            || !empty($_SESSION['admin_customer_view'])
+            || (class_exists('AdminAccess') && !AdminAccess::can($this->user, 'analytics.view'))) {
+            return '';
+        }
+
+        $ar = str_starts_with($lang, 'ar');
+        $label = $ar ? 'المكتب' : 'Office';
+        $title = $ar ? 'فتح المكتب الافتراضي' : 'Open virtual office';
+        $current = $path === '/admin/office' ? ' aria-current="page"' : '';
+        return '<a href="/admin/office" class="tf-admin-office-link" title="' . $title . '"' . $current
+            . '><span aria-hidden="true">🏢</span><span>' . $label . '</span></a>';
+    }
+
     protected function renderPanelPage(string $activeTab, string $pageTitle, string $pageSubtitle, string $bodyHtml, string $scriptJs = ''): string
     {
         // تصحيح مهم: الصفحات دي فيها بيانات مستخدم شخصية (شات/تقارير/إعدادات)
@@ -1176,6 +1194,7 @@ abstract class Controller
         // صفحة أدمن بنفس الشِل: الشريط العلوي من غير أدوات العميل (المحفظة، الرصيد، الموقع، تحليل جديد)
         $reqPath = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
         $topbarClass = (in_array($this->user['role'] ?? 'user', ['admin', 'super_admin'], true) && preg_match('#^/admin(/|$)#', $reqPath) && empty($_SESSION['admin_customer_view'])) ? 'panel-topbar tf-admin-top' : 'panel-topbar';
+        $officeHeaderButton = $this->adminOfficeHeaderLink((string) $lang, $reqPath);
         $iconDollar = icon_svg('dollar', 15);
         $iconZap = icon_svg('zap', 15);
         $iconBell = icon_svg('bell');
@@ -1250,6 +1269,7 @@ abstract class Controller
                 </div>
                 <div class="panel-topbar-spacer"></div>
                 <div class="panel-topbar-actions">
+                    {$officeHeaderButton}
                     <select id="panelWebsiteSelect" class="panel-website-select" style="display:none;" title="{$this->tr('website_context.tooltip')}"></select>
                     <a href="/subscription" id="panelWalletWrap" class="panel-credits" style="display:none;" title="{$this->tr('wallet.tooltip')}">
                         <span>{$iconDollar}</span>
