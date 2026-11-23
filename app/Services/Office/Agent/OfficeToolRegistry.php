@@ -103,13 +103,11 @@ class OfficeToolRegistry
                 $r = OfficeActions::run($action, $payload, 0);
                 return ['status' => $r['ok'] ? 'ok' : 'error', 'result' => $r['message']];
             }
-            // موافقة: ضمن حدود + outbound + حصة يومية = تنفيذ، غير كده = مهمة مستنية موافقة (دمج يومي)
-            if ($emp['autonomy'] === OfficeStaff::LIMITS && $cat['risk'] === self::OUTBOUND && OfficeAgentMemory::actionsToday($key) < self::DAILY_ACTION_QUOTA) {
-                $r = OfficeActions::run($action, $payload, 0);
-                return ['status' => $r['ok'] ? 'ok' : 'error', 'result' => 'اتنفّذ ضمن الحدود: ' . $r['message']];
-            }
+            // Never send external outreach, retries or spend money without a
+            // real owner confirmation, regardless of agent autonomy settings.
+            // "limits" is reserved for safe internal actions only.
             $now = date('Y-m-d H:i:s', OfficeStore::now());
-            $status = $emp['autonomy'] === OfficeStaff::SUGGEST ? 'new' : 'waiting_approval';
+            $status = 'waiting_approval';
             $id = (int) Database::getInstance()->query(
                 'INSERT IGNORE INTO office_tasks (employee_key, dedupe_key, title, why, evidence, action_type, action_payload, status, priority, due_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
                 [$key, mb_substr($key . '|agent-req:' . $tool . ':' . date('Y-m-d', OfficeStore::now()), 0, 190), mb_substr($emp['name'] . ' بتطلب: ' . $cat['desc'], 0, 255), 'طلب من وكيل المكتب (' . $cat['risk'] . '). التنفيذ بيعدّي على حدود الخدمة الأصلية.', json_encode(['items' => ['الأداة' => $tool, 'الخطورة' => $cat['risk']]], JSON_UNESCAPED_UNICODE), $action, json_encode($payload), $status, 2, date('Y-m-d H:i:s', OfficeStore::now() + 86400), $now, $now]
