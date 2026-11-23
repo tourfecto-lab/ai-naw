@@ -44,7 +44,7 @@ class OfficeCost
 
     public static function spendToday(): float
     {
-        return (float) OfficeStore::value('SELECT COALESCE(SUM(cost_usd),0) FROM cost_ledger WHERE provider = ? AND created_at >= ?', [self::PROVIDER, date('Y-m-d 00:00:00', CostLedger::now())], 0.0);
+        return (float) OfficeStore::value('SELECT COALESCE(SUM(cost_usd),0) FROM cost_ledger WHERE provider = ? AND created_at >= ?', [self::PROVIDER, gmdate('Y-m-d 00:00:00', CostLedger::now())], 0.0);
     }
 
     public static function spendMonth(): float

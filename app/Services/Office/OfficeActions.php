@@ -46,6 +46,15 @@ class OfficeActions
      */
     public static function run(string $type, array $payload, int $actorId): array
     {
+        if (in_array(self::risk($type), [self::OUTBOUND, self::COST], true)) {
+            if (($why = OfficePolicies::blocksOutbound()) !== null) {
+                return ['ok' => false, 'message' => $why, 'close' => false];
+            }
+            $cap = OfficePolicies::dailyLimit();
+            if ($cap !== null && isset($payload['limit'])) {
+                $payload['limit'] = max(1, min((int) $payload['limit'], $cap));
+            }
+        }
         try {
             switch ($type) {
                 case 'ticket_escalate':

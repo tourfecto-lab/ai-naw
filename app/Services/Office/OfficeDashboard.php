@@ -112,6 +112,8 @@ class OfficeDashboard
             'funnel' => OfficeFunnel::weekly(),
             'hr' => OfficeHrManager::workload(),
             'dev_tickets' => array_slice($tickets, 0, 30),
+            'goals' => OfficeGoals::progress(),
+            'agents' => ['paused' => OfficeAgentRuntime::paused(), 'disabled' => OfficeAgentRuntime::disabled(), 'recent' => OfficeAgentRuntime::available() ? OfficeAgentRuntime::log(10) : []],
             'generated_at' => $nowS,
         ];
     }

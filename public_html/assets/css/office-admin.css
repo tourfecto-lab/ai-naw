@@ -133,3 +133,5 @@
     .of-stage { flex-direction: column; } .of-side { width: auto; max-height: none; } .of-scene { min-height: 380px; height: 52vh; }
 }
 [data-theme="dark"] .of-tile, [data-theme="dark"] .of-panel, [data-theme="dark"] .of-side, [data-theme="dark"] .of-meetbox, [data-theme="dark"] .of-qcard { background: #1f2937; border-color: #374151; color: #e5e7eb; }
+.of-voice { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.of-chk { font-size: 13px; display: inline-flex; gap: 4px; align-items: center; }

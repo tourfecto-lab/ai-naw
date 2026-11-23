@@ -41,6 +41,13 @@ class OfficeTaskEngine
             }
             $out['employees'][$key] = self::runEmployee($emp, !empty($opt['force']));
         }
+        if (empty($opt['only']) && empty($opt['no_agents'])) {
+            try {
+                $out['agents'] = OfficeAgentRuntime::runDue();
+            } catch (Throwable $e) {
+                error_log('[Office] agents: ' . $e->getMessage());
+            }
+        }
         OfficeDashboard::forget();
         if (($opt['digest'] ?? true) && class_exists('OfficeReport')) {
             $out['digest'] = OfficeReport::pushDigestLine();

@@ -46,7 +46,7 @@ class OfficeStaff
             'success' => ['dept' => 'service', 'class' => 'OfficeSuccessManager', 'name' => 'نور', 'title' => 'مدير النجاح والتفعيل', 'avatar' => '🌱',
                 'responsibilities' => "تتابع التجارب اللي بتخلص، والعملاء اللي بطلوا يدخلوا، وإيميلات التفعيل المستحقة.\nمصدر بياناتها: subscriptions, users, activation_emails.",
                 'from' => 9, 'to' => 21, 'autonomy' => self::APPROVAL, 'quota' => 10],
-            'accountant' => ['dept' => 'finance', 'class' => 'OfficeAccountant', 'name' => 'هالة', 'title' => 'المحاسب', 'avatar' => '🧾',
+            'accountant' => ['dept' => 'finance', 'class' => 'OfficeAccountant', 'name' => 'سهير', 'title' => 'المحاسب', 'avatar' => '🧾',
                 'responsibilities' => "تراجع الاشتراكات المتأخرة في الدفع، الفواتير المعلقة والفاشلة، وتكلفة المنصة مقابل الميزانية.\nمصدر بياناتها: subscriptions, invoices, تقرير التكلفة (CostReport).",
                 'from' => 9, 'to' => 18, 'autonomy' => self::SUGGEST, 'quota' => 8],
             'engineer' => ['dept' => 'eng', 'class' => 'OfficeQaEngineer', 'name' => 'يوسف', 'title' => 'مهندس الجودة والمراقبة', 'avatar' => '🛠️',

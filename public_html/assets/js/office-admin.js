@@ -34,7 +34,7 @@
             return;
         }
         if (scene) { scene.dispose(); scene = null; }
-        const tabs = [['dash', 'الداشبورد'], ['office', 'المكتب'], ['floor', 'الموظفين'], ['tasks', 'المهام'], ['morning', 'اجتماع'], ['eng', 'الهندسة والجودة'], ['growth', 'النمو'], ['scores', 'الأداء']];
+        const tabs = [['dash', 'الداشبورد'], ['office', 'المكتب'], ['floor', 'الموظفين'], ['tasks', 'المهام'], ['morning', 'اجتماع'], ['eng', 'الهندسة والجودة'], ['growth', 'النمو'], ['agents', 'الوكلاء (AI)'], ['scores', 'الأداء']];
         root.innerHTML = `<div id="ofMsg" class="of-msg" hidden></div>
 <nav class="of-tabs" role="tablist">${tabs.map(([k, v]) => `<button role="tab" class="of-tab${tab === k ? ' on' : ''}" data-tab="${k}">${v}</button>`).join('')}
 <button class="of-btn" data-run title="يشغّل كل الموظفين دلوقتي (بيتجاهل ساعات الشغل بس مش الحصة اليومية)">شغّل المكتب دلوقتي</button></nav>
@@ -43,6 +43,7 @@
         else if (tab === 'office') office();
         else if (tab === 'eng') eng();
         else if (tab === 'growth') growth();
+        else if (tab === 'agents') agents();
         else if (tab === 'floor') floor();
         else if (tab === 'tasks') tasks();
         else if (tab === 'morning') morning();
@@ -78,6 +79,7 @@ ${S.alerts.length ? `<div class="of-alerts">${S.alerts.map(a => `<span class="of
  <section class="of-panel"><h3>لوحة الشرف الأسبوعية</h3>${S.leaderboard.length ? S.leaderboard.map((l, i) => `<div class="of-lb"><span>${i + 1}</span><span class="of-av sm">${esc(l.avatar)}</span><b>${esc(l.name)}</b><span class="of-muted">${esc(l.title)}</span><em>${l.score}%</em></div>`).join('') : '<p class="of-empty">لسه من غير درجات.</p>'}</section>
  <section class="of-panel"><h3>بطاقة جودة الخدمات</h3>${S.qa.map(q => `<div class="of-qa"><span>${esc(q.label)}</span>${bar(q.score ?? 0, 100, q.score !== null && q.score < q.target ? 'bad' : 'ok')}<b>${q.score ?? '—'}</b></div>`).join('')}</section>
 </div>
+<section class="of-panel wide"><h3>أهداف الشهر <button class="of-btn" data-brief>🗂️ ملخص الصباح من هالة</button></h3><div id="ofBriefOut"></div>${(S.goals || []).map(g => `<div class="of-fun"><span>${esc(g.label)}</span>${bar(g.actual, g.target || 1, g.pct >= 100 ? 'ok' : '')}<b>${g.actual}</b><em>من ${g.target} (${g.pct ?? 0}%)</em></div>`).join('') || '<span class="of-muted">حط أهداف الشهر من تبويب الوكلاء.</span>'}</section>
 <section class="of-panel wide"><h3>حمل الموظفين <select data-dept class="of-sel"><option value="">كل الأقسام</option>${depts.map(([k, v]) => `<option value="${k}"${deptF === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></h3>
 ${list.map(e => `<div class="of-load" data-emp="${esc(e.key)}"><span class="of-av sm">${esc(e.avatar)}</span><b>${esc(e.name)}</b><span class="of-muted">${esc(e.dept_label)}</span>${bar(e.load.open, maxOpen, e.load.waiting ? 'warn' : '')}<em>${e.load.open}</em></div>`).join('')}</section>
 <section class="of-panel wide"><h3>مراجعة الموارد البشرية (توازن الحمل)</h3>${S.hr.filter(h => h.state !== 'ok').map(h => `<span class="of-pill ${h.state === 'overloaded' ? 'bad' : 'warn'}">${esc(h.name)}: ${h.state === 'overloaded' ? 'مضغوط' : h.state === 'stuck' ? 'واقف' : 'فاضي'} (${h.open})</span> `).join('') || '<span class="of-muted">الحمل متوازن.</span>'}</section>`;
@@ -112,6 +114,7 @@ ${list.map(e => `<div class="of-load" data-emp="${esc(e.key)}"><span class="of-a
 <div class="of-kpis"><div><b>${e.open}</b><span>مفتوحة</span></div><div><b>${e.today_done}</b><span>اتقفل</span></div><div><b>${sc.score == null ? '—' : sc.score + '%'}</b><span>درجة</span></div></div>
 <button class="of-btn ghost" data-emp-detail="${esc(key)}">إعدادات الموظف</button><h4>مهام اليوم</h4><div id="ofSideTasks">…</div>
 <h4>اتكلم معاه</h4><div id="ofChat" class="of-chat"></div>
+<div class="of-voice"><button type="button" class="of-btn" data-mic title="اضغط وكلّم">🎤</button><label class="of-chk"><input type="checkbox" data-hands> محادثة مفتوحة</label><label class="of-chk"><input type="checkbox" data-textonly${voice.textOnly ? ' checked' : ''}> نص فقط</label><span id="ofVState" class="of-muted"></span></div><p class="of-muted">${SR ? 'الصوت بيتعالج في متصفحك (مفيش تسجيل بيتخزّن عندنا). تنبيه: متصفح Chrome ممكن يبعت الصوت لخدمة جوجل للتعرّف عليه.' : 'متصفحك مابيدعمش التعرّف على الصوت: اكتب رسالتك.'}</p>
 <form data-chat="${esc(key)}" class="of-chatform"><input name="message" maxlength="600" placeholder="مثلًا: بتشتغل على إيه؟ · ليه #12؟ · أولوية #12 · وافق على المهام الآمنة" autocomplete="off"><button class="of-btn primary">ابعت</button></form>`;
         const [tk, ch] = await Promise.all([act(() => api('/api/admin/office/tasks?status=open&employee=' + encodeURIComponent(key))), act(() => api('/api/admin/office/chat/' + encodeURIComponent(key)))]);
         const tb = side.querySelector('#ofSideTasks'); if (tb) tb.innerHTML = tk && tk.tasks.length ? tk.tasks.slice(0, 6).map(t => `<div class="of-hist">${pill(t.status_label, 'st')} <span>#${t.id} ${esc(t.title)}</span></div>`).join('') : '<p class="of-empty">مفيش مهام.</p>';
@@ -153,6 +156,75 @@ ${d.tickets.map(t => `<article class="of-task"><header><div class="of-tt"><h4>#$
 ${f.weakest ? `<p class="of-sum">أضعف مرحلة: <b>${esc(f.weakest.label)}</b>. ${esc(f.weakest.advice)}</p>` : '<p class="of-muted">مفيش بيانات كفاية لتحديد أضعف مرحلة.</p>'}</section>
 <section class="of-panel wide"><h3>تجارب النمو (A/B)</h3>${ex && ex.experiments.length ? ex.experiments.map(e => `<div class="of-hist"><b>${esc(e.name)}</b> <span class="of-muted">A: ${e.a_wins}/${e.a_sent} · B: ${e.b_wins}/${e.b_sent}</span> ${pill(e.status, e.status === 'done' ? 'r-safe' : 'st')} <span>${esc(e.evaluation.message)}</span></div>`).join('') : '<p class="of-empty">لسه مفيش تجارب.</p>'}
 <form data-exp class="of-form"><div class="of-row"><label>اسم التجربة<input name="name" maxlength="200" required></label><label>النسخة A<input name="a" maxlength="255"></label><label>النسخة B<input name="b" maxlength="255"></label></div><label>الفرضية<input name="hypothesis" maxlength="1000"></label><button class="of-btn">سجّل تجربة</button></form></section>`;
+    }
+
+    // ---------------------------------------------------------------- الصوت (المستوى 1: المتصفح فقط، مجاني، من غير رفع صوت لسيرفرنا)
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const voice = { rec: null, on: false, hands: false, textOnly: (() => { try { return localStorage.getItem('of_text_only') === '1'; } catch (e) { return false; } })(), speaking: false, state: 'idle' };
+    const hashN = k => { let h = 0; for (const c of String(k)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+    function pickVoice(key) {
+        const vs = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
+        const eg = vs.filter(v => /^ar[-_]EG/i.test(v.lang)), ar = vs.filter(v => /^ar/i.test(v.lang));
+        const pool = eg.length ? eg : ar;
+        return { v: pool.length ? pool[hashN(key) % pool.length] : null, pitch: 0.8 + (hashN(key) % 7) * 0.08, rate: 0.95 + (hashN(key + 'r') % 4) * 0.05 };
+    }
+    function setVState(st) { voice.state = st; const el = root.querySelector('#ofVState'); if (el) el.textContent = { idle: '', listening: '🎤 بسمعك…', thinking: '💭 بفكّر…', speaking: '🔊 بتكلّم…' }[st] || ''; }
+    function speak(text, key, done) {
+        if (voice.textOnly || !window.speechSynthesis || !text) { done && done(); return; }
+        speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text), p = pickVoice(key || 'x');
+        u.lang = p.v ? p.v.lang : 'ar-EG'; if (p.v) u.voice = p.v; u.pitch = p.pitch; u.rate = p.rate;
+        u.onstart = () => { voice.speaking = true; setVState('speaking'); };
+        u.onend = u.onerror = () => { voice.speaking = false; setVState('idle'); done && done(); if (voice.hands) listen(); };
+        speechSynthesis.speak(u);
+    }
+    function listen() {
+        if (!SR || voice.textOnly || !chatKey) return false;
+        try { voice.rec && voice.rec.stop(); } catch (e) { /* */ }
+        const rec = new SR(); voice.rec = rec; rec.lang = 'ar-EG'; rec.continuous = true; rec.interimResults = true;
+        let finalText = '', timer = null;
+        const inp = root.querySelector('#ofSide form[data-chat] input');
+        const flush = () => { clearTimeout(timer); const t = (finalText || (inp && inp.value) || '').trim(); try { rec.stop(); } catch (e) { /* */ } if (t) sendChat(t, true); else setVState('idle'); };
+        rec.onspeechstart = () => { if (voice.speaking && window.speechSynthesis) { speechSynthesis.cancel(); voice.speaking = false; } };
+        rec.onresult = ev => {
+            let interim = ''; for (let i = ev.resultIndex; i < ev.results.length; i++) { const r = ev.results[i]; if (r.isFinal) finalText += ' ' + r[0].transcript; else interim += r[0].transcript; }
+            if (inp) inp.value = (finalText + ' ' + interim).trim();
+            clearTimeout(timer); timer = setTimeout(flush, 1600);
+        };
+        rec.onerror = ev => { if (ev.error === 'language-not-supported' && rec.lang === 'ar-EG') { rec.lang = 'ar-SA'; return; } setVState('idle'); if (ev.error === 'not-allowed') { toast('الميكروفون مرفوض: استخدم الكتابة', true); voice.hands = false; } };
+        rec.onend = () => { if (voice.state === 'listening' && !finalText) setVState('idle'); };
+        try { rec.start(); setVState('listening'); return true; } catch (e) { return false; }
+    }
+    async function sendChat(msg, fromVoice) {
+        const box = root.querySelector('#ofChat'); if (!box || !chatKey) return;
+        box.insertAdjacentHTML('beforeend', `<div class="of-msgb owner">${esc(msg)}</div>`);
+        const inp = root.querySelector('#ofSide form[data-chat] input'); if (inp) inp.value = '';
+        setVState('thinking');
+        const r = await act(() => api('/api/admin/office/chat/' + chatKey, { message: msg }));
+        if (!r) { setVState('idle'); return; }
+        box.insertAdjacentHTML('beforeend', `<div class="of-msgb employee">${esc(r.reply).replace(/\n/g, '<br>')}</div>`); box.scrollTop = box.scrollHeight;
+        if (['prioritize', 'approve_safe', 'postpone', 'dispatch', 'policy', 'remind'].includes(r.intent)) load();
+        if (fromVoice || voice.hands) speak(r.spoken_reply || r.reply, chatKey); else setVState('idle');
+    }
+
+    /** الاجتماع بالصوت: كل موظف بيرد بالدور بصوت مختلف (نبرة/سرعة حسب مفتاحه) */
+    function speakMinutes(minutes) {
+        if (voice.textOnly || !window.speechSynthesis) return;
+        const lines = String(minutes).split('\n').map(l => l.match(/^\*\*(.+?) \((.+?)\):\*\* (.+)$/)).filter(Boolean);
+        const q = lines.slice(); const next = () => { const m = q.shift(); if (!m) return; const e = S.floor.find(x => x.name === m[1]); speak(m[3], e ? e.key : m[1], next); };
+        next();
+    }
+    // ---------------------------------------------------------------- الوكلاء (AI)
+    async function agents() {
+        const body = root.querySelector('#ofBody'); body.innerHTML = '<p>جاري التحميل…</p>';
+        const d = await act(() => api('/api/admin/office/agents')); if (!d) return;
+        const c = S.cost, off = new Set(d.disabled), paused = d.paused || {};
+        body.innerHTML = `<section class="of-panel wide"><h3>مفتاح الذكاء الاصطناعي <button class="of-btn ${d.ai_enabled ? 'bad' : ''}" data-ai="${d.ai_enabled ? 0 : 1}">${d.ai_enabled ? 'اقفل الكل (kill switch)' : 'فعّل الوكلاء'}</button></h3>
+<p class="of-muted">${d.ai_enabled ? 'مفعّل' : 'مقفول: كل الموظفين بيشتغلوا بالقواعد وبدون أي تكلفة'}. سقف الموظف اليومي $${d.employee_cap.toFixed(2)} · سقف المكتب اليومي $${c.ai_daily_cap.toFixed(2)} · ميزانية الشهر $${c.ai_month_budget.toFixed(2)} (صرفنا $${c.ai_month.toFixed(2)}). كل أداة بتتسجّل في السجل أدناه. dry-run بيوريك الخطة من غير تنفيذ.</p></section>
+<section class="of-panel wide"><h3>أهداف الشهر</h3>${d.goals.map(g => `<div class="of-fun"><span>${esc(g.label)}</span>${bar(g.actual, g.target || 1, g.pct >= 100 ? 'ok' : '')}<b>${g.actual}</b><em>من ${g.target} (${g.pct ?? 0}%)</em></div>`).join('') || '<p class="of-muted">لسه مفيش أهداف.</p>'}
+<form data-goal class="of-row"><label>المقياس<select name="metric">${Object.entries(d.metrics).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label><label>الهدف<input name="target" type="number" min="0" step="1" required></label><button class="of-btn">احفظ الهدف</button></form></section>
+<section class="of-panel wide"><h3>الوكلاء</h3>${S.floor.map(e => `<div class="of-load"><span class="of-av sm">${esc(e.avatar)}</span><b>${esc(e.name)}</b><span class="of-muted">${esc(e.title)}</span>${paused[e.key] ? pill('موقوف تلقائيًا: ' + paused[e.key], 'bad') : ''}<label class="of-chk"><input type="checkbox" data-agent-toggle="${esc(e.key)}"${off.has(e.key) ? '' : ' checked'}> شغّال</label><button class="of-btn ghost" data-agent-run="${esc(e.key)}">dry-run</button></div>`).join('')}</section>
+<section class="of-panel wide"><h3>سجل الوكلاء</h3><div id="ofAgentOut"></div>${d.log.map(r => `<article class="of-task"><header><div class="of-tt"><h4>${esc(r.name)} · ${esc(r.run_date)} · ${esc(r.mode)}</h4><div class="of-muted">${esc(r.status)}${r.reason ? ' — ' + esc(r.reason) : ''} · ${r.steps} خطوات · $${Number(r.cost_usd).toFixed(4)}</div></div></header>${r.report ? `<p class="of-why">${esc(r.report)}</p>` : ''}${r.plan ? `<p class="of-muted">الخطة: ${esc(r.plan)}</p>` : ''}${r.calls.map(x => `<div class="of-hist">${pill(x.status, x.status === 'ok' ? 'r-safe' : x.status === 'error' || x.status === 'denied' ? 'bad' : 'st')} <b>${esc(x.tool)}</b> <span class="of-muted">${esc((x.result || '').slice(0, 140))}</span></div>`).join('')}</article>`).join('') || '<p class="of-empty">مفيش دورات لسه.</p>'}</section>`;
     }
 
     // ---------------------------------------------------------------- الأرضية
@@ -260,6 +332,9 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
             if (t.dataset.sceneMode) { sceneMode = t.dataset.sceneMode; return render(); }
             if (t.hasAttribute('data-quality')) { lowQ = !lowQ; return render(); }
             if (t.hasAttribute('data-meet-open')) { return meetBox(); }
+            if (t.hasAttribute('data-mic')) { if (!SR) { toast('المتصفح مابيدعمش الصوت: اكتب رسالتك', true); return; } listen(); return; }
+            if (t.dataset.agentRun) { const r = await act(() => api('/api/admin/office/agents/run', { employee: t.dataset.agentRun, dry: true }), 'خلصت الدورة'); if (r) root.querySelector('#ofAgentOut').innerHTML = `<div class="of-agenda"><b>${esc(r.status)}</b> ${esc(r.reason || '')}<ul>${r.calls.map(c => `<li>${esc(c.tool)}: ${esc(c.result)}</li>`).join('')}</ul>${esc(r.report || '')}</div>`; return; }
+            if (t.hasAttribute('data-brief')) { const b = await act(() => api('/api/admin/office/briefing')); if (b) { root.querySelector('#ofBriefOut').innerHTML = `<pre class="of-minutes">${esc(b.text)}</pre>`; speak(b.spoken, 'secretary'); } return; }
             if (t.hasAttribute('data-side-close')) { root.querySelector('#ofSide').hidden = true; return; }
             if (t.dataset.empDetail) { return empDetail(t.dataset.empDetail); }
             if (t.hasAttribute('data-run')) { const r = await act(() => api('/api/admin/office/run', {}), x => 'اتشغّل المكتب'); if (r) { await load(); } return; }
@@ -288,6 +363,9 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
         root.addEventListener('change', async ev => {
             const t = ev.target;
             if (t.hasAttribute('data-dept')) { deptF = t.value; return dash(); }
+            if (t.hasAttribute('data-hands')) { voice.hands = t.checked; if (t.checked) listen(); else { try { voice.rec && voice.rec.stop(); } catch (e) { /* */ } window.speechSynthesis && speechSynthesis.cancel(); setVState('idle'); } return; }
+            if (t.hasAttribute('data-textonly')) { voice.textOnly = t.checked; try { localStorage.setItem('of_text_only', t.checked ? '1' : '0'); } catch (e) { /* */ } if (t.checked) { window.speechSynthesis && speechSynthesis.cancel(); try { voice.rec && voice.rec.stop(); } catch (e) { /* */ } } return; }
+            if (t.dataset.agentToggle) { await act(() => api('/api/admin/office/agents/toggle', { employee: t.dataset.agentToggle, enabled: t.checked }), 'اتحدّث'); return; }
             if (t.dataset.devStatus) {
                 const st = t.value, body = { status: st };
                 if (st === 'shipped') { const c = prompt('رقم/اسم الـ commit الخاص بالإصلاح؟'); if (!c) { return eng(); } body.commit = c; }
@@ -297,7 +375,11 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
         window.addEventListener('pagehide', () => { if (scene) { scene.dispose(); scene = null; } });
         root.addEventListener('submit', async ev => {
             const f = ev.target;
+            if (f.hasAttribute('data-goal')) { ev.preventDefault(); const fd = new FormData(f); if (await act(() => api('/api/admin/office/goals', { metric: fd.get('metric'), target: +fd.get('target') }), 'اتحفظ الهدف')) { await load(); agents(); } return; }
             if (f.dataset.chat) {
+                ev.preventDefault(); const inp0 = f.querySelector('input'), m0 = inp0.value.trim(); if (m0) sendChat(m0, false); return;
+            }
+            if (false) {
                 ev.preventDefault(); const inp = f.querySelector('input'), msg = inp.value.trim(); if (!msg) return; inp.value = '';
                 const box = root.querySelector('#ofChat'); box.insertAdjacentHTML('beforeend', `<div class="of-msgb owner">${esc(msg)}</div>`);
                 const r = await act(() => api('/api/admin/office/chat/' + f.dataset.chat, { message: msg }));
@@ -307,7 +389,7 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
             if (f.hasAttribute('data-meeting')) {
                 ev.preventDefault(); const fd = new FormData(f), att = fd.getAll('att');
                 const r = await act(() => api('/api/admin/office/meetings', { title: fd.get('title'), attendees: att, question: fd.get('question'), action_items: String(fd.get('items') || '').split('\n').map(x => x.trim()).filter(Boolean) }), x => 'اتحفظ المحضر: ' + x.tasks + ' بند شغل');
-                if (r) { meetKeys = att.length ? att : S.floor.filter(e => e.enabled).map(e => e.key); if (scene) scene.setMeeting(meetKeys); root.querySelector('#ofMinutes').innerHTML = `<pre class="of-minutes">${esc(r.minutes)}</pre>`; }
+                if (r) { meetKeys = att.length ? att : S.floor.filter(e => e.enabled).map(e => e.key); if (scene) scene.setMeeting(meetKeys); root.querySelector('#ofMinutes').innerHTML = `<pre class="of-minutes">${esc(r.minutes)}</pre>`; speakMinutes(r.minutes); }
                 return;
             }
             if (f.hasAttribute('data-exp')) {

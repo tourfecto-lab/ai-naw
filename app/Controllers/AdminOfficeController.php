@@ -64,6 +64,7 @@ class AdminOfficeController extends Controller
             'statuses' => OfficeTaskEngine::STATUSES,
             'actions' => OfficeActions::catalog(),
             'dev_statuses' => OfficeDevQueue::STATUSES,
+            'voice' => ['premium' => OfficeVoice::premiumEnabled(), 'est_per_100_chars' => round(OfficeVoice::estimate(str_repeat('x', 100)), 4), 'monthly_cap' => (float) CostGuard::budget(OfficeVoice::PROVIDER)],
             'csrf_token' => Csrf::token(),
         ]);
     }
@@ -309,6 +310,94 @@ class AdminOfficeController extends Controller
             return $this->error('أرقام غلط أو التجربة اتقفلت', 422);
         }
         return $this->success(['conclusion' => OfficeExperiments::conclude($id)], 'اتسجّلت النتيجة');
+    }
+
+    /** GET /api/admin/office/agents - سجل الوكلاء + حالتهم + أهداف الشهر */
+    public function agents(array $params = []): array
+    {
+        if ($e = $this->read()) {
+            return $e;
+        }
+        return $this->success([
+            'log' => OfficeAgentRuntime::available() ? OfficeAgentRuntime::log(40, (string) $this->get('employee', '') ?: null) : [],
+            'paused' => OfficeAgentRuntime::paused(), 'disabled' => OfficeAgentRuntime::disabled(), 'ai_enabled' => OfficeCost::aiEnabled(),
+            'employee_cap' => OfficeAgentRuntime::employeeCap(), 'goals' => OfficeGoals::progress(), 'metrics' => OfficeGoals::METRICS,
+            'tools' => OfficeToolRegistry::describe(), 'csrf_token' => Csrf::token(),
+        ]);
+    }
+
+    /** POST /api/admin/office/agents/run {employee, dry} - دورة وكيل واحد (dry = يوري هيعمل إيه من غير ما ينفّذ) */
+    public function agentRun(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        $key = (string) $this->get('employee', '');
+        if (!OfficeStaff::exists($key)) {
+            return $this->error('الموظف مش موجود', 404);
+        }
+        return $this->success(OfficeAgentRuntime::cycle($key, (bool) $this->get('dry', true)), 'خلصت الدورة');
+    }
+
+    /** POST /api/admin/office/agents/toggle {employee, enabled} */
+    public function agentToggle(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        $key = (string) $this->get('employee', '');
+        if (!OfficeStaff::exists($key)) {
+            return $this->error('الموظف مش موجود', 404);
+        }
+        OfficeAgentRuntime::setEnabled($key, (bool) $this->get('enabled', false));
+        return $this->success(['disabled' => OfficeAgentRuntime::disabled(), 'paused' => OfficeAgentRuntime::paused()], 'اتحدّث');
+    }
+
+    /** POST /api/admin/office/goals {month, metric, target} */
+    public function goalSet(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        $ok = OfficeGoals::set((string) $this->get('month', date('Y-m')), (string) $this->get('metric', ''), (float) $this->get('target', -1));
+        return $ok ? $this->success(['goals' => OfficeGoals::progress()], 'اتحفظ الهدف') : $this->error('هدف غير صالح', 422);
+    }
+
+    /** GET /api/admin/office/briefing - ملخص الصباح من سكرتيرة المالك (مكتوب + منطوق) */
+    public function briefing(array $params = []): array
+    {
+        if ($e = $this->read()) {
+            return $e;
+        }
+        return $this->success(OfficeSecretaryDesk::briefing() + ['policies' => OfficePolicies::all(), 'csrf_token' => Csrf::token()]);
+    }
+
+    /** GET /api/admin/office/search?q= - بحث في المهام والمحادثات والمحاضر */
+    public function search(array $params = []): array
+    {
+        if ($e = $this->read()) {
+            return $e;
+        }
+        $q = trim((string) $this->get('q', ''));
+        if (mb_strlen($q) < 2) {
+            return $this->success(['tasks' => [], 'chat' => [], 'meetings' => []]);
+        }
+        $like = '%' . str_replace(['%', '_'], ['\\%', '\\_'], $q) . '%';
+        return $this->success([
+            'tasks' => OfficeStore::rows('SELECT id, employee_key, title, status FROM office_tasks WHERE title LIKE ? OR why LIKE ? ORDER BY id DESC LIMIT 15', [$like, $like]),
+            'chat' => OfficeStore::rows('SELECT employee_key, role, body, created_at FROM office_chat WHERE body LIKE ? ORDER BY id DESC LIMIT 15', [$like]),
+            'meetings' => OfficeStore::rows('SELECT id, title, created_at FROM office_meetings WHERE title LIKE ? OR minutes LIKE ? ORDER BY id DESC LIMIT 10', [$like, $like]),
+        ]);
+    }
+
+    /** POST /api/admin/office/voice/speak {text, voice} - الصوت المتقدّم (اختياري ومقفول افتراضيًا، CostGuard مزوّد office_voice) */
+    public function voiceSpeak(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        $r = OfficeVoice::premiumSpeak((string) $this->get('text', ''), (string) $this->get('voice', 'ar-EG'));
+        return $r['ok'] ? $this->success($r) : $this->error($r['message'], OfficeVoice::premiumEnabled() ? 429 : 403, ['estimate' => $r['estimate']]);
     }
 
     /** @param array<int,array<string,mixed>> $rows */

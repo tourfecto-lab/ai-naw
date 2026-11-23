@@ -753,6 +753,13 @@ $router->group('/api/admin', function ($router) {
     $router->post('/office/tasks/{id}/draft', 'AdminOfficeController', 'draft', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/office/employees/{key}', 'AdminOfficeController', 'employee', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/office/run', 'AdminOfficeController', 'run', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->get('/office/agents', 'AdminOfficeController', 'agents', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/agents/run', 'AdminOfficeController', 'agentRun', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/agents/toggle', 'AdminOfficeController', 'agentToggle', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/goals', 'AdminOfficeController', 'goalSet', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->get('/office/briefing', 'AdminOfficeController', 'briefing', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->get('/office/search', 'AdminOfficeController', 'search', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/voice/speak', 'AdminOfficeController', 'voiceSpeak', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/office/chat/{key}', 'AdminOfficeController', 'chatHistory', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/office/chat/{key}', 'AdminOfficeController', 'chat', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/office/agenda', 'AdminOfficeController', 'agenda', ['AuthMiddleware', 'AdminMiddleware']);

@@ -18,8 +18,7 @@ class OfficeChat
         if (!$emp) {
             return ['reply' => 'الموظف مش موجود.', 'intent' => 'error', 'ai' => false];
         }
-        $n = mb_strtolower($msg);
-        $n = strtr($n, ['أ' => 'ا', 'إ' => 'ا', 'آ' => 'ا', 'ة' => 'ه', 'ى' => 'ي']);
+        $n = OfficeText::normalize($msg);
         $id = preg_match('/#\s*(\d+)/', $n, $m) ? (int) $m[1] : 0;
         if ($n === '') {
             return ['reply' => 'اكتب سؤالك أو أمرك.', 'intent' => 'empty', 'ai' => false];
@@ -27,16 +26,22 @@ class OfficeChat
         if (!$emp['enabled']) {
             return ['reply' => $emp['name'] . ' موقوف دلوقتي (إجازة). فعّله من تفاصيله لو عايزه يشتغل.', 'intent' => 'paused', 'ai' => false];
         }
-        if (preg_match('/وافق.*(امنه|آمنه|safe)|اعتمد.*(امنه|safe)|approve.*safe/u', $n)) {
+        if ($key === 'secretary' && ($sec = self::secretary($n, $msg, $actorId)) !== null) {
+            return $sec;
+        }
+        if (preg_match('/وافق.*(امنه|safe|الكل|كله|كلهم)|اعتمد.*(الكل|امنه|كله)|approve.*(safe|all)/u', $n)) {
             return self::approveSafe($emp, $actorId);
+        }
+        if (preg_match('/(^|\s)(اجل|اجلها|اجله|بعدين|postpone)(\s|$)|خليه بكره/u', $n)) {
+            return self::postpone($emp, $id, $actorId);
         }
         if ($id > 0 && preg_match('/اولويه|اولوية|prioriti|عاجل|urgent/u', $n)) {
             return self::prioritize($emp, $id, $actorId);
         }
-        if (preg_match('/ليه|لماذا|why|سبب/u', $n)) {
+        if (preg_match('/(^|\s)(ليه|لماذا|why)(\s|$)|سبب/u', $n)) {
             return self::why($emp, $id);
         }
-        if (preg_match('/شغال علي|بتشتغل|بتعمل ايه|مهامك|عندك ايه|عندك كام|working on|your tasks|status|حالتك/u', $n)) {
+        if (preg_match('/شغال عليه|شغال علي|بتشتغل|بتعمل ايه|عامل ايه|عامله ايه|ايه اخبار|ايه الاخبار|اخبارك|مهامك|عندك ايه|عندك كام|working on|your tasks|status|حالتك/u', $n)) {
             return self::status($emp);
         }
         if (preg_match('/انجاز|عملت ايه|خلصت|done today|achiev/u', $n)) {
@@ -65,6 +70,7 @@ class OfficeChat
     public static function chat(string $key, string $message, int $actorId): array
     {
         $r = self::answer($key, $message, $actorId);
+        $r['spoken_reply'] = OfficeVoice::spoken($r['reply']);
         if (OfficeStore::available() && OfficeStore::tableExists('office_chat') && OfficeStaff::exists($key) && trim($message) !== '') {
             try {
                 $db = Database::getInstance();
@@ -81,6 +87,51 @@ class OfficeChat
     public static function history(string $key, int $limit = 40): array
     {
         return array_reverse(OfficeStore::rows('SELECT role, body, meta, created_at FROM office_chat WHERE employee_key = ? ORDER BY id DESC LIMIT ' . max(1, min(100, $limit)), [$key]));
+    }
+
+    private static function postpone(array $emp, int $id, int $actorId): array
+    {
+        $t = $id > 0 ? OfficeTaskEngine::get($id) : OfficeTaskEngine::get((int) OfficeStore::value("SELECT id FROM office_tasks WHERE employee_key = ? AND status IN ('new','in_progress','waiting_approval') ORDER BY id DESC LIMIT 1", [$emp['key']]));
+        if (!$t || $t['employee_key'] !== $emp['key'] || !in_array($t['status'], OfficeTaskEngine::OPEN, true)) {
+            return ['reply' => 'مالقيتش مهمة مفتوحة عندي أأجّلها. اكتب رقمها زي "أجّل #12".', 'intent' => 'postpone', 'ai' => false];
+        }
+        $base = max(OfficeStore::now(), $t['due_at'] ? strtotime((string) $t['due_at']) : 0);
+        Database::getInstance()->query('UPDATE office_tasks SET due_at = ?, updated_at = NOW() WHERE id = ?', [date('Y-m-d H:i:s', $base + 86400), $t['id']]);
+        OfficeTaskEngine::log($t['id'], $actorId, 'postponed', 'اتأجلت يوم بطلب المالك');
+        return ['reply' => 'تمام، أجّلت المهمة #' . $t['id'] . ' يوم.', 'intent' => 'postpone', 'ai' => false];
+    }
+
+    /** نوايا سكرتيرة المالك: ملخص، تذكير، توجيه، سياسات. */
+    private static function secretary(string $n, string $msg, int $actorId): ?array
+    {
+        if (preg_match('/صباح الخير|ملخص|اخبار النهارده|احوال النهارده|briefing/u', $n)) {
+            $b = OfficeSecretaryDesk::briefing();
+            return ['reply' => $b['text'], 'intent' => 'briefing', 'ai' => false];
+        }
+        if (preg_match('/(ذكرني|فكرني)\s+(ب|بان|ان)?\s*(.+)/u', $n, $m)) {
+            $text = trim($m[3]);
+            $due = null;
+            if (preg_match('/(النهارده|انهارده)/u', $text)) {
+                $due = OfficeStore::now() + 3600;
+                $text = trim(preg_replace('/(النهارده|انهارده)/u', '', $text));
+            }
+            OfficeSecretaryDesk::remind($text, $due);
+            return ['reply' => 'حاضر، هفكّرك بـ ' . $text . ($due ? ' النهارده.' : ' بكره الصبح.'), 'intent' => 'remind', 'ai' => false];
+        }
+        if (preg_match('/^(اطلبلي|كلملي|خلي|قول ل|قولي ل)\s*(.+?)\s*(يشوف|يعمل|يراجع|يتابع|يجهز|يبعت)?\s*(.*)$/u', $n, $m)) {
+            $k = OfficeSecretaryDesk::findEmployee($m[2] . ' ' . $m[4]);
+            if ($k) {
+                $what = trim(($m[3] ?? '') . ' ' . $m[4]) ?: trim($m[2]);
+                $e = OfficeStaff::get($k);
+                $id = OfficeSecretaryDesk::dispatch($k, $msg, $actorId);
+                return ['reply' => $id ? 'تمام، بعتّ طلبك لـ ' . $e['name'] . ' (' . $e['title'] . ') كمهمة عاجلة #' . $id . '، وهبلّغك لما تتقفل.' : 'الطلب ده مبعوت لـ ' . $e['name'] . ' النهارده قبل كده.', 'intent' => 'dispatch', 'ai' => false];
+            }
+        }
+        if (preg_match('/(متبعتش|ممنوع|الحد اليومي|حد يومي|افتكر|تذكري ان|خلي بالك)/u', $n)) {
+            OfficePolicies::add($msg);
+            return ['reply' => 'سجّلتها كسياسة دايمة وهتتطبّق على الإجراءات الخارجية: "' . mb_substr($msg, 0, 120) . '".', 'intent' => 'policy', 'ai' => false];
+        }
+        return null;
     }
 
     private static function openTasks(string $key, int $limit = 6): array
