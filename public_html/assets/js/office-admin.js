@@ -106,6 +106,9 @@ ${list.map(e => `<div class="of-load" data-emp="${esc(e.key)}"><span class="of-a
         } catch (e) { host.innerHTML = '<p class="of-empty">تعذر تحميل المشهد. استخدم تبويب "الموظفين".</p>'; }
     }
     async function openSide(key) {
+        // Switching employees must end the old session, never carry the microphone over.
+        voice.hands = false;
+        stopListening();
         chatKey = key;
         const e = S.floor.find(x => x.key === key), side = root.querySelector('#ofSide'); if (!e || !side) return;
         const sc = S.scores[key] || {};
@@ -115,7 +118,7 @@ ${list.map(e => `<div class="of-load" data-emp="${esc(e.key)}"><span class="of-a
 <div class="of-kpis"><div><b>${e.open}</b><span>مفتوحة</span></div><div><b>${e.today_done}</b><span>اتقفل</span></div><div><b>${sc.score == null ? '—' : sc.score + '%'}</b><span>درجة</span></div></div>
 <button class="of-btn ghost" data-emp-detail="${esc(key)}">إعدادات الموظف</button><h4>مهام اليوم</h4><div id="ofSideTasks">…</div>
 <h4>اتكلم معاه</h4><div class="of-chat-mode"><button type="button" class="of-btn ${S.cost && S.cost.chat_enabled ? "primary" : ""}" data-chat-ai-toggle="${S.cost && S.cost.chat_enabled ? 0 : 1}">${S.cost && S.cost.chat_enabled ? "✨ المحادثة الذكية شغالة" : "✨ فعّل محادثة ذكية"}</button><span class="of-muted">محادثة طبيعية بسياق الأسئلة السابقة، مع سقف تكلفة المكتب. تشغيل الشات مش بيشغّل تنفيذ المهام تلقائيًا.</span></div><div id="ofChat" class="of-chat"></div>
-<div class="of-voice"><button type="button" class="of-btn of-mic-btn" data-mic aria-pressed="false" title="اضغط وتكلم مع الموظف">🎤 اتكلم مع الموظف</button><label class="of-voice-label">صوت الموظف <select class="of-sel" data-employee-voice></select></label><button type="button" class="of-btn" data-voice-preview>🔊 جرّب صوت الموظف</button><label class="of-chk"><input type="checkbox" data-hands> محادثة مفتوحة</label><label class="of-chk"><input type="checkbox" data-textonly${voice.textOnly ? ' checked' : ''}> نص فقط</label><span id="ofVState" class="of-muted" role="status">اضغط الميكروفون للتحدث</span></div><p class="of-muted">${SR ? 'الصوت بيتعالج في متصفحك (مفيش تسجيل بيتخزّن عندنا). تنبيه: متصفح Chrome ممكن يبعت الصوت لخدمة جوجل للتعرّف عليه.' : 'متصفحك مابيدعمش التعرّف على الصوت: اكتب رسالتك.'}</p>
+<div class="of-voice"><button type="button" class="of-btn of-mic-btn" data-mic aria-pressed="false" title="اضغط وتكلم مع الموظف">🎤 اتكلم مع الموظف</button><label class="of-voice-label">صوت الموظف <select class="of-sel" data-employee-voice></select></label><button type="button" class="of-btn" data-voice-preview>🔊 جرّب صوت الموظف</button><label class="of-chk"><input type="checkbox" data-hands${voice.hands ? ' checked' : ''}> محادثة مفتوحة</label><label class="of-chk"><input type="checkbox" data-textonly${voice.textOnly ? ' checked' : ''}> نص فقط</label><span id="ofVState" class="of-muted" role="status">اضغط الميكروفون للتحدث</span></div><p class="of-muted">${SR ? 'الصوت بيتعالج في متصفحك (مفيش تسجيل بيتخزّن عندنا). تنبيه: متصفح Chrome ممكن يبعت الصوت لخدمة جوجل للتعرّف عليه.' : 'متصفحك مابيدعمش التعرّف على الصوت: اكتب رسالتك.'}</p>
 <form data-chat="${esc(key)}" class="of-chatform"><textarea name="message" rows="2" maxlength="3000" placeholder="اتكلم معاه بحرية... اسأله، ناقشه، أو اطلب منه يشرحلك أي حاجة"></textarea><button class="of-btn primary">ابعت</button></form>`;
         populateVoicePicker(key);
         const [tk, ch] = await Promise.all([act(() => api('/api/admin/office/tasks?status=open&employee=' + encodeURIComponent(key))), act(() => api('/api/admin/office/chat/' + encodeURIComponent(key)))]);
@@ -191,24 +194,48 @@ ${f.weakest ? `<p class="of-sum">أضعف مرحلة: <b>${esc(f.weakest.label)}
     }
     function setVState(st) {
         voice.state = st;
-        const label = { idle: 'اضغط الميكروفون للتحدث', listening: '🔴 بسمعك… اتكلم دلوقتي', thinking: '💭 بستنى الرد…', speaking: '🔊 الموظف بيتكلم…' }[st] || '';
+        const label = { idle: voice.hands ? '🟢 المحادثة المفتوحة جاهزة — اضغط الميكروفون لو الاستماع وقف' : 'اضغط الميكروفون للتحدث', listening: '🔴 بسمعك… اتكلم دلوقتي', thinking: '💭 بستنى الرد…', speaking: '🔊 الموظف بيتكلم…' }[st] || '';
         const el = root.querySelector('#ofVState'); if (el) el.textContent = label;
         root.querySelectorAll('[data-mic], [data-meeting-mic]').forEach(b => { b.classList.toggle('of-mic-live', st === 'listening'); b.setAttribute('aria-pressed', st === 'listening' ? 'true' : 'false'); });
     }
+    function resumeOpenConversation(key) {
+        if (!voice.hands || voice.textOnly || chatKey !== key || chatSending || !root.querySelector('#ofSide form[data-chat]')) return;
+        // Some Android browsers disallow programmatic restart even after permission.
+        // In that case listen() displays a specific error and stops the automatic loop.
+        if (!listen('chat')) {
+            voice.hands = false;
+            root.querySelectorAll('[data-hands]').forEach(c => { c.checked = false; });
+            setVState('idle');
+            toast('المتصفح منع استكمال المحادثة تلقائيًا. اضغط «اتكلم مع الموظف» علشان تكمل.', true);
+        }
+    }
     function speak(text, key, done, inMeeting = false) {
-        if (voice.textOnly || !window.speechSynthesis || !text) { if (done) done(); return; }
+        const conversationKey = key;
+        if (voice.textOnly || !window.speechSynthesis || !text) {
+            if (done) done();
+            else if (!inMeeting) resumeOpenConversation(conversationKey);
+            return;
+        }
         if (!inMeeting) speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(text), p = pickVoice(key || 'x');
         u.lang = p.v ? p.v.lang : 'ar-EG'; if (p.v) u.voice = p.v; u.pitch = p.pitch; u.rate = p.rate;
-        let finished = false;
-        u.onstart = () => { voice.speaking = true; setVState('speaking'); };
-        const finish = () => { if (finished) return; finished = true; voice.speaking = false; setVState('idle'); if (done) done(); else if (voice.hands && !inMeeting && chatKey && root.querySelector('#ofSide form[data-chat]')) {
-                // The user may tap again to speak. Browsers restrict auto-start without a gesture.
-                toast('سمعت رد الموظف. اضغط «اتكلم مع الموظف» عشان ترد عليه.');
-            } };
+        let finished = false, started = false;
+        u.onstart = () => { started = true; voice.speaking = true; setVState('speaking'); };
+        const finish = () => {
+            if (finished) return;
+            finished = true;
+            voice.speaking = false;
+            setVState('idle');
+            if (done) done();
+            else if (!inMeeting) resumeOpenConversation(conversationKey);
+        };
         u.onend = finish;
-        u.onerror = finish;
-        speechSynthesis.speak(u);
+        u.onerror = e => {
+            if (!started) toast('المتصفح مش قادر يشغّل الصوت دلوقتي. تقدر تقرأ الرد وتكمل من زر الميكروفون.', true);
+            finish();
+        };
+        try { speechSynthesis.speak(u); }
+        catch (e) { toast('فشل تشغيل صوت الموظف: ' + (e.message || e), true); finish(); }
     }
     // One-shot push-to-talk works for staff chat AND meeting questions (no chatKey required).
     // SpeechRecognition is optional: provide explicit browser/permission feedback and keyboard fallback.
@@ -259,6 +286,11 @@ ${f.weakest ? `<p class="of-sum">أضعف مرحلة: <b>${esc(f.weakest.label)}
         };
         rec.onerror = ev => {
             hadError = true;
+            // No endless retry on permission, network or recognition failures.
+            if (target === 'chat' && voice.hands) {
+                voice.hands = false;
+                root.querySelectorAll('[data-hands]').forEach(c => { c.checked = false; });
+            }
             const errors = {
                 'not-allowed': 'صلاحية الميكروفون مرفوضة. من علامة الإعدادات بجوار عنوان الموقع في Chrome، اسمح بالميكروفون وأعد المحاولة.',
                 'service-not-allowed': 'خدمة التعرف على الكلام مش مسموحة للمتصفح ده. استخدم ميكروفون الكيبورد أو Chrome.',
@@ -280,9 +312,13 @@ ${f.weakest ? `<p class="of-sum">أضعف مرحلة: <b>${esc(f.weakest.label)}
             putText();
             setVState('idle');
             if (target === 'chat' && finalText.trim() && !hadError && chatKey && !chatSending) {
-                // Staff push-to-talk sends the complete recognized phrase; meeting mode
-                // keeps it in the topic box until the owner explicitly starts the meeting.
+                // Open conversation takes another turn after the employee finishes speaking.
                 sendChat(inp.value, true);
+            } else if (target === 'chat' && voice.hands && !hadError && !finalText.trim()) {
+                // Don't loop forever if the user was silent.
+                voice.hands = false;
+                root.querySelectorAll('[data-hands]').forEach(c => { c.checked = false; });
+                toast('ماسمعتش كلام، المحادثة اتوقفت. اضغط الميكروفون علشان تبدأ تاني.');
             } else if (finalText.trim() && target !== 'chat') {
                 toast('سمعت كلامك وكتبته في موضوع الاجتماع. اضغط «ابدأ الاجتماع» لإرساله.');
             }
@@ -498,7 +534,7 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
                 return;
             }
             if (t.hasAttribute('data-start-meeting')) { tab = 'office'; render(); return meetBox(); }
-            if (t.dataset.tab) { tab = t.dataset.tab; return render(); }
+            if (t.dataset.tab) { voice.hands = false; stopListening(); tab = t.dataset.tab; return render(); }
             if (t.hasAttribute('data-ai')) { await act(() => api('/api/admin/office/ai', { enabled: t.dataset.ai === '1' }), r => r.cost.ai_enabled ? 'اتفعّل ذكاء المكتب' : 'اتقفل ذكاء المكتب'); await load(); return; }
             if (t.hasAttribute('data-chat-ai-toggle')) {
                 const enabled = t.dataset.chatAiToggle === '1';
@@ -532,7 +568,7 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
             if (t.hasAttribute('data-meeting-mic')) { listen(t.dataset.meetingMic); return; }
             if (t.dataset.agentRun) { const r = await act(() => api('/api/admin/office/agents/run', { employee: t.dataset.agentRun, dry: true }), 'خلصت الدورة'); if (r) root.querySelector('#ofAgentOut').innerHTML = `<div class="of-agenda"><b>${esc(r.status)}</b> ${esc(r.reason || '')}<ul>${r.calls.map(c => `<li>${esc(c.tool)}: ${esc(c.result)}</li>`).join('')}</ul>${esc(r.report || '')}</div>`; return; }
             if (t.hasAttribute('data-brief')) { const b = await act(() => api('/api/admin/office/briefing')); if (b) { root.querySelector('#ofBriefOut').innerHTML = `<pre class="of-minutes">${esc(b.text)}</pre>`; speak(b.spoken, 'secretary'); } return; }
-            if (t.hasAttribute('data-side-close')) { root.querySelector('#ofSide').hidden = true; return; }
+            if (t.hasAttribute('data-side-close')) { voice.hands = false; stopListening(); if (window.speechSynthesis) speechSynthesis.cancel(); root.querySelector('#ofSide').hidden = true; return; }
             if (t.dataset.empDetail) { return empDetail(t.dataset.empDetail); }
             if (t.hasAttribute('data-run')) { const r = await act(() => api('/api/admin/office/run', {}), x => 'اتشغّل المكتب'); if (r) { await load(); } return; }
             if (t.dataset.runEmp) { await act(() => api('/api/admin/office/run', { employee: t.dataset.runEmp }), 'اتشغّل'); return load(); }
@@ -566,13 +602,23 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
             }
             if (t.hasAttribute('data-dept')) { deptF = t.value; return dash(); }
             if (t.hasAttribute('data-hands')) {
-                voice.hands = t.checked;
                 if (t.checked) {
-                    toast('المحادثة المفتوحة بتستخدم التعرف على الصوت المتاح في المتصفح، واضغط زر «اتكلم مع الموظف» عشان تبدأ أول رسالة.');
-                } else { stopListening(); window.speechSynthesis && speechSynthesis.cancel(); }
+                    voice.hands = true;
+                    if (!listen('chat')) {
+                        voice.hands = false;
+                        t.checked = false;
+                        setVState('idle');
+                    }
+                } else {
+                    voice.hands = false;
+                    stopListening();
+                    if (window.speechSynthesis) speechSynthesis.cancel();
+                    voice.speaking = false;
+                    setVState('idle');
+                }
                 return;
             }
-            if (t.hasAttribute('data-textonly')) { voice.textOnly = t.checked; try { localStorage.setItem('of_text_only', t.checked ? '1' : '0'); } catch (e) { /* */ } if (t.checked) { window.speechSynthesis && speechSynthesis.cancel(); try { voice.rec && voice.rec.stop(); } catch (e) { /* */ } } return; }
+            if (t.hasAttribute('data-textonly')) { if (t.checked) { voice.hands = false; root.querySelectorAll('[data-hands]').forEach(c => { c.checked = false; }); } voice.textOnly = t.checked; try { localStorage.setItem('of_text_only', t.checked ? '1' : '0'); } catch (e) { /* */ } if (t.checked) { window.speechSynthesis && speechSynthesis.cancel(); try { voice.rec && voice.rec.stop(); } catch (e) { /* */ } } return; }
             if (t.dataset.agentToggle) { await act(() => api('/api/admin/office/agents/toggle', { employee: t.dataset.agentToggle, enabled: t.checked }), 'اتحدّث'); return; }
             if (t.dataset.devStatus) {
                 const st = t.value, body = { status: st };
