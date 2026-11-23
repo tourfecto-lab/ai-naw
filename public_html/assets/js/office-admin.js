@@ -113,10 +113,11 @@ ${list.map(e => `<div class="of-load" data-emp="${esc(e.key)}"><span class="of-a
 <p class="of-resp">${esc(e.responsibilities).replace(/\n/g, '<br>')}</p>
 <div class="of-kpis"><div><b>${e.open}</b><span>مفتوحة</span></div><div><b>${e.today_done}</b><span>اتقفل</span></div><div><b>${sc.score == null ? '—' : sc.score + '%'}</b><span>درجة</span></div></div>
 <button class="of-btn ghost" data-emp-detail="${esc(key)}">إعدادات الموظف</button><h4>مهام اليوم</h4><div id="ofSideTasks">…</div>
-<h4>اتكلم معاه</h4><div id="ofChat" class="of-chat"></div>
+<h4>اتكلم معاه</h4><div class="of-chat-mode"><button type="button" class="of-btn ${S.cost && S.cost.chat_enabled ? "primary" : ""}" data-chat-ai-toggle="${S.cost && S.cost.chat_enabled ? 0 : 1}">${S.cost && S.cost.chat_enabled ? "✨ المحادثة الذكية شغالة" : "✨ فعّل محادثة ذكية"}</button><span class="of-muted">محادثة طبيعية بسياق الأسئلة السابقة، مع سقف تكلفة المكتب. تشغيل الشات مش بيشغّل تنفيذ المهام تلقائيًا.</span></div><div id="ofChat" class="of-chat"></div>
 <div class="of-voice"><button type="button" class="of-btn" data-mic title="اضغط وكلّم">🎤</button><label class="of-chk"><input type="checkbox" data-hands> محادثة مفتوحة</label><label class="of-chk"><input type="checkbox" data-textonly${voice.textOnly ? ' checked' : ''}> نص فقط</label><span id="ofVState" class="of-muted"></span></div><p class="of-muted">${SR ? 'الصوت بيتعالج في متصفحك (مفيش تسجيل بيتخزّن عندنا). تنبيه: متصفح Chrome ممكن يبعت الصوت لخدمة جوجل للتعرّف عليه.' : 'متصفحك مابيدعمش التعرّف على الصوت: اكتب رسالتك.'}</p>
-<form data-chat="${esc(key)}" class="of-chatform"><input name="message" maxlength="600" placeholder="مثلًا: بتشتغل على إيه؟ · ليه #12؟ · أولوية #12 · وافق على المهام الآمنة" autocomplete="off"><button class="of-btn primary">ابعت</button></form>`;
+<form data-chat="${esc(key)}" class="of-chatform"><input name="message" maxlength="600" placeholder="اسأله براحتك: إيه فايدة ده؟ طب إيه الحل؟ نعمل إيه بعد كده؟" autocomplete="off"><button class="of-btn primary">ابعت</button></form>`;
         const [tk, ch] = await Promise.all([act(() => api('/api/admin/office/tasks?status=open&employee=' + encodeURIComponent(key))), act(() => api('/api/admin/office/chat/' + encodeURIComponent(key)))]);
+        if (chatKey !== key) return;
         const tb = side.querySelector('#ofSideTasks'); if (tb) tb.innerHTML = tk && tk.tasks.length ? tk.tasks.slice(0, 6).map(t => `<div class="of-hist">${pill(t.status_label, 'st')} <span>#${t.id} ${esc(t.title)}</span></div>`).join('') : '<p class="of-empty">مفيش مهام.</p>';
         const cb = side.querySelector('#ofChat'); if (cb && ch) { cb.innerHTML = ch.messages.map(m => `<div class="of-msgb ${m.role}">${esc(m.body).replace(/\n/g, '<br>')}</div>`).join(''); cb.scrollTop = cb.scrollHeight; }
     }
@@ -195,16 +196,35 @@ ${f.weakest ? `<p class="of-sum">أضعف مرحلة: <b>${esc(f.weakest.label)}
         rec.onend = () => { if (voice.state === 'listening' && !finalText) setVState('idle'); };
         try { rec.start(); setVState('listening'); return true; } catch (e) { return false; }
     }
+    let chatSending = false;
     async function sendChat(msg, fromVoice) {
-        const box = root.querySelector('#ofChat'); if (!box || !chatKey) return;
+        const activeKey = chatKey, box = root.querySelector('#ofChat');
+        if (!box || !activeKey || chatSending || !msg.trim()) return;
+        chatSending = true;
         box.insertAdjacentHTML('beforeend', `<div class="of-msgb owner">${esc(msg)}</div>`);
-        const inp = root.querySelector('#ofSide form[data-chat] input'); if (inp) inp.value = '';
+        box.scrollTop = box.scrollHeight;
+        const form = root.querySelector('#ofSide form[data-chat]'), inp = form && form.querySelector('input');
+        const send = form && form.querySelector('button');
+        if (inp) { inp.value = ''; inp.disabled = true; }
+        if (send) send.disabled = true;
         setVState('thinking');
-        const r = await act(() => api('/api/admin/office/chat/' + chatKey, { message: msg }));
-        if (!r) { setVState('idle'); return; }
-        box.insertAdjacentHTML('beforeend', `<div class="of-msgb employee">${esc(r.reply).replace(/\n/g, '<br>')}</div>`); box.scrollTop = box.scrollHeight;
-        if (['prioritize', 'approve_safe', 'postpone', 'dispatch', 'policy', 'remind'].includes(r.intent)) load();
-        if (fromVoice || voice.hands) speak(r.spoken_reply || r.reply, chatKey); else setVState('idle');
+        try {
+            const r = await act(() => api('/api/admin/office/chat/' + encodeURIComponent(activeKey), { message: msg }));
+            if (chatKey !== activeKey || !box.isConnected) return;
+            if (!r) {
+                box.insertAdjacentHTML('beforeend', '<div class="of-msgb employee">حصلت مشكلة في الاتصال. جرّب تاني.</div>');
+                return;
+            }
+            box.insertAdjacentHTML('beforeend', `<div class="of-msgb employee">${esc(r.reply).replace(/\n/g, '<br>')}</div>`);
+            box.scrollTop = box.scrollHeight;
+            if (['prioritize', 'approve_safe', 'postpone', 'dispatch', 'policy', 'remind'].includes(r.intent)) load();
+            if (fromVoice || voice.hands) speak(r.spoken_reply || r.reply, activeKey);
+        } finally {
+            chatSending = false;
+            if (inp && inp.isConnected) inp.disabled = false;
+            if (send && send.isConnected) send.disabled = false;
+            if (!voice.speaking) setVState('idle');
+        }
     }
 
     /** الاجتماع بالصوت: كل موظف بيرد بالدور بصوت مختلف (نبرة/سرعة حسب مفتاحه) */
@@ -328,6 +348,17 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
             const t = ev.target.closest('button,article,a'); if (!t) return;
             if (t.dataset.tab) { tab = t.dataset.tab; return render(); }
             if (t.hasAttribute('data-ai')) { await act(() => api('/api/admin/office/ai', { enabled: t.dataset.ai === '1' }), r => r.cost.ai_enabled ? 'اتفعّل ذكاء المكتب' : 'اتقفل ذكاء المكتب'); await load(); return; }
+            if (t.hasAttribute('data-chat-ai-toggle')) {
+                const enabled = t.dataset.chatAiToggle === '1';
+                const r = await act(() => api('/api/admin/office/chat-ai', { enabled }), x => x.cost.chat_enabled ? 'المحادثة الذكية جاهزة' : 'المحادثة الذكية اتقفلت');
+                if (r) {
+                    S.cost = r.cost;
+                    t.dataset.chatAiToggle = enabled ? '0' : '1';
+                    t.classList.toggle('primary', enabled);
+                    t.textContent = enabled ? '✨ المحادثة الذكية شغالة' : '✨ فعّل محادثة ذكية';
+                }
+                return;
+            }
             if (t.hasAttribute('data-qa-run')) { await act(() => api('/api/admin/office/qa/run', {}), 'اتشغّلت الجولة'); await load(); return; }
             if (t.dataset.sceneMode) { sceneMode = t.dataset.sceneMode; return render(); }
             if (t.hasAttribute('data-quality')) { lowQ = !lowQ; return render(); }
