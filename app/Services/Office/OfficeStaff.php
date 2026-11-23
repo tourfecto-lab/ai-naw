@@ -19,32 +19,43 @@ class OfficeStaff
     /** @var array<string,array>|null */
     private static $overrides = null;
 
+    public const DEPTS = [
+        'mgmt' => 'الإدارة', 'growth' => 'النمو والتسويق', 'service' => 'خدمة العملاء والنجاح', 'product' => 'المنتج والخدمات',
+        'finance' => 'المالية والفواتير', 'eng' => 'الهندسة والتشغيل', 'qa' => 'جودة الخدمات', 'people' => 'الموارد البشرية',
+    ];
+
     /** @return array<string,array<string,mixed>> */
     public static function roster(): array
     {
+        return self::core() + OfficeRules::roster();
+    }
+
+    /** @return array<string,array<string,mixed>> */
+    private static function core(): array
+    {
         return [
-            'seo' => ['class' => 'OfficeSeoSpecialist', 'name' => 'سلمى', 'title' => 'أخصائي السيو', 'avatar' => '🔎',
+            'seo' => ['dept' => 'growth', 'class' => 'OfficeSeoSpecialist', 'name' => 'سلمى', 'title' => 'أخصائي السيو', 'avatar' => '🔎',
                 'responsibilities' => "تتابع مقالات السيو اللي فشل توليدها أو واقفة من غير نشر، وتقترح إعادة المحاولة.\nمصدر بياناتها: seo_content_items.",
                 'from' => 8, 'to' => 22, 'autonomy' => self::APPROVAL, 'quota' => 8],
-            'support' => ['class' => 'OfficeSupportAgent', 'name' => 'مريم', 'title' => 'مسؤول خدمة العملاء', 'avatar' => '🎧',
+            'support' => ['dept' => 'service', 'class' => 'OfficeSupportAgent', 'name' => 'مريم', 'title' => 'مسؤول خدمة العملاء', 'avatar' => '🎧',
                 'responsibilities' => "تلاقي تذاكر الدعم اللي العميل منتظر ردها، والعملاء اللي اتعطلوا في الانضمام وماعملوش أي موقع.\nمصدر بياناتها: support_tickets, users, websites.",
                 'from' => 8, 'to' => 23, 'autonomy' => self::APPROVAL, 'quota' => 12],
-            'sales' => ['class' => 'OfficeSalesManager', 'name' => 'كريم', 'title' => 'مدير المبيعات والتواصل', 'avatar' => '📣',
+            'sales' => ['dept' => 'growth', 'class' => 'OfficeSalesManager', 'name' => 'كريم', 'title' => 'مدير المبيعات والتواصل', 'avatar' => '📣',
                 'responsibilities' => "يجهّز دفعات الشركات اللي مستنية موافقة التواصل، ويفكّرك بالمتابعات المتأخرة والردود والشركات اللي فتحت التقرير.\nمصدر بياناته: platform_leads (مكتب التواصل).",
                 'from' => 9, 'to' => 21, 'autonomy' => self::APPROVAL, 'quota' => 10],
-            'success' => ['class' => 'OfficeSuccessManager', 'name' => 'نور', 'title' => 'مدير النجاح والتفعيل', 'avatar' => '🌱',
+            'success' => ['dept' => 'service', 'class' => 'OfficeSuccessManager', 'name' => 'نور', 'title' => 'مدير النجاح والتفعيل', 'avatar' => '🌱',
                 'responsibilities' => "تتابع التجارب اللي بتخلص، والعملاء اللي بطلوا يدخلوا، وإيميلات التفعيل المستحقة.\nمصدر بياناتها: subscriptions, users, activation_emails.",
                 'from' => 9, 'to' => 21, 'autonomy' => self::APPROVAL, 'quota' => 10],
-            'accountant' => ['class' => 'OfficeAccountant', 'name' => 'هالة', 'title' => 'المحاسب', 'avatar' => '🧾',
+            'accountant' => ['dept' => 'finance', 'class' => 'OfficeAccountant', 'name' => 'هالة', 'title' => 'المحاسب', 'avatar' => '🧾',
                 'responsibilities' => "تراجع الاشتراكات المتأخرة في الدفع، الفواتير المعلقة والفاشلة، وتكلفة المنصة مقابل الميزانية.\nمصدر بياناتها: subscriptions, invoices, تقرير التكلفة (CostReport).",
                 'from' => 9, 'to' => 18, 'autonomy' => self::SUGGEST, 'quota' => 8],
-            'engineer' => ['class' => 'OfficeQaEngineer', 'name' => 'يوسف', 'title' => 'مهندس الجودة والمراقبة', 'avatar' => '🛠️',
+            'engineer' => ['dept' => 'eng', 'class' => 'OfficeQaEngineer', 'name' => 'يوسف', 'title' => 'مهندس الجودة والمراقبة', 'avatar' => '🛠️',
                 'responsibilities' => "يراقب صحة المنصة: أخطاء جديدة، كرونات واقفة، فشل البريد، وتحديثات قاعدة بيانات معلّقة.\nمصدره: تقرير صحة المنصة (PlatformHealthService).",
                 'from' => 0, 'to' => 24, 'autonomy' => self::LIMITS, 'quota' => 15],
-            'content' => ['class' => 'OfficeContentManager', 'name' => 'ياسمين', 'title' => 'مدير المحتوى', 'avatar' => '✍️',
+            'content' => ['dept' => 'growth', 'class' => 'OfficeContentManager', 'name' => 'ياسمين', 'title' => 'مدير المحتوى', 'avatar' => '✍️',
                 'responsibilities' => "تتابع المدونة (مسودات محتاجة مراجعة، فجوات النشر) ومنشورات السوشيال اللي فشلت.\nمصدرها: blog_posts, social_posts (قراءة فقط).",
                 'from' => 9, 'to' => 20, 'autonomy' => self::APPROVAL, 'quota' => 6],
-            'security' => ['class' => 'OfficeSecurityOfficer', 'name' => 'عمر', 'title' => 'مسؤول الأمان', 'avatar' => '🛡️',
+            'security' => ['dept' => 'eng', 'class' => 'OfficeSecurityOfficer', 'name' => 'عمر', 'title' => 'مسؤول الأمان', 'avatar' => '🛡️',
                 'responsibilities' => "يراجع حسابات الأدمن من غير تحقق بخطوتين، محاولات الدخول المشبوهة، ومراجعة الأدوار الدورية.\nمصدره: users, login_history, AdminRoleReview.",
                 'from' => 0, 'to' => 24, 'autonomy' => self::SUGGEST, 'quota' => 8],
         ];
@@ -85,6 +96,8 @@ class OfficeStaff
         return [
             'key' => $key,
             'class' => $r['class'],
+            'dept' => (string) ($r['dept'] ?? 'mgmt'),
+            'dept_label' => self::DEPTS[$r['dept'] ?? 'mgmt'] ?? '',
             'name' => (string) $pick('display_name', $r['name']),
             'title' => (string) $pick('job_title', $r['title']),
             'avatar' => (string) $pick('avatar', $r['avatar']),

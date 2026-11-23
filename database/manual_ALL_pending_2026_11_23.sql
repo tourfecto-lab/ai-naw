@@ -1,11 +1,11 @@
 -- Tourfecto: تحديث قاعدة البيانات المعلّق - المكتب (Office) في لوحة الأدمن
--- 3 جداول جداد (CREATE TABLE عادي، مفيش ALTER). الميزة بتتجاهل نفسها لحد ما الجداول تتعمل، وتطبيق الملف مايغيّرش أي سلوك قائم.
+-- 8 جداول جداد (CREATE TABLE عادي، مفيش ALTER). الميزة بتتجاهل نفسها لحد ما الجداول تتعمل، وتطبيق الملف مايغيّرش أي سلوك قائم.
 -- لو الجداول موجودة قبل كده الأمر هيفشل: اتأكد إنه ماتطبقش قبل كده. خد Export الأول، بعدين الصق الملف كله في phpMyAdmin > SQL > Go.
 SET FOREIGN_KEY_CHECKS = 0;
 
 -- ===== 2026_11_23_000001_admin_office.sql =====
 -- Tourfecto - المكتب (Office) في لوحة الأدمن: موظفين افتراضيين بمهام حقيقية على بيانات المنصة.
--- 3 جداول جديدة بس (CREATE TABLE عادي، من غير ALTER). الكود شغّال قبل تطبيق الملف: صفحة /admin/office بتعرض "التحديث لسه ماتطبقش"
+-- 8 جداول جديدة بس (CREATE TABLE عادي، من غير ALTER). الكود شغّال قبل تطبيق الملف: صفحة /admin/office بتعرض "التحديث لسه ماتطبقش"
 -- والـ cron بيتخطى من غير أي خطأ. الموظفين نفسهم متعرّفين في الكود (OfficeStaff)؛ جدول office_employees بيخزّن تعديلات الأدمن عليهم بس.
 CREATE TABLE office_employees (
     employee_key VARCHAR(40) NOT NULL PRIMARY KEY,
@@ -58,7 +58,85 @@ CREATE TABLE office_task_log (
     KEY idx_office_log_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- محادثات المالك مع الموظفين (قواعد أولًا، AI اختياري) - سجل لكل موظف
+CREATE TABLE office_chat (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    employee_key VARCHAR(40) NOT NULL,
+    role VARCHAR(10) NOT NULL,
+    body TEXT NOT NULL,
+    meta VARCHAR(255) NULL,
+    user_id BIGINT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_office_chat_emp (employee_key, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- الاجتماعات ومحاضرها
+CREATE TABLE office_meetings (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(200) NOT NULL,
+    attendees TEXT NULL,
+    agenda MEDIUMTEXT NULL,
+    minutes MEDIUMTEXT NULL,
+    action_items TEXT NULL,
+    created_by BIGINT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_office_meet_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- طابور تذاكر التطوير (الهندسة): بيتملي من إشارات حقيقية ويتصدّر JSON للـ coding agent
+CREATE TABLE office_dev_tickets (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    signature VARCHAR(190) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    evidence TEXT NULL,
+    severity VARCHAR(10) NOT NULL DEFAULT 'medium',
+    service VARCHAR(40) NULL,
+    source VARCHAR(40) NOT NULL DEFAULT 'manual',
+    suggested_fix TEXT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'new',
+    owner_employee VARCHAR(40) NULL,
+    branch VARCHAR(120) NULL,
+    commit_ref VARCHAR(80) NULL,
+    qa_service VARCHAR(40) NULL,
+    qa_score_before SMALLINT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_office_dev_sig (signature),
+    KEY idx_office_dev_status (status, severity)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- جولات التحقق من جودة الخدمات (درجة 0-100 مقابل قايمة خبير صريحة)
+CREATE TABLE office_qa_runs (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    service VARCHAR(40) NOT NULL,
+    score SMALLINT NULL,
+    passed SMALLINT NOT NULL DEFAULT 0,
+    total SMALLINT NOT NULL DEFAULT 0,
+    details MEDIUMTEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_office_qa_service (service, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- تجارب النمو (A/B لعناوين الإيميل ونصوص الصفحات) ونتايجها
+CREATE TABLE office_experiments (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    employee_key VARCHAR(40) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    hypothesis TEXT NULL,
+    variant_a VARCHAR(255) NULL,
+    variant_b VARCHAR(255) NULL,
+    a_sent INT NOT NULL DEFAULT 0,
+    a_wins INT NOT NULL DEFAULT 0,
+    b_sent INT NOT NULL DEFAULT 0,
+    b_wins INT NOT NULL DEFAULT 0,
+    status VARCHAR(12) NOT NULL DEFAULT 'running',
+    conclusion TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_office_exp_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 INSERT INTO `schema_migrations` (`migration`,`checksum`) VALUES
-('2026_11_23_000001_admin_office.sql','769ec9799d1351f531053ee5fd794d00b78abf32fb8b88ad660bf3d474e7ac29')
+('2026_11_23_000001_admin_office.sql','c0c8ff09edfd6a0e586e5c1aced104259c3ecb7073d99df90f1a023827dfed76')
 ON DUPLICATE KEY UPDATE `checksum`=VALUES(`checksum`);
 SET FOREIGN_KEY_CHECKS = 1;

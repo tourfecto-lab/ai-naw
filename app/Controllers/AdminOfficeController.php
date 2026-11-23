@@ -28,7 +28,11 @@ class AdminOfficeController extends Controller
         if (!$this->isAdmin() || !AdminAccess::can($this->user, 'system.manage')) {
             return $this->error('ليس لديك صلاحية لتنفيذ هذا الإجراء', 403);
         }
-        return $this->verifyCsrf() ?: $this->rateLimitGuard('user', 'office_admin', 120, 60);
+        $r = $this->verifyCsrf() ?: $this->rateLimitGuard('user', 'office_admin', 120, 60);
+        if (!$r) {
+            OfficeDashboard::forget();
+        }
+        return $r;
     }
 
     private function pending(): array
@@ -55,14 +59,11 @@ class AdminOfficeController extends Controller
         if (!OfficeStore::available()) {
             return $this->pending();
         }
-        return $this->success([
-            'available' => true,
-            'floor' => OfficeReport::floor(),
-            'morning' => OfficeReport::morning(),
-            'scores' => OfficeReport::weeklyScores(),
+        return $this->success(OfficeDashboard::data($this->get('fresh', '') === '1') + [
             'autonomy' => OfficeStaff::AUTONOMY,
             'statuses' => OfficeTaskEngine::STATUSES,
             'actions' => OfficeActions::catalog(),
+            'dev_statuses' => OfficeDevQueue::STATUSES,
             'csrf_token' => Csrf::token(),
         ]);
     }
@@ -179,6 +180,135 @@ class AdminOfficeController extends Controller
         $res = OfficeTaskEngine::run(['force' => true, 'only' => OfficeStaff::exists($only) ? $only : '', 'digest' => false]);
         $created = array_sum(array_column($res['employees'] ?? [], 'created'));
         return $this->success(['result' => $res], 'اتشغّل المكتب: ' . $created . ' مهمة جديدة');
+    }
+
+    /** POST /api/admin/office/chat/{key} {message} */
+    public function chat(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        $key = (string) ($params['key'] ?? '');
+        if (!OfficeStaff::exists($key)) {
+            return $this->error('الموظف مش موجود', 404);
+        }
+        $msg = trim((string) $this->get('message', ''));
+        if ($msg === '' || mb_strlen($msg) > OfficeChat::MAX_LEN) {
+            return $this->error('اكتب رسالة (حتى ' . OfficeChat::MAX_LEN . ' حرف)', 422);
+        }
+        return $this->success(OfficeChat::chat($key, $msg, (int) $this->user['id']) + ['csrf_token' => Csrf::token()]);
+    }
+
+    /** GET /api/admin/office/chat/{key} */
+    public function chatHistory(array $params = []): array
+    {
+        if ($e = $this->read()) {
+            return $e;
+        }
+        $key = (string) ($params['key'] ?? '');
+        if (!OfficeStaff::exists($key)) {
+            return $this->error('الموظف مش موجود', 404);
+        }
+        return $this->success(['messages' => OfficeChat::history($key), 'csrf_token' => Csrf::token()]);
+    }
+
+    /** GET /api/admin/office/agenda */
+    public function agenda(array $params = []): array
+    {
+        if ($e = $this->read()) {
+            return $e;
+        }
+        return $this->success(['agenda' => OfficeMeeting::agenda(), 'meetings' => OfficeMeeting::recent(5), 'csrf_token' => Csrf::token()]);
+    }
+
+    /** POST /api/admin/office/meetings {title, attendees[], question, action_items[]} */
+    public function meeting(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        $att = $this->get('attendees', []);
+        $items = $this->get('action_items', []);
+        $r = OfficeMeeting::hold((string) $this->get('title', ''), is_array($att) ? array_map('strval', $att) : [], (string) $this->get('question', ''), is_array($items) ? array_map('strval', $items) : [], (int) $this->user['id']);
+        return !empty($r['ok']) ? $this->success($r + ['csrf_token' => Csrf::token()], 'اتحفظ محضر الاجتماع') : $this->error($r['error'] ?? 'تعذر', 422);
+    }
+
+    /** GET /api/admin/office/dev?status=open */
+    public function dev(array $params = []): array
+    {
+        if ($e = $this->read()) {
+            return $e;
+        }
+        return $this->success(['tickets' => OfficeDevQueue::list((string) $this->get('status', 'open')), 'statuses' => OfficeDevQueue::STATUSES, 'csrf_token' => Csrf::token()]);
+    }
+
+    /** POST /api/admin/office/dev/{id}/status {status, commit?, branch?} */
+    public function devStatus(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        $r = OfficeDevQueue::setStatus((int) ($params['id'] ?? 0), (string) $this->get('status', ''), $this->has('commit') ? (string) $this->get('commit') : null, $this->has('branch') ? (string) $this->get('branch') : null);
+        return !empty($r['ok']) ? $this->success($r, 'تم') : $this->error($r['error'] ?? 'تعذر', 422);
+    }
+
+    /** POST /api/admin/office/qa/run {service?} - قواعد SQL بس، من غير AI */
+    public function qaRun(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        $svc = (string) $this->get('service', '');
+        $res = $svc !== '' && isset(OfficeQaRunner::checklists()[$svc]) ? [$svc => OfficeQaRunner::run($svc)] : OfficeQaRunner::runAll();
+        return $this->success(['results' => $res, 'scorecard' => OfficeQaRunner::scorecard()], 'اتشغّلت جولة الجودة');
+    }
+
+    /** POST /api/admin/office/ai {enabled} - مفتاح تشغيل/إيقاف ذكاء المكتب (افتراضي مقفول) */
+    public function aiSwitch(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        OfficeCost::setAiEnabled((bool) $this->get('enabled', false));
+        return $this->success(['cost' => OfficeCost::overview()], OfficeCost::aiEnabled() ? 'اتفعّل ذكاء المكتب (بسقف يومي وميزانية)' : 'اتقفل ذكاء المكتب: الموظفين بيشتغلوا قواعد بس');
+    }
+
+    /** GET /api/admin/office/experiments */
+    public function experiments(array $params = []): array
+    {
+        if ($e = $this->read()) {
+            return $e;
+        }
+        $rows = OfficeExperiments::all();
+        foreach ($rows as &$r) {
+            $r['evaluation'] = OfficeExperiments::evaluate($r);
+        }
+        unset($r);
+        return $this->success(['experiments' => $rows, 'csrf_token' => Csrf::token()]);
+    }
+
+    /** POST /api/admin/office/experiments {employee,name,hypothesis,a,b} */
+    public function experimentCreate(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        $emp = (string) $this->get('employee', 'growth_head');
+        $id = OfficeStaff::exists($emp) ? OfficeExperiments::create($emp, (string) $this->get('name', ''), (string) $this->get('hypothesis', ''), (string) $this->get('a', ''), (string) $this->get('b', '')) : null;
+        return $id ? $this->success(['id' => $id], 'اتسجّلت التجربة') : $this->error('بيانات التجربة ناقصة', 422);
+    }
+
+    /** POST /api/admin/office/experiments/{id}/record {variant,sent,wins} */
+    public function experimentRecord(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        $id = (int) ($params['id'] ?? 0);
+        if (!OfficeExperiments::record($id, (string) $this->get('variant', ''), (int) $this->get('sent', 0), (int) $this->get('wins', 0))) {
+            return $this->error('أرقام غلط أو التجربة اتقفلت', 422);
+        }
+        return $this->success(['conclusion' => OfficeExperiments::conclude($id)], 'اتسجّلت النتيجة');
     }
 
     /** @param array<int,array<string,mixed>> $rows */

@@ -20,6 +20,14 @@
  */
 abstract class OfficeEmployee
 {
+    /** @var string */
+    protected $key = '';
+
+    public function __construct(string $key = '')
+    {
+        $this->key = $key;
+    }
+
     /** @return array<int,array<string,mixed>> */
     abstract public function generate(): array;
 

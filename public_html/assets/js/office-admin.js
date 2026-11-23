@@ -2,7 +2,7 @@
 (() => {
     'use strict';
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    let P, root, csrf = '', S = null, tab = 'floor', filt = { employee: '', status: 'open', priority: '', q: '' }, openEmp = null;
+    let P, root, csrf = '', S = null, tab = 'dash', scene = null, sceneMode = '', lowQ = false, deptF = '', meetKeys = [], chatKey = null, filt = { employee: '', status: 'open', priority: '', q: '' }, openEmp = null;
     const PRIO = { 1: ['عاجل', 'p1'], 2: ['عادي', 'p2'], 3: ['يستنى', 'p3'] };
     const RISK = { safe: 'آمن', outbound: 'بيبعت رسايل', cost: 'بتكلفة AI' };
 
@@ -33,15 +33,126 @@
             root.innerHTML = `<div id="ofMsg" class="of-msg" hidden></div><div class="of-notice"><b>تحديث قاعدة البيانات الخاص بالمكتب لسه ماتطبقش.</b><p>الملف: <code>database/migrations/2026_11_23_000001_admin_office.sql</code> (أو <code>database/manual_ALL_pending_2026_11_23.sql</code> فيه كل المعلّق). الصقه في phpMyAdmin ← SQL ← Go بعد ما تاخد Export. لحد وقتها المكتب ساكت ومفيش حاجة تانية في المنصة اتأثرت.</p></div>`;
             return;
         }
-        const tabs = [['floor', 'أرضية المكتب'], ['tasks', 'المهام'], ['morning', 'اجتماع الصباح'], ['scores', 'الأداء الأسبوعي']];
+        if (scene) { scene.dispose(); scene = null; }
+        const tabs = [['dash', 'الداشبورد'], ['office', 'المكتب'], ['floor', 'الموظفين'], ['tasks', 'المهام'], ['morning', 'اجتماع'], ['eng', 'الهندسة والجودة'], ['growth', 'النمو'], ['scores', 'الأداء']];
         root.innerHTML = `<div id="ofMsg" class="of-msg" hidden></div>
 <nav class="of-tabs" role="tablist">${tabs.map(([k, v]) => `<button role="tab" class="of-tab${tab === k ? ' on' : ''}" data-tab="${k}">${v}</button>`).join('')}
 <button class="of-btn" data-run title="يشغّل كل الموظفين دلوقتي (بيتجاهل ساعات الشغل بس مش الحصة اليومية)">شغّل المكتب دلوقتي</button></nav>
 <div id="ofBody"></div><div id="ofModal" class="of-modal" hidden></div>`;
-        if (tab === 'floor') floor();
+        if (tab === 'dash') dash();
+        else if (tab === 'office') office();
+        else if (tab === 'eng') eng();
+        else if (tab === 'growth') growth();
+        else if (tab === 'floor') floor();
         else if (tab === 'tasks') tasks();
         else if (tab === 'morning') morning();
         else scores();
+    }
+
+    // ---------------------------------------------------------------- الداشبورد
+    const bar = (v, max, cls) => `<span class="of-bar"><i class="${cls || ''}" style="width:${max ? Math.min(100, Math.round(v / max * 100)) : 0}%"></i></span>`;
+    function spark(vals, w, h, key) {
+        const max = Math.max(1, ...vals.map(v => v[key] ?? v)), n = vals.length;
+        const pts = vals.map((v, i) => `${(i / (n - 1)) * w},${h - ((v[key] ?? v) / max) * (h - 4) - 2}`).join(' ');
+        return `<svg viewBox="0 0 ${w} ${h}" class="of-spark" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+    }
+    function dash() {
+        const body = root.querySelector('#ofBody'), t = S.tiles, c = S.cost, f = S.floor;
+        const depts = Object.entries(S.depts).filter(([k]) => f.some(e => e.dept === k));
+        const list = f.filter(e => !deptF || e.dept === deptF);
+        const maxOpen = Math.max(1, ...list.map(e => e.load.open));
+        const trend = Object.entries(S.trend).map(([d, v]) => ({ d, ...v }));
+        const mx = Math.max(1, ...trend.map(x => x.done));
+        const dec = S.morning.decisions;
+        body.innerHTML = `
+${S.alerts.length ? `<div class="of-alerts">${S.alerts.map(a => `<span class="of-al ${a.level}">${esc(a.text)}</span>`).join('')}</div>` : ''}
+<div class="of-tiles">
+ <div class="of-tile"><b>${t.open}</b><span>مهام مفتوحة</span></div><div class="of-tile ok"><b>${t.done_today}</b><span>اتقفلت النهارده</span></div>
+ <div class="of-tile warn"><b>${t.waiting}</b><span>مستنية قرارك</span></div><div class="of-tile ${t.overdue ? 'bad' : ''}"><b>${t.overdue}</b><span>متأخرة</span></div>
+ <div class="of-tile"><b>$${c.ai_today.toFixed(2)}</b><span>ذكاء المكتب النهارده (سقف $${c.ai_daily_cap.toFixed(2)})</span></div></div>
+<div class="of-cost"><b>تكلفة المكتب</b> · الذكاء الاصطناعي: النهارده $${c.ai_today.toFixed(2)} · الشهر $${c.ai_month.toFixed(2)} من $${c.ai_month_budget.toFixed(2)} · إيميلات النهارده: ${c.emails_sent_today ?? '—'}${c.emails_day_budget ? ' من ' + c.emails_day_budget : ''} · مدفوعات تانية: ${c.other_paid_calls}
+ <button class="of-btn ${c.ai_enabled ? 'bad' : ''}" data-ai="${c.ai_enabled ? 0 : 1}">${c.ai_enabled ? 'اقفل الذكاء الاصطناعي' : 'فعّل الذكاء الاصطناعي (مقفول حاليًا)'}</button></div>
+<div class="of-dgrid">
+ <section class="of-panel"><h3>قرارات للمالك (${S.morning.decisions_total})</h3>${dec.length ? dec.map(d => `<div class="of-dec"><span class="of-av sm">${esc(d.avatar)}</span><div><b>${esc(d.title)}</b><div class="of-muted">${esc(d.employee)}</div></div><button class="of-btn" data-goto="${d.id}">افتح</button></div>`).join('') : '<p class="of-empty">مفيش قرارات.</p>'}</section>
+ <section class="of-panel"><h3>اتجاه المهام المقفولة (14 يوم)</h3><div class="of-trend">${trend.map(x => `<i title="${esc(x.d)}: ${x.done}" style="height:${Math.round(x.done / mx * 100)}%"></i>`).join('')}</div><div class="of-muted">اتقفل ${trend.reduce((a, x) => a + x.done, 0)} · طلع ${trend.reduce((a, x) => a + x.created, 0)}</div></section>
+ <section class="of-panel"><h3>لوحة الشرف الأسبوعية</h3>${S.leaderboard.length ? S.leaderboard.map((l, i) => `<div class="of-lb"><span>${i + 1}</span><span class="of-av sm">${esc(l.avatar)}</span><b>${esc(l.name)}</b><span class="of-muted">${esc(l.title)}</span><em>${l.score}%</em></div>`).join('') : '<p class="of-empty">لسه من غير درجات.</p>'}</section>
+ <section class="of-panel"><h3>بطاقة جودة الخدمات</h3>${S.qa.map(q => `<div class="of-qa"><span>${esc(q.label)}</span>${bar(q.score ?? 0, 100, q.score !== null && q.score < q.target ? 'bad' : 'ok')}<b>${q.score ?? '—'}</b></div>`).join('')}</section>
+</div>
+<section class="of-panel wide"><h3>حمل الموظفين <select data-dept class="of-sel"><option value="">كل الأقسام</option>${depts.map(([k, v]) => `<option value="${k}"${deptF === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></h3>
+${list.map(e => `<div class="of-load" data-emp="${esc(e.key)}"><span class="of-av sm">${esc(e.avatar)}</span><b>${esc(e.name)}</b><span class="of-muted">${esc(e.dept_label)}</span>${bar(e.load.open, maxOpen, e.load.waiting ? 'warn' : '')}<em>${e.load.open}</em></div>`).join('')}</section>
+<section class="of-panel wide"><h3>مراجعة الموارد البشرية (توازن الحمل)</h3>${S.hr.filter(h => h.state !== 'ok').map(h => `<span class="of-pill ${h.state === 'overloaded' ? 'bad' : 'warn'}">${esc(h.name)}: ${h.state === 'overloaded' ? 'مضغوط' : h.state === 'stuck' ? 'واقف' : 'فاضي'} (${h.open})</span> `).join('') || '<span class="of-muted">الحمل متوازن.</span>'}</section>`;
+    }
+
+    // ---------------------------------------------------------------- المكتب (3D / 2D)
+    async function ensureScene() {
+        if (window.OfficeScene) return;
+        await new Promise((res, rej) => { const el = document.createElement('script'); el.src = '/assets/js/office-scene.js?v=20261123'; el.onload = res; el.onerror = rej; document.head.appendChild(el); });
+    }
+    async function office() {
+        const body = root.querySelector('#ofBody');
+        body.innerHTML = `<div class="of-bar2"><button class="of-btn" data-scene-mode="3d">3D</button><button class="of-btn" data-scene-mode="2d">مخطط 2D</button><button class="of-btn" data-quality>جودة: ${lowQ ? 'خفيفة' : 'عالية'}</button><button class="of-btn primary" data-meet-open>📣 نادي اجتماع</button><span class="of-muted" id="ofSceneInfo"></span></div>
+<div class="of-stage"><div id="ofScene" class="of-scene" aria-label="مشهد المكتب"></div><aside id="ofSide" class="of-side" hidden></aside></div>
+<div id="ofMeet" class="of-meetbox" hidden></div>
+<p class="of-muted">اسحب للتدوير، عجلة الماوس أو القرص بإصبعين للتكبير، واضغط على أي موظف. الدايرة الملونة: أخضر شغّال · برتقالي مستني قرارك · رمادي فاضي أو خارج الساعات · أحمر موقوف. الرقم الأحمر = مهامه المفتوحة.</p>`;
+        const host = root.querySelector('#ofScene');
+        try {
+            await ensureScene();
+            scene = await window.OfficeScene.mount(host, S, k => openSide(k), { mode: sceneMode || undefined, low: lowQ });
+            root.querySelector('#ofSceneInfo').textContent = scene.mode === '3d' ? 'عرض ثلاثي الأبعاد' : 'مخطط 2D (WebGL مش متاح أو الجهاز خفيف)';
+            if (meetKeys.length) scene.setMeeting(meetKeys);
+        } catch (e) { host.innerHTML = '<p class="of-empty">تعذر تحميل المشهد. استخدم تبويب "الموظفين".</p>'; }
+    }
+    async function openSide(key) {
+        chatKey = key;
+        const e = S.floor.find(x => x.key === key), side = root.querySelector('#ofSide'); if (!e || !side) return;
+        const sc = S.scores[key] || {};
+        side.hidden = false;
+        side.innerHTML = `<button class="of-x" data-side-close aria-label="إغلاق">×</button><h3><span class="of-av">${esc(e.avatar)}</span> ${esc(e.name)}</h3><div class="of-muted">${esc(e.title)} · ${esc(e.dept_label)}</div>
+<p class="of-resp">${esc(e.responsibilities).replace(/\n/g, '<br>')}</p>
+<div class="of-kpis"><div><b>${e.open}</b><span>مفتوحة</span></div><div><b>${e.today_done}</b><span>اتقفل</span></div><div><b>${sc.score == null ? '—' : sc.score + '%'}</b><span>درجة</span></div></div>
+<button class="of-btn ghost" data-emp-detail="${esc(key)}">إعدادات الموظف</button><h4>مهام اليوم</h4><div id="ofSideTasks">…</div>
+<h4>اتكلم معاه</h4><div id="ofChat" class="of-chat"></div>
+<form data-chat="${esc(key)}" class="of-chatform"><input name="message" maxlength="600" placeholder="مثلًا: بتشتغل على إيه؟ · ليه #12؟ · أولوية #12 · وافق على المهام الآمنة" autocomplete="off"><button class="of-btn primary">ابعت</button></form>`;
+        const [tk, ch] = await Promise.all([act(() => api('/api/admin/office/tasks?status=open&employee=' + encodeURIComponent(key))), act(() => api('/api/admin/office/chat/' + encodeURIComponent(key)))]);
+        const tb = side.querySelector('#ofSideTasks'); if (tb) tb.innerHTML = tk && tk.tasks.length ? tk.tasks.slice(0, 6).map(t => `<div class="of-hist">${pill(t.status_label, 'st')} <span>#${t.id} ${esc(t.title)}</span></div>`).join('') : '<p class="of-empty">مفيش مهام.</p>';
+        const cb = side.querySelector('#ofChat'); if (cb && ch) { cb.innerHTML = ch.messages.map(m => `<div class="of-msgb ${m.role}">${esc(m.body).replace(/\n/g, '<br>')}</div>`).join(''); cb.scrollTop = cb.scrollHeight; }
+    }
+    function meetBox() {
+        const box = root.querySelector('#ofMeet'); if (!box) return;
+        if (!box.hidden) { box.hidden = true; return; }
+        box.hidden = false; box.innerHTML = '<p>جاري تجهيز جدول الأعمال…</p>';
+        act(() => api('/api/admin/office/agenda')).then(d => {
+            if (!d) return;
+            const a = d.agenda;
+            box.innerHTML = `<h3>اجتماع</h3><form data-meeting><label>العنوان<input name="title" value="اجتماع الصباح" maxlength="200"></label>
+<fieldset><legend>الحضور (فاضي = الكل)</legend>${S.floor.filter(e => e.enabled).map(e => `<label class="of-chk"><input type="checkbox" name="att" value="${esc(e.key)}"> ${esc(e.avatar + ' ' + e.name)}</label>`).join('')}</fieldset>
+<div class="of-agenda"><b>جدول الأعمال:</b> ${esc(a.summary)}<ul>${a.decisions.map(x => `<li>قرار: #${x.id} ${esc(x.title)} (${esc(x.employee)})</li>`).join('')}${Object.entries(a.by_dept).map(([k, v]) => `<li><b>${esc(k)}:</b> ${v.map(x => esc(x.employee + ': ' + x.title)).join(' · ')}</li>`).join('')}${a.shipped.map(x => `<li>اتشحن: ${esc(x.title)} [${esc(x.status)}]</li>`).join('')}</ul></div>
+<label>سؤالك للمجموعة<input name="question" maxlength="600" placeholder="مثلًا: كل واحد يقولي بيشتغل على إيه؟"></label>
+<label>بنود الشغل (سطر لكل بند، وممكن "seo: نص" لتحديد الموظف)<textarea name="items" rows="3"></textarea></label>
+<button class="of-btn primary">ابدأ الاجتماع واحفظ المحضر</button></form><div id="ofMinutes"></div>`;
+        });
+    }
+    // ---------------------------------------------------------------- الهندسة والجودة
+    async function eng() {
+        const body = root.querySelector('#ofBody');
+        body.innerHTML = '<p>جاري التحميل…</p>';
+        const d = await act(() => api('/api/admin/office/dev?status=open'));
+        if (!d) return;
+        const opts = st => Object.entries(d.statuses).map(([k, v]) => `<option value="${k}"${k === st ? ' selected' : ''}>${esc(v)}</option>`).join('');
+        body.innerHTML = `<section class="of-panel wide"><h3>بطاقة جودة الخدمات <button class="of-btn" data-qa-run>شغّل جولة التحقق الآن</button></h3><div class="of-qgrid">${S.qa.map(q => `<div class="of-qcard"><b>${esc(q.label)}</b><div class="of-big ${q.score !== null && q.score < q.target ? 'bad' : 'ok'}">${q.score ?? '—'}</div><div class="of-muted">الهدف ${q.target}${q.previous !== null ? ' · السابقة ' + q.previous : ''}</div>${q.trend.length > 1 ? spark(q.trend.map(v => v ?? 0), 100, 28, 'x') : ''}</div>`).join('')}</div></section>
+<section class="of-panel wide"><h3>طابور تذاكر التطوير (${d.tickets.length})</h3><p class="of-muted">بيتملي من الأخطاء المتكررة وفحوصات الصحة والمهام الفاشلة وتذاكر الدعم وأسئلة المساعدة وفجوات خارطة الطريق وهبوط جودة الخدمات. الـ coding agent بيقراه من <code>storage/office/dev_queue.json</code> (docs/ops/OFFICE_DEV_LOOP_AR.md).</p>
+${d.tickets.map(t => `<article class="of-task"><header><div class="of-tt"><h4>#${t.id} ${esc(t.title)}</h4><div class="of-muted">${esc(t.service || '')} · ${esc(t.source)} · ${esc(t.owner_employee || 'غير مسند')}${t.commit_ref ? ' · ' + esc(t.commit_ref) : ''}</div></div>${pill(t.severity, t.severity === 'high' || t.severity === 'critical' ? 'p1' : 'p2')}<select data-dev-status="${t.id}" class="of-sel">${opts(t.status)}</select></header><p class="of-why">${esc(t.suggested_fix || '')}</p></article>`).join('') || '<p class="of-empty">مفيش تذاكر مفتوحة. 🎉</p>'}</section>`;
+    }
+    // ---------------------------------------------------------------- النمو
+    async function growth() {
+        const body = root.querySelector('#ofBody'), f = S.funnel;
+        const ex = await act(() => api('/api/admin/office/experiments'));
+        const st = [['leads', 'شركات', f.leads], ['contacted', 'تواصل', f.contacted], ['replied', 'ردود', f.replied], ['trials', 'تجارب', f.trials], ['paid', 'مدفوع', f.paid]];
+        const mx = Math.max(1, f.leads);
+        body.innerHTML = `<section class="of-panel wide"><h3>قمع النمو (آخر 7 أيام)</h3>${st.map(([k, l, v]) => `<div class="of-fun"><span>${l}</span>${bar(v, mx, '')}<b>${v}</b><em>${f.rates[k] ? f.rates[k].rate + '% (المعيار ' + f.rates[k].benchmark + '%)' : ''}</em></div>`).join('')}
+${f.weakest ? `<p class="of-sum">أضعف مرحلة: <b>${esc(f.weakest.label)}</b>. ${esc(f.weakest.advice)}</p>` : '<p class="of-muted">مفيش بيانات كفاية لتحديد أضعف مرحلة.</p>'}</section>
+<section class="of-panel wide"><h3>تجارب النمو (A/B)</h3>${ex && ex.experiments.length ? ex.experiments.map(e => `<div class="of-hist"><b>${esc(e.name)}</b> <span class="of-muted">A: ${e.a_wins}/${e.a_sent} · B: ${e.b_wins}/${e.b_sent}</span> ${pill(e.status, e.status === 'done' ? 'r-safe' : 'st')} <span>${esc(e.evaluation.message)}</span></div>`).join('') : '<p class="of-empty">لسه مفيش تجارب.</p>'}
+<form data-exp class="of-form"><div class="of-row"><label>اسم التجربة<input name="name" maxlength="200" required></label><label>النسخة A<input name="a" maxlength="255"></label><label>النسخة B<input name="b" maxlength="255"></label></div><label>الفرضية<input name="hypothesis" maxlength="1000"></label><button class="of-btn">سجّل تجربة</button></form></section>`;
     }
 
     // ---------------------------------------------------------------- الأرضية
@@ -144,6 +255,13 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
         root.addEventListener('click', async ev => {
             const t = ev.target.closest('button,article,a'); if (!t) return;
             if (t.dataset.tab) { tab = t.dataset.tab; return render(); }
+            if (t.hasAttribute('data-ai')) { await act(() => api('/api/admin/office/ai', { enabled: t.dataset.ai === '1' }), r => r.cost.ai_enabled ? 'اتفعّل ذكاء المكتب' : 'اتقفل ذكاء المكتب'); await load(); return; }
+            if (t.hasAttribute('data-qa-run')) { await act(() => api('/api/admin/office/qa/run', {}), 'اتشغّلت الجولة'); await load(); return; }
+            if (t.dataset.sceneMode) { sceneMode = t.dataset.sceneMode; return render(); }
+            if (t.hasAttribute('data-quality')) { lowQ = !lowQ; return render(); }
+            if (t.hasAttribute('data-meet-open')) { return meetBox(); }
+            if (t.hasAttribute('data-side-close')) { root.querySelector('#ofSide').hidden = true; return; }
+            if (t.dataset.empDetail) { return empDetail(t.dataset.empDetail); }
             if (t.hasAttribute('data-run')) { const r = await act(() => api('/api/admin/office/run', {}), x => 'اتشغّل المكتب'); if (r) { await load(); } return; }
             if (t.dataset.runEmp) { await act(() => api('/api/admin/office/run', { employee: t.dataset.runEmp }), 'اتشغّل'); return load(); }
             if (t.hasAttribute('data-close')) { root.querySelector('#ofModal').hidden = true; return; }
@@ -165,9 +283,38 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
                 return;
             }
             const card = ev.target.closest('.of-card'); if (card && card.dataset.emp) return empDetail(card.dataset.emp);
+            const ld = ev.target.closest('.of-load'); if (ld && ld.dataset.emp) { tab = 'office'; render(); setTimeout(() => openSide(ld.dataset.emp), 600); }
         });
+        root.addEventListener('change', async ev => {
+            const t = ev.target;
+            if (t.hasAttribute('data-dept')) { deptF = t.value; return dash(); }
+            if (t.dataset.devStatus) {
+                const st = t.value, body = { status: st };
+                if (st === 'shipped') { const c = prompt('رقم/اسم الـ commit الخاص بالإصلاح؟'); if (!c) { return eng(); } body.commit = c; }
+                await act(() => api('/api/admin/office/dev/' + t.dataset.devStatus + '/status', body), r => r.message || 'اتحدّثت'); await load(); if (tab === 'eng') eng();
+            }
+        });
+        window.addEventListener('pagehide', () => { if (scene) { scene.dispose(); scene = null; } });
         root.addEventListener('submit', async ev => {
             const f = ev.target;
+            if (f.dataset.chat) {
+                ev.preventDefault(); const inp = f.querySelector('input'), msg = inp.value.trim(); if (!msg) return; inp.value = '';
+                const box = root.querySelector('#ofChat'); box.insertAdjacentHTML('beforeend', `<div class="of-msgb owner">${esc(msg)}</div>`);
+                const r = await act(() => api('/api/admin/office/chat/' + f.dataset.chat, { message: msg }));
+                if (r) { box.insertAdjacentHTML('beforeend', `<div class="of-msgb employee">${esc(r.reply).replace(/\n/g, '<br>')}</div>`); box.scrollTop = box.scrollHeight; if (['prioritize', 'approve_safe'].includes(r.intent)) load(); }
+                return;
+            }
+            if (f.hasAttribute('data-meeting')) {
+                ev.preventDefault(); const fd = new FormData(f), att = fd.getAll('att');
+                const r = await act(() => api('/api/admin/office/meetings', { title: fd.get('title'), attendees: att, question: fd.get('question'), action_items: String(fd.get('items') || '').split('\n').map(x => x.trim()).filter(Boolean) }), x => 'اتحفظ المحضر: ' + x.tasks + ' بند شغل');
+                if (r) { meetKeys = att.length ? att : S.floor.filter(e => e.enabled).map(e => e.key); if (scene) scene.setMeeting(meetKeys); root.querySelector('#ofMinutes').innerHTML = `<pre class="of-minutes">${esc(r.minutes)}</pre>`; }
+                return;
+            }
+            if (f.hasAttribute('data-exp')) {
+                ev.preventDefault(); const fd = new FormData(f);
+                if (await act(() => api('/api/admin/office/experiments', { employee: 'growth_head', name: fd.get('name'), a: fd.get('a'), b: fd.get('b'), hypothesis: fd.get('hypothesis') }), 'اتسجّلت')) growth();
+                return;
+            }
             if (f.hasAttribute('data-filter')) { ev.preventDefault(); const fd = new FormData(f); filt = { employee: fd.get('employee'), status: fd.get('status'), priority: fd.get('priority'), q: fd.get('q') }; return tasks(); }
             if (f.dataset.save) {
                 ev.preventDefault(); const fd = new FormData(f);

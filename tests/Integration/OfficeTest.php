@@ -20,11 +20,12 @@ final class OfficeTest extends TestCase
     protected function setUp(): void
     {
         $this->db = Database::getInstance();
+        $this->db->query("DELETE FROM system_settings WHERE setting_key IN ('office_ai_enabled','office_ai_daily_cap')");
         $this->tag = 'office-test-' . bin2hex(random_bytes(4));
         $this->serverBackup = $_SERVER;
         $this->postBackup = $_POST;
         new PlatformOutreachService(); // بيعمل جداول platform_leads لو مش موجودة
-        foreach (['office_tasks', 'office_task_log', 'office_employees'] as $t) {
+        foreach (['office_tasks', 'office_task_log', 'office_employees', 'office_chat', 'office_meetings', 'office_dev_tickets', 'office_qa_runs', 'office_experiments'] as $t) {
             $this->db->query("DELETE FROM {$t}");
         }
         OfficeStore::resetCache();
@@ -41,7 +42,8 @@ final class OfficeTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach (['office_tasks', 'office_task_log', 'office_employees'] as $t) {
+        $this->db->query("DELETE FROM system_settings WHERE setting_key IN ('office_ai_enabled','office_ai_daily_cap')");
+        foreach (['office_tasks', 'office_task_log', 'office_employees', 'office_chat', 'office_meetings', 'office_dev_tickets', 'office_qa_runs', 'office_experiments'] as $t) {
             try {
                 $this->db->query("DELETE FROM {$t}");
             } catch (Throwable $e) {
@@ -131,7 +133,7 @@ final class OfficeTest extends TestCase
 
     private function hideTables(): void
     {
-        foreach (['office_tasks', 'office_task_log', 'office_employees'] as $t) {
+        foreach (['office_tasks', 'office_task_log', 'office_employees', 'office_chat', 'office_meetings', 'office_dev_tickets', 'office_qa_runs', 'office_experiments'] as $t) {
             $this->db->query("RENAME TABLE {$t} TO {$t}_hidden");
             $this->renamed[$t] = $t . '_hidden';
         }
@@ -163,7 +165,10 @@ final class OfficeTest extends TestCase
     public function testRosterHasAtLeastEightEmployeesWithClassesAndDefaults(): void
     {
         $all = OfficeStaff::all();
-        $this->assertGreaterThanOrEqual(8, count($all));
+        $this->assertGreaterThanOrEqual(30, count($all));
+        foreach (['hr','secretary','growth_head','eng_manager','backend_dev','frontend_dev','qa_test','sre','dba','qa_lead','social','ads','reputation','bookings','pricing','chat','studio','agencies','billing','mailer','infra','perf','crm','analyst','i18n','compliance','help'] as $k) {
+            $this->assertArrayHasKey($k, $all, $k);
+        }
         foreach ($all as $k => $e) {
             $this->assertTrue(class_exists($e['class']), "$k class");
             $this->assertNotSame('', $e['name']);
@@ -537,6 +542,9 @@ final class OfficeTest extends TestCase
         OfficeTaskEngine::runEmployee(OfficeStaff::get('support'), true);
         $id = (int) $this->db->query("SELECT id FROM office_tasks WHERE dedupe_key LIKE ?", ['support|ticket:' . $tid . ':%'])[0]['id'];
 
+        $dr = OfficeAi::draft($id, 1);
+        $this->assertTrue($dr['skipped'] ?? false, json_encode($dr, JSON_UNESCAPED_UNICODE));
+        OfficeCost::setAiEnabled(true);
         $calls = 0;
         OfficeAi::$generator = static function (string $p) use (&$calls): string {
             $calls++;
@@ -622,7 +630,7 @@ final class OfficeTest extends TestCase
         $web = (string) file_get_contents(dirname(__DIR__, 2) . '/app/routes/web.php');
         $api = (string) file_get_contents(dirname(__DIR__, 2) . '/app/routes/api.php');
         $this->assertStringContainsString("'/office', 'AdminOfficeController', 'page'", $web);
-        foreach (['state', 'tasks', 'task', 'status', 'execute', 'draft', 'employee', 'run'] as $m) {
+        foreach (['state', 'tasks', 'task', 'status', 'execute', 'draft', 'employee', 'run', 'chat', 'chatHistory', 'agenda', 'meeting', 'dev', 'devStatus', 'qaRun', 'aiSwitch', 'experiments', 'experimentCreate', 'experimentRecord'] as $m) {
             $this->assertMatchesRegularExpression("/AdminOfficeController', '{$m}'/", $api, $m);
             $this->assertTrue(method_exists('AdminOfficeController', $m), $m);
         }
@@ -631,7 +639,7 @@ final class OfficeTest extends TestCase
             $this->assertArrayHasKey($r['class'], $map);
             $this->assertFileExists($map[$r['class']]);
         }
-        foreach (['OfficeStore', 'OfficeStaff', 'OfficeEmployee', 'OfficeTaskEngine', 'OfficeActions', 'OfficeReport', 'OfficeAi', 'AdminOfficeController'] as $c) {
+        foreach (['OfficeStore', 'OfficeStaff', 'OfficeEmployee', 'OfficeTaskEngine', 'OfficeActions', 'OfficeReport', 'OfficeAi', 'AdminOfficeController', 'OfficeCost', 'OfficeQaRunner', 'OfficeDevQueue', 'OfficeDashboard', 'OfficeChat', 'OfficeMeeting', 'OfficeFunnel', 'OfficeExperiments', 'OfficeRules'] as $c) {
             $this->assertArrayHasKey($c, $map);
             $this->assertFileExists($map[$c]);
         }

@@ -13,6 +13,34 @@ class OfficeAi
     public const EST_COST = 0.01;
 
     /**
+     * نداء AI واحد مركزي لكل المكتب (مسودات، شات، اجتماعات): مقفول افتراضيًا، وبيعدّي على OfficeCost::gate (CostGuard + سقف يومي)،
+     * والتكلفة التقديرية بتتسجّل تحت مزوّد office_ai في CostLedger.
+     * @return array{skipped:bool,reason:string,text:string}
+     */
+    public static function call(string $prompt, string $feature): array
+    {
+        $gate = OfficeCost::gate(self::EST_COST);
+        if (!$gate['allowed']) {
+            return ['skipped' => true, 'reason' => $gate['reason'], 'text' => ''];
+        }
+        try {
+            $text = self::$generator
+                ? (self::$generator)($prompt)
+                : CostLedger::withContext(['feature' => $feature], static function () use ($prompt, $feature) {
+                    $r = AiText::generate($prompt, ['task' => $feature, 'maxOutputTokens' => 500, 'temperature' => 0.5]);
+                    return !empty($r['success']) ? (string) $r['data'] : null;
+                });
+        } catch (Throwable $e) {
+            $text = null;
+        }
+        $text = trim((string) $text);
+        if ($text !== '') {
+            CostLedger::record(OfficeCost::PROVIDER, $feature, self::EST_COST, 1);
+        }
+        return ['skipped' => false, 'reason' => '', 'text' => $text];
+    }
+
+    /**
      * @return array{ok:bool,skipped?:bool,message:string,draft?:string}
      */
     public static function draft(int $taskId, int $actorId): array
@@ -21,25 +49,16 @@ class OfficeAi
         if (!$t || empty($t['ai_hint']['kind'])) {
             return ['ok' => false, 'message' => 'المهمة دي مفيهاش مسودة AI'];
         }
-        $guard = CostGuard::check('gemini', self::EST_COST);
-        if (empty($guard['allowed'])) {
-            OfficeTaskEngine::log($taskId, $actorId, 'ai_skipped', (string) ($guard['message'] ?? 'ميزانية AI'));
-            return ['ok' => false, 'skipped' => true, 'message' => 'اتخطّينا المسودة عشان ميزانية الذكاء الاصطناعي: ' . (string) ($guard['message'] ?? 'متوقفة')];
-        }
         $prompt = self::prompt($t);
         if ($prompt === null) {
             return ['ok' => false, 'message' => 'مفيش بيانات كفاية لكتابة مسودة'];
         }
-        try {
-            $text = self::$generator
-                ? (self::$generator)($prompt)
-                : CostLedger::withContext(['feature' => 'office_draft'], static function () use ($prompt) {
-                    $r = AiText::generate($prompt, ['task' => 'office_draft', 'maxOutputTokens' => 500, 'temperature' => 0.5]);
-                    return !empty($r['success']) ? (string) $r['data'] : null;
-                });
-        } catch (Throwable $e) {
-            $text = null;
+        $call = self::call($prompt, 'office_draft');
+        if ($call['skipped']) {
+            OfficeTaskEngine::log($taskId, $actorId, 'ai_skipped', $call['reason']);
+            return ['ok' => false, 'skipped' => true, 'message' => 'اتخطّينا المسودة: ' . $call['reason']];
         }
+        $text = $call['text'];
         $text = trim((string) $text);
         if ($text === '') {
             OfficeTaskEngine::log($taskId, $actorId, 'ai_failed', 'المزوّد ماردّش');

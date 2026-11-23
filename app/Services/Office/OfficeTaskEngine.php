@@ -26,12 +26,22 @@ class OfficeTaskEngine
             return ['available' => false, 'employees' => []];
         }
         $out = ['available' => true, 'employees' => [], 'expired' => self::expireStale()];
+        if (empty($opt['only'])) {
+            // جولات جودة الخدمات الأسبوعية + جمع تذاكر الهندسة من الإشارات الحقيقية (قواعد بس، من غير AI)
+            try {
+                $out['qa_ran'] = OfficeQaRunner::runDue();
+                $out['dev_tickets_new'] = OfficeDevQueue::collect();
+            } catch (Throwable $e) {
+                error_log('[Office] qa/dev: ' . $e->getMessage());
+            }
+        }
         foreach (OfficeStaff::all() as $key => $emp) {
             if (!empty($opt['only']) && $opt['only'] !== $key) {
                 continue;
             }
             $out['employees'][$key] = self::runEmployee($emp, !empty($opt['force']));
         }
+        OfficeDashboard::forget();
         if (($opt['digest'] ?? true) && class_exists('OfficeReport')) {
             $out['digest'] = OfficeReport::pushDigestLine();
         }
@@ -53,7 +63,7 @@ class OfficeTaskEngine
             return ['status' => 'missing_class'] + $r;
         }
         try {
-            $cands = (new $class())->generate();
+            $cands = (new $class((string) $emp['key']))->generate();
         } catch (Throwable $e) {
             error_log('[Office] ' . $emp['key'] . ' failed: ' . $e->getMessage());
             return ['status' => 'error'] + $r;

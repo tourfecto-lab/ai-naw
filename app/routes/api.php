@@ -753,6 +753,17 @@ $router->group('/api/admin', function ($router) {
     $router->post('/office/tasks/{id}/draft', 'AdminOfficeController', 'draft', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/office/employees/{key}', 'AdminOfficeController', 'employee', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/office/run', 'AdminOfficeController', 'run', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->get('/office/chat/{key}', 'AdminOfficeController', 'chatHistory', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/chat/{key}', 'AdminOfficeController', 'chat', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->get('/office/agenda', 'AdminOfficeController', 'agenda', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/meetings', 'AdminOfficeController', 'meeting', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->get('/office/dev', 'AdminOfficeController', 'dev', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/dev/{id}/status', 'AdminOfficeController', 'devStatus', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/qa/run', 'AdminOfficeController', 'qaRun', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/ai', 'AdminOfficeController', 'aiSwitch', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->get('/office/experiments', 'AdminOfficeController', 'experiments', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/experiments', 'AdminOfficeController', 'experimentCreate', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/experiments/{id}/record', 'AdminOfficeController', 'experimentRecord', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/insights/cleanup', 'AdminInsightsController', 'cleanupPreview', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/insights/cleanup', 'AdminInsightsController', 'cleanupRun', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/insights/emails', 'AdminInsightsController', 'emails', ['AuthMiddleware', 'AdminMiddleware']);

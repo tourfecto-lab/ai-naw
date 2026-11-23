@@ -24,6 +24,7 @@ class CostLedger
         'video' => ['توليد الفيديو (Veo / Gemini Omni)', 100.0],
         'voice' => ['مساعد الصوت (مكالمات)', 150.0],
         'sms' => ['رسائل SMS (Twilio)', 30.0],
+        'office_ai' => ['مكتب الذكاء الاصطناعي (موظفين المكتب)', 15.0],
     ];
     public const DEFAULT_GLOBAL_BUDGET = 500.0;
 
