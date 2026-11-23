@@ -202,3 +202,18 @@
 .of-manager-card .of-av { flex-shrink:0; }
 [data-theme="dark"] .of-manager-card { background:#172436; color:#f1f5f9; border-color:#475569; }
 @media(max-width:640px) { .of-manager-grid { grid-template-columns:1fr; } }
+
+/* Voice-first office interactions (mobile-safe tap targets). */
+.of-mic-btn { min-height: 46px; border-radius: 12px; font-size: 14px; font-weight: 700; }
+.of-mic-btn.of-mic-live { background: #b91c1c !important; border-color: #ef4444 !important; color: #fff !important; animation: ofVoicePulse 1.35s ease-in-out infinite; }
+@keyframes ofVoicePulse { 50% { box-shadow: 0 0 0 6px rgba(239,68,68,.17); } }
+.of-meeting-voicebar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0; }
+.of-meeting-voicebar .of-muted { flex: 1 1 180px; line-height: 1.6; }
+.of-replay-btn { margin-top: 8px; padding: 5px 8px; background: transparent; color: inherit; border: 1px solid currentColor; border-radius: 8px; font-size: 12px; cursor: pointer; }
+.of-card footer button[data-talk-to] { margin-inline-start: auto; }
+@media (max-width: 640px) {
+  .of-voice .of-mic-btn { flex: 1 1 100%; }
+  .of-meeting-voicebar .of-mic-btn { width: 100%; }
+  .of-replay-btn { min-height: 34px; }
+}
+@media (prefers-reduced-motion: reduce) { .of-mic-btn.of-mic-live { animation: none; } }
