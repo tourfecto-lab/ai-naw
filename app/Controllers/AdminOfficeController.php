@@ -178,9 +178,33 @@ class AdminOfficeController extends Controller
             return $this->pending();
         }
         $only = (string) $this->get('employee', '');
-        $res = OfficeTaskEngine::run(['force' => true, 'only' => OfficeStaff::exists($only) ? $only : '', 'digest' => false]);
-        $created = array_sum(array_column($res['employees'] ?? [], 'created'));
-        return $this->success(['result' => $res], 'اتشغّل المكتب: ' . $created . ' مهمة جديدة');
+        if ($only !== '' && !OfficeStaff::exists($only)) {
+            return $this->error('الموظف المطلوب مش موجود', 404);
+        }
+        // Manual run is a quick, rule-based task scan, NOT an AI agent cycle.
+        // Agents have their own explicit controls, budgets and approval paths.
+        $res = OfficeTaskEngine::run(['force' => true, 'only' => $only, 'digest' => false, 'no_agents' => true]);
+        if (empty($res['available'])) {
+            return $this->error('قاعدة بيانات المكتب مش جاهزة للتشغيل', 503);
+        }
+        $employees = $res['employees'] ?? [];
+        $sum = static fn (string $field): int => array_sum(array_map(static fn ($r) => (int) ($r[$field] ?? 0), $employees));
+        $issues = [];
+        foreach ($employees as $key => $r) {
+            if (in_array($r['status'] ?? '', ['error', 'missing_class'], true)) {
+                $issues[] = $key . ': ' . $r['status'];
+            }
+        }
+        $summary = [
+            'checked' => count($employees),
+            'created' => $sum('created'),
+            'duplicates' => $sum('duplicates'),
+            'over_quota' => $sum('over_quota'),
+            'auto_executed' => $sum('auto_executed'),
+            'issues' => $issues,
+        ];
+        return $this->success(['result' => $res, 'summary' => $summary],
+            'اتراجع ' . $summary['checked'] . ' موظف واتعمل ' . $summary['created'] . ' مهمة جديدة');
     }
 
     /** POST /api/admin/office/chat/{key} {message} */
