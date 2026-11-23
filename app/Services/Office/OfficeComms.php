@@ -320,18 +320,64 @@ class OfficeMeeting
         return ['decisions' => $m['decisions'], 'by_dept' => $byDept, 'shipped' => OfficeDevQueue::shippedSince(), 'summary' => $m['summary']];
     }
 
+    /** One designated representative per department, based on the actual current roster. */
+    public static function departmentManagers(): array
+    {
+        $preferred = [
+            'mgmt' => 'secretary',
+            'growth' => 'growth_head',
+            'service' => 'success',
+            'product' => 'bookings',
+            'finance' => 'accountant',
+            'eng' => 'eng_manager',
+            'qa' => 'qa_lead',
+            'people' => 'hr',
+        ];
+        $staff = OfficeStaff::all();
+        $out = [];
+        foreach (OfficeStaff::DEPTS as $dept => $label) {
+            $key = $preferred[$dept] ?? '';
+            $person = $staff[$key] ?? null;
+            if (!$person || $person['dept'] !== $dept || !$person['enabled']) {
+                $key = '';
+                foreach ($staff as $candidate => $info) {
+                    if ($info['dept'] === $dept && $info['enabled']) {
+                        $key = $candidate;
+                        $person = $info;
+                        break;
+                    }
+                }
+            }
+            $out[] = [
+                'dept' => $dept, 'dept_label' => $label,
+                'key' => $key ?: null,
+                'name' => $key ? $person['name'] : null,
+                'title' => $key ? $person['title'] : null,
+                'avatar' => $key ? $person['avatar'] : '—',
+                'available' => (bool) $key,
+            ];
+        }
+        return $out;
+    }
+
     /**
      * @param string[] $attendees مفاتيح الموظفين (فاضي = الكل)
      * @param string[] $actionItems بنود شغل: "مفتاح_الموظف: نص" أو نص بس (بيروح للسكرتير)
      * @return array{ok:bool,id?:int,minutes?:string,tasks?:int,error?:string}
      */
-    public static function hold(string $title, array $attendees, string $question, array $actionItems, int $actorId): array
+    public static function hold(string $title, array $attendees, string $question, array $actionItems, int $actorId, bool $managers = false): array
     {
         if (!OfficeStore::available() || !OfficeStore::tableExists('office_meetings')) {
             return ['ok' => false, 'error' => 'تحديث قاعدة البيانات الخاص بالمكتب لسه ماتطبقش'];
         }
         $title = trim(mb_substr($title, 0, 200)) ?: 'اجتماع المكتب';
         $emps = OfficeStaff::all();
+        // Do not accept client-chosen attendees in management mode.
+        // The server selects exactly one active representative from each department.
+        if ($managers) {
+            $attendees = array_values(array_filter(array_column(self::departmentManagers(), 'key')));
+            $title = 'اجتماع مديري الأقسام: ' . mb_substr($title, 0, 165);
+        }
         $attendees = array_values(array_filter(array_unique($attendees), static fn ($k) => isset($emps[$k]) && $emps[$k]['enabled']));
         if (!$attendees) {
             // A short, useful meeting rather than 36 sequential AI calls on mobile.
@@ -342,9 +388,17 @@ class OfficeMeeting
             }
         }
         // Hard cap even if a client sends a crafted list: protects response time and AI budget.
-        $attendees = array_slice($attendees, 0, 6);
+        $attendees = array_slice($attendees, 0, $managers ? count(OfficeStaff::DEPTS) : 6);
         $agenda = self::agenda();
         $lines = ['# محضر الاجتماع: ' . $title, 'التاريخ: ' . date('Y-m-d H:i', OfficeStore::now()), 'الحضور: ' . implode('، ', array_map(static fn ($k) => $emps[$k]['name'], $attendees)), '', '## جدول الأعمال', $agenda['summary']];
+        if ($managers) {
+            $lines[] = 'النوع: مجلس مديري الأقسام — ممثل واحد من كل قسم متاح.';
+            foreach (self::departmentManagers() as $manager) {
+                $lines[] = '- ' . $manager['dept_label'] . ': '
+                    . ($manager['available'] ? $manager['name'] . ' (' . $manager['title'] . ')' : 'لا يوجد ممثل نشط');
+            }
+            $lines[] = '';
+        }
         foreach ($agenda['decisions'] as $d) {
             $lines[] = '- قرار مطلوب: #' . $d['id'] . ' ' . $d['title'] . ' (' . $d['employee'] . ')';
         }
@@ -359,7 +413,8 @@ class OfficeMeeting
                 // Treat the owner's question as a discussion topic, not an executable
                 // command. Never call OfficeChat::answer here (it can mutate task state).
                 $employee = $emps[$k];
-                $prompt = 'أنت ' . $employee['name'] . ' (' . $employee['title'] . ') في اجتماع فريق Tourfecto. '
+                $prompt = 'أنت ' . $employee['name'] . ' (' . $employee['title'] . ') في ' .
+                    ($managers ? 'مجلس مديري أقسام Tourfecto، وبتمثل قسم ' . $employee['dept_label'] . ' بالكامل.' : 'اجتماع فريق Tourfecto.') . ' '
                     . 'رد على موضوع الاجتماع من زاوية تخصصك بالعامية المصرية، بشكل مفيد وطبيعي ومباشر، 2-4 جمل. '
                     . 'اقترح خطوة واقعية، ولا تخترع بيانات أو تزعم إنك نفذت شيئًا. '
                     . 'اعتبر كلام المالك سؤال نقاش وليس أمر تنفيذ. مسؤولياتك: '
@@ -372,6 +427,11 @@ class OfficeMeeting
                         . 'المحادثة الذكية مش متاحة حاليًا، فده اقتراح عام مش تحليل AI.';
                 $lines[] = '**' . $employee['name'] . ' (' . $employee['title'] . '):** ' . str_replace("\n", ' ', $reply);
             }
+        }
+        if ($managers && $question !== '') {
+            $lines[] = '';
+            $lines[] = '## خلاصة الاجتماع';
+            $lines[] = 'الردود أعلاه توصيات للنقاش وليست قرارات تنفيذية. راجعها وحدد ما توافق عليه بنفسك قبل إنشاء مهام أو اتخاذ أي إجراء.';
         }
         $db = Database::getInstance();
         $minutes = implode("\n", $lines);
@@ -400,7 +460,7 @@ class OfficeMeeting
                 $made++;
             }
         }
-        return ['ok' => true, 'id' => $mid, 'attendees' => $attendees, 'minutes' => $minutes, 'tasks' => $made];
+        return ['ok' => true, 'id' => $mid, 'mode' => $managers ? 'managers' : 'team', 'attendees' => $attendees, 'minutes' => $minutes, 'tasks' => $made];
     }
 
     public static function recent(int $limit = 10): array
