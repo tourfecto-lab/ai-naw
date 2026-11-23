@@ -183,7 +183,7 @@ class AdminOfficeController extends Controller
         }
         // Manual run is a quick, rule-based task scan, NOT an AI agent cycle.
         // Agents have their own explicit controls, budgets and approval paths.
-        $res = OfficeTaskEngine::run(['force' => true, 'only' => $only, 'digest' => false, 'no_agents' => true]);
+        $res = OfficeTaskEngine::run(['force' => true, 'only' => $only, 'digest' => false, 'no_agents' => true, 'skip_maintenance' => true]);
         if (empty($res['available'])) {
             return $this->error('قاعدة بيانات المكتب مش جاهزة للتشغيل', 503);
         }
