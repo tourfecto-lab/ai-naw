@@ -274,6 +274,9 @@ ${f.weakest ? `<p class="of-sum">أضعف مرحلة: <b>${esc(f.weakest.label)}
             if (closed) return;
             closed = true;
             if (voice.rec === rec) voice.rec = null;
+            // Some Android engines close the session with only an interim
+            // transcript. Preserve that text instead of silently dropping it.
+            if (!finalText.trim() && interimText.trim() && !hadError) finalText = interimText.trim();
             putText();
             setVState('idle');
             if (target === 'chat' && finalText.trim() && !hadError && chatKey && !chatSending) {
