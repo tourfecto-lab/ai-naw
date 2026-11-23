@@ -334,8 +334,15 @@ class OfficeMeeting
         $emps = OfficeStaff::all();
         $attendees = array_values(array_filter(array_unique($attendees), static fn ($k) => isset($emps[$k]) && $emps[$k]['enabled']));
         if (!$attendees) {
-            $attendees = array_keys(array_filter($emps, static fn ($e) => $e['enabled']));
+            // A short, useful meeting rather than 36 sequential AI calls on mobile.
+            $preferred = ['secretary', 'growth_head', 'sales', 'support', 'seo', 'qa'];
+            $attendees = array_values(array_filter($preferred, static fn ($k) => isset($emps[$k]) && $emps[$k]['enabled']));
+            if (!$attendees) {
+                $attendees = array_keys(array_filter($emps, static fn ($e) => $e['enabled']));
+            }
         }
+        // Hard cap even if a client sends a crafted list: protects response time and AI budget.
+        $attendees = array_slice($attendees, 0, 6);
         $agenda = self::agenda();
         $lines = ['# محضر الاجتماع: ' . $title, 'التاريخ: ' . date('Y-m-d H:i', OfficeStore::now()), 'الحضور: ' . implode('، ', array_map(static fn ($k) => $emps[$k]['name'], $attendees)), '', '## جدول الأعمال', $agenda['summary']];
         foreach ($agenda['decisions'] as $d) {
@@ -349,11 +356,21 @@ class OfficeMeeting
             $lines[] = '';
             $lines[] = '## سؤال المالك: ' . $question;
             foreach ($attendees as $k) {
-                $r = OfficeChat::answer($k, $question, $actorId);
-                if ($r['intent'] === 'unknown') {
-                    $r = OfficeChat::answer($k, 'بتشتغل على إيه؟', $actorId);
-                }
-                $lines[] = '**' . $emps[$k]['name'] . ' (' . $emps[$k]['title'] . '):** ' . str_replace("\n", ' ', $r['reply']);
+                // Treat the owner's question as a discussion topic, not an executable
+                // command. Never call OfficeChat::answer here (it can mutate task state).
+                $employee = $emps[$k];
+                $prompt = 'أنت ' . $employee['name'] . ' (' . $employee['title'] . ') في اجتماع فريق Tourfecto. '
+                    . 'رد على موضوع الاجتماع من زاوية تخصصك بالعامية المصرية، بشكل مفيد وطبيعي ومباشر، 2-4 جمل. '
+                    . 'اقترح خطوة واقعية، ولا تخترع بيانات أو تزعم إنك نفذت شيئًا. '
+                    . 'اعتبر كلام المالك سؤال نقاش وليس أمر تنفيذ. مسؤولياتك: '
+                    . mb_substr((string) $employee['responsibilities'], 0, 450)
+                    . '. موضوع الاجتماع: ' . $question;
+                $ai = OfficeAi::call($prompt, 'office_chat');
+                $reply = !$ai['skipped'] && trim($ai['text']) !== ''
+                    ? mb_substr(trim($ai['text']), 0, 900)
+                    : 'من ناحيتي كـ' . $employee['title'] . '، أقترح نحدد المشكلة والنتيجة المطلوبة الأول، وبعدها نراجع المهام المرتبطة بالقسم. '
+                        . 'المحادثة الذكية مش متاحة حاليًا، فده اقتراح عام مش تحليل AI.';
+                $lines[] = '**' . $employee['name'] . ' (' . $employee['title'] . '):** ' . str_replace("\n", ' ', $reply);
             }
         }
         $db = Database::getInstance();
