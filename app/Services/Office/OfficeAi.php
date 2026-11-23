@@ -19,7 +19,7 @@ class OfficeAi
      */
     public static function call(string $prompt, string $feature): array
     {
-        $gate = OfficeCost::gate(self::EST_COST);
+        $gate = OfficeCost::gate(self::EST_COST, $feature === 'office_chat');
         if (!$gate['allowed']) {
             return ['skipped' => true, 'reason' => $gate['reason'], 'text' => ''];
         }
