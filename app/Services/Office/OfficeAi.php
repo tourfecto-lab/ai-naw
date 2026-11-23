@@ -27,7 +27,11 @@ class OfficeAi
             $text = self::$generator
                 ? (self::$generator)($prompt)
                 : CostLedger::withContext(['feature' => $feature], static function () use ($prompt, $feature) {
-                    $r = AiText::generate($prompt, ['task' => $feature, 'maxOutputTokens' => 500, 'temperature' => 0.5]);
+                    $r = AiText::generate($prompt, [
+                        'task' => $feature,
+                        'maxOutputTokens' => $feature === 'office_chat' ? 1300 : 500,
+                        'temperature' => $feature === 'office_chat' ? 0.65 : 0.5,
+                    ]);
                     return !empty($r['success']) ? (string) $r['data'] : null;
                 });
         } catch (Throwable $e) {
