@@ -176,3 +176,20 @@
 @media (max-width: 640px) {
     .of-chatform textarea { font-size: 16px; }
 }
+
+/* Meeting entry and voice controls */
+.of-meeting-entry { margin: 12px 0 18px; padding: 12px; border: 1px solid var(--panel-border, #cbd5e1); border-radius: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.of-meeting-entry .of-muted { flex: 1 1 220px; line-height: 1.6; }
+.of-meeting-playback { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.of-meetbox fieldset { max-height: 235px; overflow: auto; border: 1px solid #cbd5e1; border-radius: 10px; margin: 12px 0; }
+.of-meetbox .of-chk { margin: 5px 8px; }
+.of-meetbox input, .of-meetbox textarea { max-width: 100%; box-sizing: border-box; }
+.of-voice-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.of-voice-label select { max-width: 160px; font-size: 12px; }
+[data-theme="dark"] .of-meeting-entry, [data-theme="dark"] .of-meetbox fieldset { border-color: #475569; }
+[data-theme="dark"] .of-meetbox label, [data-theme="dark"] .of-voice-label { color: #f1f5f9; }
+[data-theme="dark"] .of-minutes, [data-theme="dark"] .of-agenda { background: #15243a; color: #f1f5f9; border-color: #4b5563; }
+@media (max-width: 640px) {
+ .of-meeting-entry button, .of-meeting-playback button { min-height: 42px; }
+ .of-voice-label { flex: 1 1 160px; }
+}
