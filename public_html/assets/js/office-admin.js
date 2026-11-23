@@ -121,7 +121,7 @@ ${list.map(e => `<div class="of-load" data-emp="${esc(e.key)}"><span class="of-a
         const [tk, ch] = await Promise.all([act(() => api('/api/admin/office/tasks?status=open&employee=' + encodeURIComponent(key))), act(() => api('/api/admin/office/chat/' + encodeURIComponent(key)))]);
         if (chatKey !== key) return;
         const tb = side.querySelector('#ofSideTasks'); if (tb) tb.innerHTML = tk && tk.tasks.length ? tk.tasks.slice(0, 6).map(t => `<div class="of-hist">${pill(t.status_label, 'st')} <span>#${t.id} ${esc(t.title)}</span></div>`).join('') : '<p class="of-empty">مفيش مهام.</p>';
-        const cb = side.querySelector('#ofChat'); if (cb && ch) { cb.innerHTML = ch.messages.map(m => `<div class="of-msgb ${m.role}">${esc(m.body).replace(/\n/g, '<br>')}</div>`).join(''); cb.scrollTop = cb.scrollHeight; }
+        const cb = side.querySelector('#ofChat'); if (cb && ch) { cb.innerHTML = ch.messages.map(m => `<div class="of-msgb ${m.role}"><div${m.role === 'employee' ? ' data-reply-body' : ''}>${esc(m.body).replace(/\n/g, '<br>')}</div>${m.role === 'employee' ? '<button type="button" class="of-replay-btn" data-replay-reply>🔊 اسمع الرد</button>' : ''}</div>`).join(''); cb.scrollTop = cb.scrollHeight; }
     }
     function meetBox() {
         const box = root.querySelector('#ofMeet'); if (!box) return;
@@ -314,7 +314,7 @@ ${f.weakest ? `<p class="of-sum">أضعف مرحلة: <b>${esc(f.weakest.label)}
                 box.insertAdjacentHTML('beforeend', '<div class="of-msgb employee">حصلت مشكلة في الاتصال. جرّب تاني.</div>');
                 return;
             }
-            box.insertAdjacentHTML('beforeend', `<div class="of-msgb employee">${esc(r.reply).replace(/\n/g, '<br>')}</div>`);
+            box.insertAdjacentHTML('beforeend', `<div class="of-msgb employee"><div data-reply-body>${esc(r.reply).replace(/\n/g, '<br>')}</div><button type="button" class="of-replay-btn" data-replay-reply title="اسمع الرد">🔊 اسمع الرد</button></div>`);
             box.scrollTop = box.scrollHeight;
             if (['prioritize', 'approve_safe', 'postpone', 'dispatch', 'policy', 'remind'].includes(r.intent)) load();
             if (fromVoice || voice.hands) speak(r.spoken_reply || r.reply, activeKey);
@@ -371,7 +371,7 @@ ${f.weakest ? `<p class="of-sum">أضعف مرحلة: <b>${esc(f.weakest.label)}
 <div class="of-grid">${S.floor.map(e => `<article class="of-card ${e.status}" data-emp="${esc(e.key)}">
   <header><span class="of-av">${esc(e.avatar)}</span><div><h3>${esc(e.name)}</h3><div class="of-muted">${esc(e.title)}</div></div>${pill(e.status_label, 's-' + e.status)}</header>
   <dl><div><dt>مهام النهارده</dt><dd>${e.today_created}</dd></div><div><dt>اتقفل</dt><dd>${e.today_done}</dd></div><div><dt>مفتوحة</dt><dd>${e.open}</dd></div><div><dt>درجة الأسبوع</dt><dd>${e.score === null ? '—' : e.score + '%'}</dd></div></dl>
-  <footer><span class="of-muted">آخر نشاط: ${esc(when(e.last_activity))}</span>${e.waiting ? pill(e.waiting + ' مستنية موافقتك', 'warn') : ''}</footer>
+  <footer><span class="of-muted">آخر نشاط: ${esc(when(e.last_activity))}</span>${e.waiting ? pill(e.waiting + ' مستنية موافقتك', 'warn') : ''}<button type="button" class="of-btn primary" data-talk-to="${esc(e.key)}">🎤 اتكلم معاه</button></footer>
 </article>`).join('')}</div>`;
     }
 
@@ -489,6 +489,11 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
         });
         root.addEventListener('click', async ev => {
             const t = ev.target.closest('button,article,a'); if (!t) return;
+            if (t.dataset.talkTo) {
+                const key = t.dataset.talkTo;
+                stopListening(); tab = 'office'; render(); openSide(key);
+                return;
+            }
             if (t.hasAttribute('data-start-meeting')) { tab = 'office'; render(); return meetBox(); }
             if (t.dataset.tab) { tab = t.dataset.tab; return render(); }
             if (t.hasAttribute('data-ai')) { await act(() => api('/api/admin/office/ai', { enabled: t.dataset.ai === '1' }), r => r.cost.ai_enabled ? 'اتفعّل ذكاء المكتب' : 'اتقفل ذكاء المكتب'); await load(); return; }
@@ -509,6 +514,11 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
             if (t.hasAttribute('data-meet-open')) { return meetBox(); }
             if (t.hasAttribute('data-play-meeting')) { return speakMinutes(lastMeetingMinutes); }
             if (t.hasAttribute('data-stop-meeting')) { stopMeetingSpeech(); return; }
+            if (t.hasAttribute('data-replay-reply')) {
+                const body = t.parentElement?.querySelector('[data-reply-body]')?.textContent || '';
+                if (body) speak(body, chatKey);
+                return;
+            }
             if (t.hasAttribute('data-voice-preview')) {
                 if (!window.speechSynthesis) { toast('المتصفح مش بيدعم الصوت.', true); return; }
                 const emp = S.floor.find(x => x.key === chatKey);
@@ -579,7 +589,7 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
                 ev.preventDefault(); const inp = f.querySelector('input'), msg = inp.value.trim(); if (!msg) return; inp.value = '';
                 const box = root.querySelector('#ofChat'); box.insertAdjacentHTML('beforeend', `<div class="of-msgb owner">${esc(msg)}</div>`);
                 const r = await act(() => api('/api/admin/office/chat/' + f.dataset.chat, { message: msg }));
-                if (r) { box.insertAdjacentHTML('beforeend', `<div class="of-msgb employee">${esc(r.reply).replace(/\n/g, '<br>')}</div>`); box.scrollTop = box.scrollHeight; if (['prioritize', 'approve_safe'].includes(r.intent)) load(); }
+                if (r) { box.insertAdjacentHTML('beforeend', `<div class="of-msgb employee"><div data-reply-body>${esc(r.reply).replace(/\n/g, '<br>')}</div><button type="button" class="of-replay-btn" data-replay-reply title="اسمع الرد">🔊 اسمع الرد</button></div>`); box.scrollTop = box.scrollHeight; if (['prioritize', 'approve_safe'].includes(r.intent)) load(); }
                 return;
             }
             if (f.hasAttribute('data-manager-meeting')) {
