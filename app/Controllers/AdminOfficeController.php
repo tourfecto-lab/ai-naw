@@ -230,7 +230,7 @@ class AdminOfficeController extends Controller
         if ($e = $this->read()) {
             return $e;
         }
-        return $this->success(['agenda' => OfficeMeeting::agenda(), 'meetings' => OfficeMeeting::recent(5), 'csrf_token' => Csrf::token()]);
+        return $this->success(['agenda' => OfficeMeeting::agenda(), 'managers' => OfficeMeeting::departmentManagers(), 'meetings' => OfficeMeeting::recent(5), 'csrf_token' => Csrf::token()]);
     }
 
     /** POST /api/admin/office/meetings {title, attendees[], question, action_items[]} */
@@ -241,7 +241,12 @@ class AdminOfficeController extends Controller
         }
         $att = $this->get('attendees', []);
         $items = $this->get('action_items', []);
-        $r = OfficeMeeting::hold((string) $this->get('title', ''), is_array($att) ? array_map('strval', $att) : [], (string) $this->get('question', ''), is_array($items) ? array_map('strval', $items) : [], (int) $this->user['id']);
+        $managers = (string) $this->get('mode', 'team') === 'managers';
+        $question = trim((string) $this->get('question', ''));
+        if ($managers && $question === '') {
+            return $this->error('اكتب موضوع الاجتماع عشان كل مدير يقدر يناقشه.', 422);
+        }
+        $r = OfficeMeeting::hold((string) $this->get('title', ''), is_array($att) ? array_map('strval', $att) : [], $question, is_array($items) ? array_map('strval', $items) : [], (int) $this->user['id'], $managers);
         return !empty($r['ok']) ? $this->success($r + ['csrf_token' => Csrf::token()], 'اتحفظ محضر الاجتماع') : $this->error($r['error'] ?? 'تعذر', 422);
     }
 
