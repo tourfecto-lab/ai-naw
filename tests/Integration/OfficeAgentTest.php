@@ -13,13 +13,15 @@ final class OfficeAgentTest extends TestCase
     private array $cleanup = [];
     private array $serverBackup = [];
     private const TABLES = ['office_tasks', 'office_task_log', 'office_employees', 'office_chat', 'office_meetings', 'office_dev_tickets', 'office_agent_runs', 'office_agent_audit', 'office_agent_notes', 'office_goals', 'office_experiments'];
-    private const SETTINGS = "'office_ai_enabled','office_ai_daily_cap','office_ai_employee_cap','office_agents_off','office_agents_paused','office_voice_premium','cost_budget_office_voice'";
+    private const SETTINGS = "'office_ai_enabled','office_ai_daily_cap','office_ai_employee_cap','office_agents_off','office_agents_paused','office_voice_premium','cost_budget_office_voice','office_chat_ai_enabled'";
 
     protected function setUp(): void
     {
         $this->db = Database::getInstance();
         $this->serverBackup = $_SERVER;
         $this->wipe();
+        // Legacy rule-based behavior stays testable despite chat being on by default for users.
+        (new SystemSettingsService())->set('office_chat_ai_enabled', '0');
         OfficeStore::resetCache();
         OfficeStaff::resetCache();
         OfficeStore::setNow(null);
@@ -409,6 +411,39 @@ final class OfficeAgentTest extends TestCase
             $this->assertStringContainsString($needle, $js, $needle);
         }
         $this->assertStringContainsString('SR ? ', $js, 'fallback للنص لو المتصفح مابيدعمش');
+    }
+
+    public function testOpenEndedChatRemembersContextAndDoesNotExecuteFromQuestions(): void
+    {
+        $this->setting('office_chat_ai_enabled', '1');
+        $prompts = [];
+        OfficeAi::$generator = static function (string $prompt) use (&$prompts): string {
+            $prompts[] = $prompt;
+            return count($prompts) === 1 ? 'خلينا نبدأ بفحص أرقام التحويل.' : 'الفايدة إننا هنعرف فين التسريب ونصلحه.';
+        };
+        $first = OfficeChat::chat('growth_head', 'عاوز خطة عشان نجيب مشتركين جدد', 101);
+        $this->assertSame('ai', $first['intent']);
+        $second = OfficeChat::chat('growth_head', 'طب ده هيفيدنا إزاي؟', 101);
+        $this->assertSame('ai', $second['intent']);
+        $this->assertStringContainsString('عاوز خطة عشان نجيب مشتركين جدد', $prompts[1]);
+        $this->assertStringContainsString('خلينا نبدأ بفحص أرقام التحويل', $prompts[1]);
+        $this->assertCount(4, OfficeChat::history('growth_head', 20, 101));
+        $this->assertSame([], OfficeChat::history('growth_head', 20, 202), 'مفيش خلط بين محادثات الأدمن');
+        $this->assertSame('ai', OfficeChat::chat('growth_head', 'وبعدين نعمل إيه بعد الخطة دي؟', 101)['intent'],
+            'سؤال عادي مش أمر تأجيل');
+    }
+
+    public function testChatAiHasOwnToggleIndependentFromAutomaticAgents(): void
+    {
+        $this->assertFalse(OfficeCost::chatEnabled(), 'اختبار القواعد بيقفل المحادثة مؤقتًا');
+        $this->assertFalse(OfficeCost::aiEnabled(), 'الوكلاء مقفولين افتراضيًا');
+        $this->setting('office_chat_ai_enabled', '1');
+        $this->assertTrue(OfficeCost::chatEnabled());
+        $this->assertFalse(OfficeCost::aiEnabled(), 'تفعيل الشات ما بيشغّليش الوكلاء');
+        OfficeAi::$generator = static fn (string $prompt): string => 'أنا معاك، احكيلي اللي حصل.';
+        $r = OfficeChat::answer('seo', 'ممكن نتكلم عن خطة التسويق بحرية؟', 101);
+        $this->assertSame('ai', $r['intent']);
+        $this->assertStringContainsString('أنا معاك', $r['reply']);
     }
 
     public function testPremiumVoiceIsOffByDefaultAndGatedByItsOwnCostCap(): void
