@@ -503,8 +503,8 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
                 const fd = new FormData(f), question = String(fd.get('question') || '').trim();
                 if (!question) { toast('اكتب موضوع الاجتماع الأول.', true); return; }
                 const btn = f.querySelector('button[type="submit"]'), out = root.querySelector('#ofManagerMinutes');
-                if (btn) { btn.disabled = true; btn.textContent = 'المديرين بيجهزوا ردودهم…'; }
-                if (out) out.textContent = 'بنجهز رد كل مدير من تخصصه، حسب الميزانية المتاحة…';
+                if (btn) { btn.disabled = true; btn.textContent = 'بنجهّز ردود المديرين مع بعض…'; }
+                if (out) out.textContent = 'بنجهز الردود في طلب ذكاء اصطناعي واحد لكل الأقسام، وبعدها هنحفظ المحضر…';
                 const r = await act(() => api('/api/admin/office/meetings', {
                     mode: 'managers', title: fd.get('title'), question, attendees: [], action_items: []
                 }), 'اتحفظ محضر اجتماع المديرين');
