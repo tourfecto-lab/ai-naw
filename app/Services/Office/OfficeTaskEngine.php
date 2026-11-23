@@ -26,8 +26,9 @@ class OfficeTaskEngine
             return ['available' => false, 'employees' => []];
         }
         $out = ['available' => true, 'employees' => [], 'expired' => self::expireStale()];
-        if (empty($opt['only'])) {
-            // جولات جودة الخدمات الأسبوعية + جمع تذاكر الهندسة من الإشارات الحقيقية (قواعد بس، من غير AI)
+        if (empty($opt['only']) && empty($opt['skip_maintenance'])) {
+            // QA and developer ticket collection are scheduled maintenance tasks.
+            // Skip them for an interactive manual scan to avoid long HTTP requests.
             try {
                 $out['qa_ran'] = OfficeQaRunner::runDue();
                 $out['dev_tickets_new'] = OfficeDevQueue::collect();
