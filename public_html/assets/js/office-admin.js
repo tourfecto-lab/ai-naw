@@ -115,7 +115,7 @@ ${list.map(e => `<div class="of-load" data-emp="${esc(e.key)}"><span class="of-a
 <button class="of-btn ghost" data-emp-detail="${esc(key)}">إعدادات الموظف</button><h4>مهام اليوم</h4><div id="ofSideTasks">…</div>
 <h4>اتكلم معاه</h4><div class="of-chat-mode"><button type="button" class="of-btn ${S.cost && S.cost.chat_enabled ? "primary" : ""}" data-chat-ai-toggle="${S.cost && S.cost.chat_enabled ? 0 : 1}">${S.cost && S.cost.chat_enabled ? "✨ المحادثة الذكية شغالة" : "✨ فعّل محادثة ذكية"}</button><span class="of-muted">محادثة طبيعية بسياق الأسئلة السابقة، مع سقف تكلفة المكتب. تشغيل الشات مش بيشغّل تنفيذ المهام تلقائيًا.</span></div><div id="ofChat" class="of-chat"></div>
 <div class="of-voice"><button type="button" class="of-btn" data-mic title="اضغط وكلّم">🎤</button><label class="of-chk"><input type="checkbox" data-hands> محادثة مفتوحة</label><label class="of-chk"><input type="checkbox" data-textonly${voice.textOnly ? ' checked' : ''}> نص فقط</label><span id="ofVState" class="of-muted"></span></div><p class="of-muted">${SR ? 'الصوت بيتعالج في متصفحك (مفيش تسجيل بيتخزّن عندنا). تنبيه: متصفح Chrome ممكن يبعت الصوت لخدمة جوجل للتعرّف عليه.' : 'متصفحك مابيدعمش التعرّف على الصوت: اكتب رسالتك.'}</p>
-<form data-chat="${esc(key)}" class="of-chatform"><input name="message" maxlength="600" placeholder="اسأله براحتك: إيه فايدة ده؟ طب إيه الحل؟ نعمل إيه بعد كده؟" autocomplete="off"><button class="of-btn primary">ابعت</button></form>`;
+<form data-chat="${esc(key)}" class="of-chatform"><textarea name="message" rows="2" maxlength="3000" placeholder="اتكلم معاه بحرية... اسأله، ناقشه، أو اطلب منه يشرحلك أي حاجة"></textarea><button class="of-btn primary">ابعت</button></form>`;
         const [tk, ch] = await Promise.all([act(() => api('/api/admin/office/tasks?status=open&employee=' + encodeURIComponent(key))), act(() => api('/api/admin/office/chat/' + encodeURIComponent(key)))]);
         if (chatKey !== key) return;
         const tb = side.querySelector('#ofSideTasks'); if (tb) tb.innerHTML = tk && tk.tasks.length ? tk.tasks.slice(0, 6).map(t => `<div class="of-hist">${pill(t.status_label, 'st')} <span>#${t.id} ${esc(t.title)}</span></div>`).join('') : '<p class="of-empty">مفيش مهام.</p>';
@@ -184,7 +184,7 @@ ${f.weakest ? `<p class="of-sum">أضعف مرحلة: <b>${esc(f.weakest.label)}
         try { voice.rec && voice.rec.stop(); } catch (e) { /* */ }
         const rec = new SR(); voice.rec = rec; rec.lang = 'ar-EG'; rec.continuous = true; rec.interimResults = true;
         let finalText = '', timer = null;
-        const inp = root.querySelector('#ofSide form[data-chat] input');
+        const inp = root.querySelector('#ofSide form[data-chat] textarea');
         const flush = () => { clearTimeout(timer); const t = (finalText || (inp && inp.value) || '').trim(); try { rec.stop(); } catch (e) { /* */ } if (t) sendChat(t, true); else setVState('idle'); };
         rec.onspeechstart = () => { if (voice.speaking && window.speechSynthesis) { speechSynthesis.cancel(); voice.speaking = false; } };
         rec.onresult = ev => {
@@ -203,7 +203,7 @@ ${f.weakest ? `<p class="of-sum">أضعف مرحلة: <b>${esc(f.weakest.label)}
         chatSending = true;
         box.insertAdjacentHTML('beforeend', `<div class="of-msgb owner">${esc(msg)}</div>`);
         box.scrollTop = box.scrollHeight;
-        const form = root.querySelector('#ofSide form[data-chat]'), inp = form && form.querySelector('input');
+        const form = root.querySelector('#ofSide form[data-chat]'), inp = form && form.querySelector('textarea');
         const send = form && form.querySelector('button');
         if (inp) { inp.value = ''; inp.disabled = true; }
         if (send) send.disabled = true;
@@ -344,6 +344,12 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
 
     // ---------------------------------------------------------------- أحداث
     function bind() {
+        // Enter sends; Shift+Enter adds a new line, like a normal messenger.
+        root.addEventListener('keydown', ev => {
+            if (ev.key !== 'Enter' || ev.shiftKey || ev.ctrlKey || ev.altKey || ev.isComposing || !ev.target.matches('.of-chatform textarea')) return;
+            ev.preventDefault();
+            if (!chatSending) ev.target.closest('form')?.requestSubmit();
+        });
         root.addEventListener('click', async ev => {
             const t = ev.target.closest('button,article,a'); if (!t) return;
             if (t.dataset.tab) { tab = t.dataset.tab; return render(); }
@@ -408,7 +414,7 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
             const f = ev.target;
             if (f.hasAttribute('data-goal')) { ev.preventDefault(); const fd = new FormData(f); if (await act(() => api('/api/admin/office/goals', { metric: fd.get('metric'), target: +fd.get('target') }), 'اتحفظ الهدف')) { await load(); agents(); } return; }
             if (f.dataset.chat) {
-                ev.preventDefault(); const inp0 = f.querySelector('input'), m0 = inp0.value.trim(); if (m0) sendChat(m0, false); return;
+                ev.preventDefault(); const inp0 = f.querySelector('textarea'), m0 = inp0 && inp0.value.trim(); if (m0) sendChat(m0, false); return;
             }
             if (false) {
                 ev.preventDefault(); const inp = f.querySelector('input'), msg = inp.value.trim(); if (!msg) return; inp.value = '';
