@@ -5,6 +5,7 @@
     let P, root, csrf = '', S = null, tab = 'dash', scene = null, sceneMode = '', lowQ = false, deptF = '', meetKeys = [], chatKey = null, filt = { employee: '', status: 'open', priority: '', q: '' }, openEmp = null;
     const PRIO = { 1: ['عاجل', 'p1'], 2: ['عادي', 'p2'], 3: ['يستنى', 'p3'] };
     const RISK = { safe: 'آمن', outbound: 'بيبعت رسايل', cost: 'بتكلفة AI' };
+    let runningOffice = false, lastRun = null;
 
     const api = async (url, body) => {
         const r = await P.fetchJSON(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, csrf_token: csrf }) } : undefined);
@@ -37,7 +38,8 @@
         const tabs = [['dash', 'الداشبورد'], ['office', 'المكتب'], ['floor', 'الموظفين'], ['tasks', 'المهام'], ['morning', 'اجتماع'], ['managers', 'اجتماع مديري الأقسام'], ['eng', 'الهندسة والجودة'], ['growth', 'النمو'], ['agents', 'الوكلاء (AI)'], ['scores', 'الأداء']];
         root.innerHTML = `<div id="ofMsg" class="of-msg" hidden></div>
 <nav class="of-tabs" role="tablist">${tabs.map(([k, v]) => `<button role="tab" class="of-tab${tab === k ? ' on' : ''}" data-tab="${k}">${v}</button>`).join('')}
-<button class="of-btn" data-run title="يشغّل كل الموظفين دلوقتي (بيتجاهل ساعات الشغل بس مش الحصة اليومية)">شغّل المكتب دلوقتي</button></nav>
+<button type="button" class="of-btn of-run-main" data-run ${runningOffice ? 'disabled aria-busy="true"' : ''} title="يراجع مهام الموظفين دلوقتي من غير تشغيل الوكلاء المدفوعين">${runningOffice ? '⏳ جاري مراجعة الموظفين…' : '▶ تشغيل فحص الموظفين'}</button></nav>
+<div id="ofRunResult" class="of-run-result" role="status" aria-live="polite">${lastRun ? officeRunMarkup(lastRun) : ''}</div>
 <div id="ofBody"></div><div id="ofModal" class="of-modal" hidden></div>`;
         if (tab === 'dash') dash();
         else if (tab === 'office') office();
@@ -49,6 +51,17 @@
         else if (tab === 'morning') morning();
         else if (tab === 'managers') managersMeeting();
         else scores();
+    }
+
+    function officeRunMarkup(data) {
+        if (!data) return '';
+        const sum = data.summary || {}, count = Number(sum.created || 0);
+        const issues = Array.isArray(sum.issues) ? sum.issues : [];
+        return `<div class="of-run-status"><div><b>${count ? '✅ فحص المكتب اكتمل' : '✅ الفحص اكتمل، مفيش مهام جديدة'}</b><div class="of-run-stats">
+<span>👥 اتراجع: ${Number(sum.checked || 0)}</span><span>📝 جديد: ${count}</span><span>🔁 مكرر: ${Number(sum.duplicates || 0)}</span><span>📅 تجاوز الحصة: ${Number(sum.over_quota || 0)}</span>
+${issues.length ? `<span class="of-run-errors">⚠️ مشاكل عند: ${esc(issues.join('، '))}</span>` : ''}</div>
+<small class="of-muted">الفحص اليدوي بيراجع المهام فقط، ومش بيشغّل الوكلاء أو يرسل رسائل من غير موافقتك.</small></div>
+<button type="button" class="of-btn ghost" data-run-dismiss aria-label="إغلاق نتيجة الفحص">×</button></div>`;
     }
 
     // ---------------------------------------------------------------- الداشبورد
@@ -570,8 +583,46 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
             if (t.hasAttribute('data-brief')) { const b = await act(() => api('/api/admin/office/briefing')); if (b) { root.querySelector('#ofBriefOut').innerHTML = `<pre class="of-minutes">${esc(b.text)}</pre>`; speak(b.spoken, 'secretary'); } return; }
             if (t.hasAttribute('data-side-close')) { voice.hands = false; stopListening(); if (window.speechSynthesis) speechSynthesis.cancel(); root.querySelector('#ofSide').hidden = true; return; }
             if (t.dataset.empDetail) { return empDetail(t.dataset.empDetail); }
-            if (t.hasAttribute('data-run')) { const r = await act(() => api('/api/admin/office/run', {}), x => 'اتشغّل المكتب'); if (r) { await load(); } return; }
-            if (t.dataset.runEmp) { await act(() => api('/api/admin/office/run', { employee: t.dataset.runEmp }), 'اتشغّل'); return load(); }
+            if (t.hasAttribute('data-run-dismiss')) {
+                lastRun = null;
+                const el = root.querySelector('#ofRunResult'); if (el) el.innerHTML = '';
+                return;
+            }
+            if (t.hasAttribute('data-run')) {
+                if (runningOffice) return;
+                runningOffice = true;
+                t.disabled = true; t.setAttribute('aria-busy', 'true'); t.textContent = '⏳ جاري مراجعة الموظفين…';
+                const status = root.querySelector('#ofRunResult');
+                if (status) status.innerHTML = '<p class="of-run-loading" role="status">بيتم فحص الموظفين والمهام المسجلة. مش بيتم تشغيل وكلاء AI تلقائيًا.</p>';
+                try {
+                    const r = await api('/api/admin/office/run', {});
+                    lastRun = r;
+                    await load();
+                    const result = root.querySelector('#ofRunResult');
+                    if (result) result.innerHTML = officeRunMarkup(r);
+                } catch (e) {
+                    const result = root.querySelector('#ofRunResult');
+                    if (result) result.innerHTML = `<p class="of-run-error" role="alert">تعذر تشغيل الفحص: ${esc(e.message || 'خطأ غير معروف')}. راجع الصلاحيات أو سجلات السيرفر.</p>`;
+                    toast('الفحص فشل — التفاصيل ظاهرة تحت زر التشغيل', true);
+                } finally {
+                    runningOffice = false;
+                    const button = root.querySelector('[data-run]');
+                    if (button) { button.disabled = false; button.removeAttribute('aria-busy'); button.textContent = '▶ تشغيل فحص الموظفين'; }
+                }
+                return;
+            }
+            if (t.dataset.runEmp) {
+                if (runningOffice) return;
+                t.disabled = true;
+                try {
+                    const r = await api('/api/admin/office/run', { employee: t.dataset.runEmp });
+                    lastRun = r;
+                    await load();
+                    toast(r.summary?.created ? 'اتعملت ' + r.summary.created + ' مهمة جديدة' : 'اتراجع الموظف، مفيش مهام جديدة');
+                } catch (e) { toast('تعذر تشغيل الموظف: ' + e.message, true); }
+                finally { if (t.isConnected) t.disabled = false; }
+                return;
+            }
             if (t.hasAttribute('data-close')) { root.querySelector('#ofModal').hidden = true; return; }
             if (t.dataset.goto) { tab = 'tasks'; filt = { employee: '', status: 'open', priority: '', q: '' }; render(); return; }
             if (t.dataset.exec) {
