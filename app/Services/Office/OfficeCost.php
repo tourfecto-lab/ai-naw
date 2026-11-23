@@ -36,7 +36,7 @@ class OfficeCost
     public static function chatEnabled(): bool
     {
         try {
-            return trim((string) self::settings()->get('office_chat_ai_enabled', '0')) === '1';
+            return trim((string) self::settings()->get('office_chat_ai_enabled', '1')) === '1';
         } catch (Throwable $e) {
             return false;
         }
