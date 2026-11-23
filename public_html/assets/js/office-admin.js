@@ -34,7 +34,7 @@
             return;
         }
         if (scene) { scene.dispose(); scene = null; }
-        const tabs = [['dash', 'الداشبورد'], ['office', 'المكتب'], ['floor', 'الموظفين'], ['tasks', 'المهام'], ['morning', 'اجتماع'], ['eng', 'الهندسة والجودة'], ['growth', 'النمو'], ['agents', 'الوكلاء (AI)'], ['scores', 'الأداء']];
+        const tabs = [['dash', 'الداشبورد'], ['office', 'المكتب'], ['floor', 'الموظفين'], ['tasks', 'المهام'], ['morning', 'اجتماع'], ['managers', 'اجتماع مديري الأقسام'], ['eng', 'الهندسة والجودة'], ['growth', 'النمو'], ['agents', 'الوكلاء (AI)'], ['scores', 'الأداء']];
         root.innerHTML = `<div id="ofMsg" class="of-msg" hidden></div>
 <nav class="of-tabs" role="tablist">${tabs.map(([k, v]) => `<button role="tab" class="of-tab${tab === k ? ' on' : ''}" data-tab="${k}">${v}</button>`).join('')}
 <button class="of-btn" data-run title="يشغّل كل الموظفين دلوقتي (بيتجاهل ساعات الشغل بس مش الحصة اليومية)">شغّل المكتب دلوقتي</button></nav>
@@ -47,6 +47,7 @@
         else if (tab === 'floor') floor();
         else if (tab === 'tasks') tasks();
         else if (tab === 'morning') morning();
+        else if (tab === 'managers') managersMeeting();
         else scores();
     }
 
@@ -336,6 +337,25 @@ ${open ? `<button class="of-btn ghost" data-st="${t.id}:done">تمت</button><bu
 <button class="of-link" data-log="${t.id}">السجل</button></footer><div class="of-log" hidden></div></article>`;
     }
 
+    // ---------------------------------------------------------------- اجتماع مديري الأقسام (ممثل واحد لكل قسم)
+    async function managersMeeting() {
+        const body = root.querySelector('#ofBody');
+        body.innerHTML = '<p>جاري تجهيز مجلس مديري الأقسام…</p>';
+        const d = await act(() => api('/api/admin/office/agenda'));
+        if (!d || !body.isConnected || tab !== 'managers') return;
+        const managers = d.managers || [];
+        body.innerHTML = `<section class="of-panel wide">
+<h3>🏢 مجلس مديري الأقسام</h3>
+<p class="of-muted">كل قسم يمثله مسؤول واحد من الموظفين الموجودين بالفعل. اختيار المسؤولين بيتم من النظام تلقائيًا، ولو المسؤول الأساسي موقوف بيختار بديل نشط من نفس القسم. من غير تنفيذ أي قرارات تلقائيًا.</p>
+<div class="of-manager-grid">${managers.map(m => `<article class="of-manager-card"><span class="of-av">${esc(m.avatar)}</span><div><b>${esc(m.dept_label)}</b><div>${m.available ? esc(m.name) : 'مفيش ممثل نشط'}</div><small class="of-muted">${esc(m.title || '')}</small></div></article>`).join('')}</div>
+<form data-manager-meeting class="of-form">
+<label>عنوان الاجتماع<input name="title" maxlength="160" value="الاجتماع الاستراتيجي"></label>
+<label>موضوع الاجتماع أو السؤال للمديرين<textarea name="question" rows="4" maxlength="3000" required placeholder="مثلاً: إزاي نزود اشتراكات Tourfecto خلال الشهر الجاي؟ كل مدير يقترح خطة من قسمه."></textarea></label>
+<p class="of-muted">هيتم حفظ محضر الاجتماع وعرض رأي كل مدير. أصواتهم تقدر تسمعها بالتتابع بعد الحفظ. استخدام الذكاء الاصطناعي خاضع لسقف ميزانية المكتب.</p>
+<button type="submit" class="of-btn primary">📣 ابدأ اجتماع المديرين</button>
+</form><div id="ofManagerMinutes" aria-live="polite"></div></section>`;
+    }
+
     // ---------------------------------------------------------------- اجتماع الصباح
     function morning() {
         const m = S.morning, body = root.querySelector('#ofBody');
@@ -476,6 +496,24 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
                 const box = root.querySelector('#ofChat'); box.insertAdjacentHTML('beforeend', `<div class="of-msgb owner">${esc(msg)}</div>`);
                 const r = await act(() => api('/api/admin/office/chat/' + f.dataset.chat, { message: msg }));
                 if (r) { box.insertAdjacentHTML('beforeend', `<div class="of-msgb employee">${esc(r.reply).replace(/\n/g, '<br>')}</div>`); box.scrollTop = box.scrollHeight; if (['prioritize', 'approve_safe'].includes(r.intent)) load(); }
+                return;
+            }
+            if (f.hasAttribute('data-manager-meeting')) {
+                ev.preventDefault();
+                const fd = new FormData(f), question = String(fd.get('question') || '').trim();
+                if (!question) { toast('اكتب موضوع الاجتماع الأول.', true); return; }
+                const btn = f.querySelector('button[type="submit"]'), out = root.querySelector('#ofManagerMinutes');
+                if (btn) { btn.disabled = true; btn.textContent = 'المديرين بيجهزوا ردودهم…'; }
+                if (out) out.textContent = 'بنجهز رد كل مدير من تخصصه، حسب الميزانية المتاحة…';
+                const r = await act(() => api('/api/admin/office/meetings', {
+                    mode: 'managers', title: fd.get('title'), question, attendees: [], action_items: []
+                }), 'اتحفظ محضر اجتماع المديرين');
+                if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = '📣 ابدأ اجتماع المديرين'; }
+                if (r && out && out.isConnected) {
+                    meetKeys = r.attendees || [];
+                    lastMeetingMinutes = r.minutes;
+                    out.innerHTML = `<div class="of-meeting-playback"><button type="button" class="of-btn" data-play-meeting>🔊 استمع لردود المديرين</button><button type="button" class="of-btn" data-stop-meeting>⏹ إيقاف</button></div><pre class="of-minutes">${esc(r.minutes)}</pre>`;
+                } else if (out && out.isConnected) out.textContent = 'تعذر بدء الاجتماع، راجع رسالة الخطأ أعلى الصفحة.';
                 return;
             }
             if (f.hasAttribute('data-meeting')) {
