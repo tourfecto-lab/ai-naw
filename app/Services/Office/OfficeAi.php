@@ -19,7 +19,7 @@ class OfficeAi
      */
     public static function call(string $prompt, string $feature): array
     {
-        $gate = OfficeCost::gate(self::EST_COST, $feature === 'office_chat');
+        $gate = OfficeCost::gate(self::EST_COST, in_array($feature, ['office_chat', 'office_meeting'], true));
         if (!$gate['allowed']) {
             return ['skipped' => true, 'reason' => $gate['reason'], 'text' => ''];
         }
@@ -29,8 +29,8 @@ class OfficeAi
                 : CostLedger::withContext(['feature' => $feature], static function () use ($prompt, $feature) {
                     $r = AiText::generate($prompt, [
                         'task' => $feature,
-                        'maxOutputTokens' => $feature === 'office_chat' ? 1300 : 500,
-                        'temperature' => $feature === 'office_chat' ? 0.65 : 0.5,
+                        'maxOutputTokens' => $feature === 'office_meeting' ? 2400 : ($feature === 'office_chat' ? 1300 : 500),
+                        'temperature' => $feature === 'office_meeting' ? 0.45 : ($feature === 'office_chat' ? 0.65 : 0.5),
                     ]);
                     return !empty($r['success']) ? (string) $r['data'] : null;
                 });
