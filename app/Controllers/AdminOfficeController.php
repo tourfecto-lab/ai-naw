@@ -200,6 +200,17 @@ class AdminOfficeController extends Controller
         return $this->success(OfficeChat::chat($key, $msg, (int) $this->user['id']) + ['csrf_token' => Csrf::token()]);
     }
 
+    /** POST /api/admin/office/chat-ai {enabled}: chat-only AI, without enabling the autonomous agents. */
+    public function chatAiSwitch(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        OfficeCost::setChatEnabled((bool) $this->get('enabled', false));
+        return $this->success(['cost' => OfficeCost::overview()],
+            OfficeCost::chatEnabled() ? 'المحادثة الذكية اتفعّلت: الأسئلة بتستخدم AI ضمن حدود التكلفة.' : 'المحادثة الذكية اتقفلت: الردود الأساسية لسه شغالة.');
+    }
+
     /** GET /api/admin/office/chat/{key} */
     public function chatHistory(array $params = []): array
     {
@@ -210,7 +221,7 @@ class AdminOfficeController extends Controller
         if (!OfficeStaff::exists($key)) {
             return $this->error('الموظف مش موجود', 404);
         }
-        return $this->success(['messages' => OfficeChat::history($key), 'csrf_token' => Csrf::token()]);
+        return $this->success(['messages' => OfficeChat::history($key, 40, (int) $this->user['id']), 'csrf_token' => Csrf::token()]);
     }
 
     /** GET /api/admin/office/agenda */
