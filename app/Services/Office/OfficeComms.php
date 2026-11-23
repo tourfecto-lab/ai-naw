@@ -379,6 +379,9 @@ class OfficeMeeting
             $title = 'اجتماع مديري الأقسام: ' . mb_substr($title, 0, 165);
         }
         $attendees = array_values(array_filter(array_unique($attendees), static fn ($k) => isset($emps[$k]) && $emps[$k]['enabled']));
+        if ($managers && !$attendees) {
+            return ['ok' => false, 'error' => 'مفيش مدير قسم نشط حاليًا. فعّل مسؤول واحد على الأقل من إعدادات الموظفين.'];
+        }
         if (!$attendees) {
             // A short, useful meeting rather than 36 sequential AI calls on mobile.
             $preferred = ['secretary', 'growth_head', 'sales', 'support', 'seo', 'qa'];
