@@ -4119,6 +4119,7 @@ JS;
         // حتى لو الأدمن بيستخدم الإنجليزي/الفرنسي/الألماني فتترجم كل الصفحة RTL).
         $adminLang = current_lang();
         $adminDir = current_dir();
+        $officeHeaderButton = $this->adminOfficeHeaderLink((string) $adminLang, (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH));
         // نفس درس asset_v: icon_svg() جوه الـ heredoc مبيتفسّرش - نحسب
         // الـ SVG في متغيرات الأول.
         $iconBack = icon_svg('arrow-left');
@@ -4173,6 +4174,7 @@ JS;
                 </div>
                 <div class="panel-topbar-spacer"></div>
                 <div class="panel-topbar-actions">
+                    {$officeHeaderButton}
                     <button type="button" class="icon-btn" id="balToggle" onclick="toggleBalances()" title="">👁️</button>
                     <a href="/" class="icon-btn" title="{$this->tr('admin.main_site')}">{$iconHome}</a>
                 </div>
