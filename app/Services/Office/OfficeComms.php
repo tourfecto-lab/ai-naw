@@ -400,7 +400,7 @@ class OfficeMeeting
                 $made++;
             }
         }
-        return ['ok' => true, 'id' => $mid, 'minutes' => $minutes, 'tasks' => $made];
+        return ['ok' => true, 'id' => $mid, 'attendees' => $attendees, 'minutes' => $minutes, 'tasks' => $made];
     }
 
     public static function recent(int $limit = 10): array
