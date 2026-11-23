@@ -159,3 +159,20 @@
     .of-msgb { max-width: 96%; font-size: 14px; }
     .of-chatform input { font-size: 16px; }
 }
+
+/* Multiline conversation composer */
+.of-chatform { align-items: flex-end; }
+.of-chatform textarea {
+    flex: 1 1 auto; min-width: 0; min-height: 48px; max-height: 200px;
+    padding: 10px 12px; resize: vertical; font: inherit; font-size: 15px;
+    line-height: 1.6; color: #172439; border: 1px solid #cbd5e1;
+    border-radius: 12px; background: #fff;
+}
+.of-chatform button { min-height: 45px; flex: 0 0 auto; }
+.of-chatform textarea:focus { outline: 2px solid var(--panel-accent, #d9a441); outline-offset: 1px; }
+.of-chatform textarea::placeholder { color: #6b7280; }
+[data-theme="dark"] .of-chatform textarea { color: #f8fafc; background: #101827; border-color: #475569; }
+[data-theme="dark"] .of-chatform textarea::placeholder { color: #cbd5e1; }
+@media (max-width: 640px) {
+    .of-chatform textarea { font-size: 16px; }
+}
