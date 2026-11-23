@@ -35,13 +35,13 @@ class OfficeChat
             && ($sec = self::secretary($n, $msg, $actorId)) !== null) {
             return $sec;
         }
-        if (preg_match('/^(وافق|اعتمد)\s+(على\s+)?(المهام\s+)?(الامنه|safe|الكل|كله|كلهم)\s*[.!؟?]*$/u', $n)) {
+        if (preg_match('/^(وافق|اعتمد)\s+(علي\s+)?(المهام\s+)?(الامنه|safe|الكل|كله|كلهم)\s*[.!؟?]*$/u', $n)) {
             return self::approveSafe($emp, $actorId);
         }
         if (preg_match('/^(اجل|اجلها|اجله|postpone)\s+/u', $n)) {
             return self::postpone($emp, $id, $actorId);
         }
-        if ($id > 0 && preg_match('/^(اولويه|خلي|حط|ادي|ارفع|اعمل|ضع|set priority)\b/u', $n)
+        if ($id > 0 && preg_match('/^(اولويه|خلي|حط|ادي|ارفع|اعمل|ضع|set priority)(?:\s|$)/u', $n)
             && preg_match('/اولويه|عاجل|urgent|priorit/u', $n)) {
             return self::prioritize($emp, $id, $actorId);
         }
