@@ -4289,6 +4289,7 @@ HTML;
                 'usage-reservations' => [$L('مراجعة الاستخدام المعلق', 'Pending usage review'), 'clock', '/admin/usage-reservations'],
             ],
             $L('التشغيل وصحة المنصة', 'Operations & health') => [
+                'office' => [$L('المكتب (الموظفين الافتراضيين)', 'Virtual office'), 'users', '/admin/office'],
                 'health' => [$L('صحة المنصة', 'Platform health'), 'activity', '/admin/health'],
                 'alerts' => [$L('التنبيهات', 'Alerts'), 'bell', '/admin/alerts'],
                 'errors' => [$L('أخطاء النظام', 'System errors'), 'flag', '/admin/errors'],

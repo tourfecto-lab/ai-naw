@@ -296,6 +296,7 @@ class AdminAccess
                 '#^/admin/blog$#' => 'settings.manage',
                 '#^/admin/activity-log$#' => 'audit.view',
                 '#^/admin/role-review$#' => 'team.view',
+                '#^/admin/office$#' => 'analytics.view',
             ];
             foreach ($pages as $re => $perm) {
                 if (preg_match($re, $path)) {
@@ -351,6 +352,8 @@ class AdminAccess
         }
 
         // ---- حوكمة الأدمن: سجل النشاط (audit.view) ومراجعة الأدوار (team.view، والتنزيل team.manage = المالك)
+        // المكتب: القراءة لأي أدمن، والتنفيذ/التعديل/التشغيل system.manage (owner/admin)
+        if ($rel === '/office' || strpos($rel, '/office/') === 0) return $write ? 'system.manage' : 'analytics.view';
         if (strpos($rel, '/governance/activity') === 0) return 'audit.view';
         if (preg_match('#^/governance/roles/\d+/demote$#', $rel)) return 'team.manage';
         if ($rel === '/governance/roles') return 'team.view';

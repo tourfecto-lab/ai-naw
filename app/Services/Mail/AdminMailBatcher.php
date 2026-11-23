@@ -193,7 +193,7 @@ class AdminMailBatcher
     public static function compose(array $rows): array
     {
         $e = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $labels = ['signup' => 'حساب جديد', 'login' => 'تسجيل دخول', 'alert' => 'تنبيه', 'outreach' => 'تواصل مبيعات', 'other' => 'حدث'];
+        $labels = ['signup' => 'حساب جديد', 'login' => 'تسجيل دخول', 'alert' => 'تنبيه', 'outreach' => 'تواصل مبيعات', 'office' => 'المكتب', 'other' => 'حدث'];
         $groups = [];
         foreach ($rows as $r) {
             $groups[$r['kind']][] = $r;
