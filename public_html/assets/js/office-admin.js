@@ -128,12 +128,13 @@ ${list.map(e => `<div class="of-load" data-emp="${esc(e.key)}"><span class="of-a
         act(() => api('/api/admin/office/agenda')).then(d => {
             if (!d) return;
             const a = d.agenda;
-            box.innerHTML = `<h3>اجتماع</h3><form data-meeting><label>العنوان<input name="title" value="اجتماع الصباح" maxlength="200"></label>
+            if (!box.isConnected || box.hidden) return;
+            box.innerHTML = `<h3>اجتماع</h3><p class="of-muted">اختار لحد 6 موظفين في الاجتماع. لو ماحددتش حد، هيحضر فريق صغير تلقائيًا بدل استدعاء الـ36 موظف.</p><form data-meeting><label>العنوان<input name="title" value="اجتماع الصباح" maxlength="200"></label>
 <fieldset><legend>الحضور (فاضي = الكل)</legend>${S.floor.filter(e => e.enabled).map(e => `<label class="of-chk"><input type="checkbox" name="att" value="${esc(e.key)}"> ${esc(e.avatar + ' ' + e.name)}</label>`).join('')}</fieldset>
 <div class="of-agenda"><b>جدول الأعمال:</b> ${esc(a.summary)}<ul>${a.decisions.map(x => `<li>قرار: #${x.id} ${esc(x.title)} (${esc(x.employee)})</li>`).join('')}${Object.entries(a.by_dept).map(([k, v]) => `<li><b>${esc(k)}:</b> ${v.map(x => esc(x.employee + ': ' + x.title)).join(' · ')}</li>`).join('')}${a.shipped.map(x => `<li>اتشحن: ${esc(x.title)} [${esc(x.status)}]</li>`).join('')}</ul></div>
 <label>سؤالك للمجموعة<input name="question" maxlength="600" placeholder="مثلًا: كل واحد يقولي بيشتغل على إيه؟"></label>
 <label>بنود الشغل (سطر لكل بند، وممكن "seo: نص" لتحديد الموظف)<textarea name="items" rows="3"></textarea></label>
-<button class="of-btn primary">ابدأ الاجتماع واحفظ المحضر</button></form><div id="ofMinutes"></div>`;
+<button class="of-btn primary" data-meeting-submit>ابدأ الاجتماع واحفظ المحضر</button></form><div id="ofMinutes" role="status" aria-live="polite"></div>`;
         });
     }
     // ---------------------------------------------------------------- الهندسة والجودة
@@ -170,13 +171,16 @@ ${f.weakest ? `<p class="of-sum">أضعف مرحلة: <b>${esc(f.weakest.label)}
         return { v: pool.length ? pool[hashN(key) % pool.length] : null, pitch: 0.8 + (hashN(key) % 7) * 0.08, rate: 0.95 + (hashN(key + 'r') % 4) * 0.05 };
     }
     function setVState(st) { voice.state = st; const el = root.querySelector('#ofVState'); if (el) el.textContent = { idle: '', listening: '🎤 بسمعك…', thinking: '💭 بفكّر…', speaking: '🔊 بتكلّم…' }[st] || ''; }
-    function speak(text, key, done) {
-        if (voice.textOnly || !window.speechSynthesis || !text) { done && done(); return; }
-        speechSynthesis.cancel();
+    function speak(text, key, done, inMeeting = false) {
+        if (voice.textOnly || !window.speechSynthesis || !text) { if (done) done(); return; }
+        if (!inMeeting) speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(text), p = pickVoice(key || 'x');
         u.lang = p.v ? p.v.lang : 'ar-EG'; if (p.v) u.voice = p.v; u.pitch = p.pitch; u.rate = p.rate;
+        let finished = false;
         u.onstart = () => { voice.speaking = true; setVState('speaking'); };
-        u.onend = u.onerror = () => { voice.speaking = false; setVState('idle'); done && done(); if (voice.hands) listen(); };
+        const finish = () => { if (finished) return; finished = true; voice.speaking = false; setVState('idle'); if (done) done(); else if (voice.hands && !inMeeting) listen(); };
+        u.onend = finish;
+        u.onerror = finish;
         speechSynthesis.speak(u);
     }
     function listen() {
@@ -227,11 +231,28 @@ ${f.weakest ? `<p class="of-sum">أضعف مرحلة: <b>${esc(f.weakest.label)}
         }
     }
 
-    /** الاجتماع بالصوت: كل موظف بيرد بالدور بصوت مختلف (نبرة/سرعة حسب مفتاحه) */
+    /** Spoken meeting is queued by explicit user tap, not auto-play (mobile browsers block it). */
+    let lastMeetingMinutes = '', meetingPlayback = 0;
+    function stopMeetingSpeech() {
+        meetingPlayback++;
+        if (window.speechSynthesis) window.speechSynthesis.cancel();
+        voice.speaking = false;
+        setVState('idle');
+    }
     function speakMinutes(minutes) {
-        if (voice.textOnly || !window.speechSynthesis) return;
-        const lines = String(minutes).split('\n').map(l => l.match(/^\*\*(.+?) \((.+?)\):\*\* (.+)$/)).filter(Boolean);
-        const q = lines.slice(); const next = () => { const m = q.shift(); if (!m) return; const e = S.floor.find(x => x.name === m[1]); speak(m[3], e ? e.key : m[1], next); };
+        if (voice.textOnly || !window.speechSynthesis) { toast('فعّل الصوت من إعدادات الموظف أو استخدم متصفح بيدعم النطق.', true); return; }
+        const lines = String(minutes).split('\n')
+            .map(l => l.match(/^\*\*(.+?) \((.+?)\):\*\* (.+)$/)).filter(Boolean);
+        if (!lines.length) { toast('مفيش ردود صوتية في محضر الاجتماع. اكتب سؤال للموظفين وجرب تاني.', true); return; }
+        stopMeetingSpeech();
+        const playbackId = meetingPlayback, q = lines.slice();
+        const next = () => {
+            if (playbackId !== meetingPlayback) return;
+            const m = q.shift();
+            if (!m) { toast('خلص الاستماع للاجتماع'); return; }
+            const e = S.floor.find(x => x.name === m[1]);
+            speak(m[3], e ? e.key : m[1], next, true);
+        };
         next();
     }
     // ---------------------------------------------------------------- الوكلاء (AI)
@@ -301,6 +322,7 @@ ${open ? `<button class="of-btn ghost" data-st="${t.id}:done">تمت</button><bu
     function morning() {
         const m = S.morning, body = root.querySelector('#ofBody');
         body.innerHTML = `<p class="of-sum">${esc(m.summary)}</p>
+<div class="of-meeting-entry"><button type="button" class="of-btn primary" data-tab="office" data-start-meeting>📣 ابدأ اجتماع تفاعلي مع الموظفين</button><p class="of-muted">اختار الحاضرين واسألهم سؤال. هتلاقي محضر الاجتماع ورد كل موظف، وممكن تسمعهم واحد واحد لو جهازك بيدعم الصوت.</p></div>
 <h3 class="of-h">محتاجين قرارك (${m.decisions.length}${m.decisions_total > m.decisions.length ? ' من ' + m.decisions_total : ''})</h3>
 ${m.decisions.length ? m.decisions.map(d => `<div class="of-dec"><span class="of-av sm">${esc(d.avatar)}</span><div><b>${esc(d.title)}</b><div class="of-muted">${esc(d.employee)} · ${esc(d.why).slice(0, 160)}</div></div>${d.action_label ? pill(d.action_label, 'warn') : ''}<button class="of-btn" data-goto="${d.id}">افتح</button></div>`).join('') : '<p class="of-empty">مفيش قرارات معلقة النهارده.</p>'}
 <h3 class="of-h">إيه اللي عمله كل موظف آخر 24 ساعة</h3>
@@ -352,6 +374,7 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
         });
         root.addEventListener('click', async ev => {
             const t = ev.target.closest('button,article,a'); if (!t) return;
+            if (t.hasAttribute('data-start-meeting')) { tab = 'office'; render(); return meetBox(); }
             if (t.dataset.tab) { tab = t.dataset.tab; return render(); }
             if (t.hasAttribute('data-ai')) { await act(() => api('/api/admin/office/ai', { enabled: t.dataset.ai === '1' }), r => r.cost.ai_enabled ? 'اتفعّل ذكاء المكتب' : 'اتقفل ذكاء المكتب'); await load(); return; }
             if (t.hasAttribute('data-chat-ai-toggle')) {
@@ -369,6 +392,8 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
             if (t.dataset.sceneMode) { sceneMode = t.dataset.sceneMode; return render(); }
             if (t.hasAttribute('data-quality')) { lowQ = !lowQ; return render(); }
             if (t.hasAttribute('data-meet-open')) { return meetBox(); }
+            if (t.hasAttribute('data-play-meeting')) { return speakMinutes(lastMeetingMinutes); }
+            if (t.hasAttribute('data-stop-meeting')) { stopMeetingSpeech(); return; }
             if (t.hasAttribute('data-mic')) { if (!SR) { toast('المتصفح مابيدعمش الصوت: اكتب رسالتك', true); return; } listen(); return; }
             if (t.dataset.agentRun) { const r = await act(() => api('/api/admin/office/agents/run', { employee: t.dataset.agentRun, dry: true }), 'خلصت الدورة'); if (r) root.querySelector('#ofAgentOut').innerHTML = `<div class="of-agenda"><b>${esc(r.status)}</b> ${esc(r.reason || '')}<ul>${r.calls.map(c => `<li>${esc(c.tool)}: ${esc(c.result)}</li>`).join('')}</ul>${esc(r.report || '')}</div>`; return; }
             if (t.hasAttribute('data-brief')) { const b = await act(() => api('/api/admin/office/briefing')); if (b) { root.querySelector('#ofBriefOut').innerHTML = `<pre class="of-minutes">${esc(b.text)}</pre>`; speak(b.spoken, 'secretary'); } return; }
@@ -409,7 +434,7 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
                 await act(() => api('/api/admin/office/dev/' + t.dataset.devStatus + '/status', body), r => r.message || 'اتحدّثت'); await load(); if (tab === 'eng') eng();
             }
         });
-        window.addEventListener('pagehide', () => { if (scene) { scene.dispose(); scene = null; } });
+        window.addEventListener('pagehide', () => { stopMeetingSpeech(); if (scene) { scene.dispose(); scene = null; } });
         root.addEventListener('submit', async ev => {
             const f = ev.target;
             if (f.hasAttribute('data-goal')) { ev.preventDefault(); const fd = new FormData(f); if (await act(() => api('/api/admin/office/goals', { metric: fd.get('metric'), target: +fd.get('target') }), 'اتحفظ الهدف')) { await load(); agents(); } return; }
@@ -424,9 +449,29 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
                 return;
             }
             if (f.hasAttribute('data-meeting')) {
-                ev.preventDefault(); const fd = new FormData(f), att = fd.getAll('att');
-                const r = await act(() => api('/api/admin/office/meetings', { title: fd.get('title'), attendees: att, question: fd.get('question'), action_items: String(fd.get('items') || '').split('\n').map(x => x.trim()).filter(Boolean) }), x => 'اتحفظ المحضر: ' + x.tasks + ' بند شغل');
-                if (r) { meetKeys = att.length ? att : S.floor.filter(e => e.enabled).map(e => e.key); if (scene) scene.setMeeting(meetKeys); root.querySelector('#ofMinutes').innerHTML = `<pre class="of-minutes">${esc(r.minutes)}</pre>`; speakMinutes(r.minutes); }
+                ev.preventDefault();
+                const fd = new FormData(f), att = fd.getAll('att');
+                if (att.length > 6) { toast('اختار 6 موظفين بحد أقصى للاجتماع الواحد.', true); return; }
+                const question = String(fd.get('question') || '').trim();
+                if (!question && !String(fd.get('items') || '').trim()) { toast('اكتب موضوع أو سؤال للاجتماع الأول.', true); return; }
+                const btn = f.querySelector('[data-meeting-submit]');
+                if (btn) { btn.disabled = true; btn.textContent = 'بنجهز الاجتماع...'; }
+                const out = root.querySelector('#ofMinutes');
+                if (out) out.textContent = 'بيتم تجهيز محضر الاجتماع وردود الموظفين...';
+                const r = await act(() => api('/api/admin/office/meetings', {
+                    title: fd.get('title'), attendees: att, question,
+                    action_items: String(fd.get('items') || '').split('\n').map(x => x.trim()).filter(Boolean)
+                }), x => 'اتحفظ المحضر: ' + x.tasks + ' بند شغل');
+                if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = 'ابدأ الاجتماع واحفظ المحضر'; }
+                if (r) {
+                    meetKeys = (r.attendees || att).slice(0, 6);
+                    if (scene && typeof scene.setMeeting === 'function') scene.setMeeting(meetKeys);
+                    if (out && out.isConnected) {
+                        out.innerHTML = `<div class="of-meeting-playback"><button type="button" class="of-btn" data-play-meeting>🔊 استمع للاجتماع</button><button type="button" class="of-btn" data-stop-meeting>⏹ إيقاف الصوت</button><span class="of-muted">المحضر محفوظ. تقدر تقراه حتى لو الصوت مش متاح.</span></div><pre class="of-minutes">${esc(r.minutes)}</pre>`;
+                        lastMeetingMinutes = r.minutes;
+                    }
+                    // Voice playback needs a direct tap on mobile; do not autoplay.
+                } else if (out && out.isConnected) out.textContent = 'تعذر بدء الاجتماع. الرسالة الحمراء فوق فيها تفاصيل الخطأ.';
                 return;
             }
             if (f.hasAttribute('data-exp')) {
