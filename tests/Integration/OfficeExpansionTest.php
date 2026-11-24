@@ -22,6 +22,8 @@ final class OfficeExpansionTest extends TestCase
         $this->serverBackup = $_SERVER;
         new PlatformOutreachService();
         $this->wipe();
+        // Rule-based behavior stays testable although conversational AI chat is on by default.
+        (new SystemSettingsService())->set('office_chat_ai_enabled', '0');
         OfficeStore::resetCache();
         OfficeStaff::resetCache();
         OfficeStore::setNow(null);
@@ -137,13 +139,15 @@ final class OfficeExpansionTest extends TestCase
         $this->assertFalse(OfficeCost::gate(0.03)['allowed']);
         // لما يتفعّل ويتسمح، النداء بيتسجّل تحت office_ai
         $this->db->query("UPDATE system_settings SET setting_value = '0.50' WHERE setting_key = 'office_ai_daily_cap'");
+        OfficeCost::setChatEnabled(true);
         OfficeAi::$generator = static fn (string $p) => 'رد جاهز';
         $r = OfficeAi::call('سؤال', 'office_chat');
         $this->assertFalse($r['skipped']);
         $this->assertSame('رد جاهز', $r['text']);
         $this->assertSame(1, (int) $this->db->query("SELECT COUNT(*) c FROM cost_ledger WHERE provider = 'office_ai'")[0]['c']);
-        OfficeCost::setAiEnabled(false);
+        OfficeCost::setChatEnabled(false);
         $this->assertTrue(OfficeAi::call('سؤال', 'office_chat')['skipped']);
+        OfficeCost::setAiEnabled(false);
         $ov = OfficeCost::overview();
         $this->assertSame(0, $ov['other_paid_calls']);
         $this->assertFalse($ov['ai_enabled']);
@@ -327,7 +331,7 @@ final class OfficeExpansionTest extends TestCase
         $this->assertStringContainsString('مش عندي', OfficeChat::answer('support', "أولوية #{$other}", 1)['reply']);
         OfficeStaff::save('seo', ['enabled' => 0]);
         $this->assertSame('paused', OfficeChat::answer('seo', 'اهلا', 1)['intent']);
-        $h = OfficeChat::history('support');
+        $h = OfficeChat::history('support', 40, 1);
         $this->assertGreaterThanOrEqual(8, count($h));
         $this->assertSame('owner', $h[0]['role']);
     }
@@ -347,7 +351,9 @@ final class OfficeExpansionTest extends TestCase
         $this->assertSame(['seo', 'secretary'], array_column($t, 'employee_key'));
         $all = OfficeMeeting::hold('اجتماع عام', [], '', [], 7);
         $att = json_decode((string) $this->db->query('SELECT attendees FROM office_meetings WHERE id = ?', [$all['id']])[0]['attendees'], true);
-        $this->assertCount(count(array_filter(OfficeStaff::all(), static fn ($e) => $e['enabled'])), $att);
+        // الاجتماع العام بيتجمّع على مديري الأقسام بس (مش كل الموظفين) عشان يفضل سريع ومفهوم.
+        $this->assertGreaterThan(0, count($att));
+        $this->assertLessThanOrEqual(count(OfficeStaff::DEPTS), count($att));
     }
 
     // ------------------------------------------------------------------ الداشبورد والـ endpoints

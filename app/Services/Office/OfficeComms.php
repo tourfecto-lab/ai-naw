@@ -35,13 +35,13 @@ class OfficeChat
             && ($sec = self::secretary($n, $msg, $actorId)) !== null) {
             return $sec;
         }
-        if (preg_match('/^(وافق|اعتمد)\s+(علي\s+)?(المهام\s+)?(الامنه|safe|الكل|كله|كلهم)\s*[.!؟?]*$/u', $n)) {
+        if (preg_match('/^(وافق|اعتمد)\s+(علي\s+)?(كل\s+)?(المهام\s+)?(الامنه|safe|الكل|كله|كلهم)\s*[.!؟?]*$/u', $n)) {
             return self::approveSafe($emp, $actorId);
         }
         if (preg_match('/^(اجل|اجلها|اجله|postpone)\s+/u', $n)) {
             return self::postpone($emp, $id, $actorId);
         }
-        if ($id > 0 && preg_match('/^(اولويه|خلي|حط|ادي|ارفع|اعمل|ضع|set priority)(?:\s|$)/u', $n)
+        if ($id > 0 && preg_match('/^(اولويه|خلي|حط|اديه?|ارفع|اعمل|ضع|set priority)(?:\s|$)/u', $n)
             && preg_match('/اولويه|عاجل|urgent|priorit/u', $n)) {
             return self::prioritize($emp, $id, $actorId);
         }
@@ -49,9 +49,11 @@ class OfficeChat
         // Operational commands above still use explicit audited code paths, never AI text.
         if (OfficeCost::chatEnabled()) {
             $human = self::conversationalReply($emp, $msg, $actorId);
-            if ($human !== null) {
+            if ($human !== null && ($human['intent'] ?? '') !== 'ai_unavailable') {
                 return $human;
             }
+            // الذكاء الاصطناعي مش متاح (مقفول/الميزانية/خدمة واقفة): الردود المبنية على القواعد تفضل شغالة بدل ما المحادثة تقف.
+            $aiDown = $human;
         }
 
         if (preg_match('/(^|\s)(ليه|لماذا|why)(\s|$)|سبب/u', $n)) {
@@ -73,7 +75,13 @@ class OfficeChat
         if (preg_match('/^(مرحبا|اهلا|السلام|هاي|hello|hi)\b/u', $n)) {
             return ['reply' => 'أهلا! أنا ' . $emp['name'] . '. اسألني: "بتشتغل على إيه؟" أو "ليه نبّهت على #12؟" أو قولّي "أولوية #12" أو "وافق على المهام الآمنة".', 'intent' => 'greet', 'ai' => false];
         }
-        return self::friendlyFallback($emp, $msg, $actorId);
+        $fb = self::friendlyFallback($emp, $msg, $actorId);
+        if (!empty($aiDown['reply'])) {
+            $fb['reply'] = $aiDown['reply'] . "
+
+" . $fb['reply'];
+        }
+        return $fb;
     }
 
     /** يرد ويسجّل المحادثة. */

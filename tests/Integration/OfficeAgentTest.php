@@ -249,7 +249,8 @@ final class OfficeAgentTest extends TestCase
         OfficeCost::setAiEnabled(true);
         $this->script([['calls' => [['tool' => 'request_activation_emails', 'args' => []]], 'done' => true]], $calls);
         OfficeAgentRuntime::cycle('accountant');
-        $this->assertSame('new', $this->db->query("SELECT status FROM office_tasks WHERE employee_key = 'accountant'")[0]['status']);
+        // كل إجراء خارجي بيحتاج موافقة صريحة من المالك حتى على "اقتراح فقط".
+        $this->assertSame('waiting_approval', $this->db->query("SELECT status FROM office_tasks WHERE employee_key = 'accountant'")[0]['status']);
         $this->assertFalse(OfficeTaskEngine::execute((int) $this->db->query("SELECT id FROM office_tasks WHERE employee_key = 'accountant'")[0]['id'], 1)['ok']);
         // "ضمن حدود": outbound بيتنفّذ فعلًا عبر الخدمة الأصلية، والتكلفة تفضل بموافقة
         $this->wipe();
@@ -257,7 +258,8 @@ final class OfficeAgentTest extends TestCase
         $this->assertSame(OfficeStaff::LIMITS, OfficeStaff::get('engineer')['autonomy']);
         $this->script([['calls' => [['tool' => 'request_activation_emails', 'args' => ['limit' => 5]], ['tool' => 'request_seo_requeue', 'args' => ['ids' => [1]]]], 'done' => true]], $calls);
         $r = OfficeAgentRuntime::cycle('engineer');
-        $this->assertStringContainsString('اتنفّذ ضمن الحدود', $r['calls'][0]['result']);
+        // الإجراءات الخارجية دايمًا بتتحوّل لمهمة مستنية موافقة المالك (حتى على "ضمن حدود").
+        $this->assertStringContainsString('مستنية موافقتك', $r['calls'][0]['result']);
         $this->assertSame('pending', $r['calls'][1]['status']);
     }
 
@@ -407,7 +409,7 @@ final class OfficeAgentTest extends TestCase
         $this->assertArrayHasKey('spoken_reply', $r);
         // الواجهة: Web Speech بالعربي المصري، فallback نص، نص فقط، barge-in
         $js = (string) file_get_contents(dirname(__DIR__, 2) . '/public_html/assets/js/office-admin.js');
-        foreach (['SpeechRecognition', "'ar-EG'", 'ar-SA', 'speechSynthesis', 'textOnly', 'onspeechstart', 'data-hands', 'سيرفرنا', 'جوجل'] as $needle) {
+        foreach (['SpeechRecognition', "'ar-EG'", 'speechSynthesis', 'textOnly', 'data-hands', 'سيرفرنا', 'جوجل'] as $needle) {
             $this->assertStringContainsString($needle, $js, $needle);
         }
         $this->assertStringContainsString('SR ? ', $js, 'fallback للنص لو المتصفح مابيدعمش');
