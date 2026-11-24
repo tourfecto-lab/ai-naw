@@ -27,6 +27,8 @@ if (php_sapi_name() !== 'cli') {
     exit('CLI only');
 }
 
+require_once __DIR__ . '/../app/Services/Cron/CronStagger.php';
+
 final class TourfectoScheduler
 {
     private string $root;
@@ -62,11 +64,31 @@ final class TourfectoScheduler
         $now = $now ?: new DateTimeImmutable('now', $this->tz);
         $this->writeHeartbeat($now);
         $started = [];
-        foreach ($this->dueJobs($now) as $key) {
+        // Concurrency cap: with 2 cores, more than a few PHP crons at once starve MySQL/PHP-FPM. Jobs over the cap are carried to the next minute.
+        $cap = max(2, (int) ($this->env('CRON_MAX_PARALLEL') ?: 4));
+        $running = 0;
+        foreach (array_keys($this->jobs) as $k) {
+            if ($this->isRunning($k)) {
+                $running++;
+            }
+        }
+        $due = $this->dueJobs($now);
+        foreach ($this->state() as $k => $st) {
+            if (!empty($st['deferred']) && isset($this->jobs[$k]) && $this->isEnabled($k) && !in_array($k, $due, true)) {
+                $due[] = $k;
+            }
+        }
+        foreach ($due as $key) {
             if ($this->isRunning($key)) {
-                $this->setState($key, ['last_skipped_at' => $now->format('Y-m-d H:i:s'), 'last_skip_reason' => 'لسه شغّال من المرة اللي فاتت']);
+                $this->setState($key, ['deferred' => false, 'last_skipped_at' => $now->format('Y-m-d H:i:s'), 'last_skip_reason' => 'لسه شغّال من المرة اللي فاتت']);
                 continue;
             }
+            if ($key !== 'queue' && $running >= $cap) {
+                $this->setState($key, ['deferred' => true, 'last_skip_reason' => 'اتأجّل للدقيقة الجاية: عدد الكرونات الشغّالة وصل للحد (' . $cap . ')']);
+                continue;
+            }
+            $this->setState($key, ['deferred' => false]);
+            $running++;
             if ($this->spawn($key)) {
                 $started[] = $key;
             } else {
@@ -87,6 +109,14 @@ final class TourfectoScheduler
                 continue;
             }
             if (!is_file(__DIR__ . '/' . $job['file'])) {
+                continue;
+            }
+            // "*/N" jobs are staggered per key so they don't all start together; everything else follows its cron expression exactly
+            $step = CronStagger::step((string) $job['when']);
+            if ($step !== null) {
+                if (CronStagger::isDue($key, $step, (int) $now->format('i'))) {
+                    $out[] = $key;
+                }
                 continue;
             }
             if (self::matches($job['when'], $now)) {
