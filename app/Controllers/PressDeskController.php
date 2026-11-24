@@ -1,8 +1,8 @@
 <?php
 
 /**
- * مكتب الأخبار الصحفية:
- *  - صفحة المورّد (رابط سري، من غير تسجيل دخول): ينسخ كل خبر ويحمّل صورته ويعلّم "تم" ويحط رابط المنشور.
+ * مكتب الأخبار الصحفية (مقال واحد + 5 صور ينزلوا على 25 موقع):
+ *  - صفحة المورّد (رابط سري، من غير تسجيل دخول): ينسخ الخبر (بلينك مخصوص لكل موقع)، يحمّل الصور، ولكل موقع يحط اسمه ورابط المنشور ويعلّم "تم".
  *  - صفحة الأدمن (/admin/press): الرابط السري، التقدم، روابط المنشورات، والتحقق إن اللينك موجود وعليه rel=sponsored.
  * الحالة في system_settings (PressDesk) فمفيش migration. التحقق من الرابط بـ SafeHttp. الكتابة من المورّد: توكن + حد معدل.
  */
@@ -26,16 +26,6 @@ class PressDeskController extends Controller
         header('X-Robots-Tag: noindex, nofollow');
     }
 
-    private static function articleText(array $a): string
-    {
-        return $a['title'] . "\n\n" . $a['lead'] . "\n\n" . implode("\n\n", (array) $a['body']) . "\n\n" . $a['note'] . "\n\n" . $a['url'];
-    }
-
-    private static function bodyText(array $a): string
-    {
-        return $a['lead'] . "\n\n" . implode("\n\n", (array) $a['body']) . "\n\n" . $a['note'];
-    }
-
     // ================================================================ صفحة المورّد
 
     /** GET /press/{token} */
@@ -48,54 +38,66 @@ class PressDeskController extends Controller
             echo '<!doctype html><meta charset="utf-8"><title>404</title><h1>Not found</h1>';
             exit;
         }
-        $articles = PressDesk::articles();
+        $c = PressDesk::content();
         $states = PressDesk::states();
         $done = count(array_filter($states));
-        $total = max(1, count($articles));
-        $cards = '';
-        foreach ($articles as $a) {
-            $n = (int) $a['n'];
-            $st = $states[$n] ?? null;
-            $ar = $a['lang'] === 'ar';
-            $body = '';
-            foreach ((array) $a['body'] as $p) {
-                $body .= '<p>' . self::e($p) . '</p>';
+
+        // مكان الصور المقترح بعد الفقرات 2..5 (الصورة 1 غلاف في أول الخبر)
+        $body = '';
+        $images = (array) ($c['images'] ?? []);
+        foreach ((array) $c['body'] as $i => $p) {
+            $body .= '<p>' . self::e($p) . '</p>';
+            $imgIdx = $i; // بعد الفقرة رقم (i+1) تيجي الصورة رقم (i+1) (الصورة 1 غلاف في الأول)
+            if ($i >= 1 && isset($images[$imgIdx])) {
+                $body .= '<p class="imghint">⬆️ ' . self::e($images[$imgIdx]['caption'] ?? '') . '</p>';
             }
-            $img = '/assets/press/' . rawurlencode((string) $a['image']);
-            $cards .= '<article class="card ' . ($st ? 'done' : '') . '" id="a' . $n . '" data-n="' . $n . '">'
-                . '<div class="top"><span class="num">#' . sprintf('%02d', $n) . '</span><span class="lang">' . ($ar ? 'عربي' : 'English') . '</span>'
-                . '<span class="badge" data-badge>' . ($st ? '✅ تم النشر' : '⏳ لسه') . '</span></div>'
-                . '<div class="art" dir="' . ($ar ? 'rtl' : 'ltr') . '"><h2>' . self::e($a['title']) . '</h2><p class="lead">' . self::e($a['lead']) . '</p>' . $body
-                . '<p class="note">' . self::e($a['note']) . '</p></div>'
-                . '<div class="linkrow"><code>' . self::e($a['url']) . '</code></div>'
-                . '<img class="pic" loading="lazy" src="' . self::e($img) . '" alt="' . self::e($a['alt']) . '">'
-                . '<div class="btns"><button type="button" data-copy="full">📋 انسخ الخبر كامل (عنوان + نص + لينك)</button>'
-                . '<button type="button" class="sec" data-copy="title">انسخ العنوان</button>'
-                . '<button type="button" class="sec" data-copy="body">انسخ النص</button>'
-                . '<button type="button" class="sec" data-copy="link">انسخ اللينك</button>'
-                . '<a class="btn sec" href="' . self::e($img) . '" download="' . self::e($a['image']) . '">⬇️ حمّل الصورة</a></div>'
-                . '<textarea hidden data-full>' . self::e(self::articleText($a)) . '</textarea>'
-                . '<textarea hidden data-title>' . self::e($a['title']) . '</textarea>'
-                . '<textarea hidden data-body>' . self::e(self::bodyText($a)) . '</textarea>'
-                . '<textarea hidden data-link>' . self::e($a['url']) . '</textarea>'
-                . '<div class="pub"><label>رابط الخبر بعد النشر / Published URL</label>'
-                . '<div class="row"><input type="url" inputmode="url" dir="ltr" placeholder="https://..." value="' . self::e($st['url'] ?? '') . '" data-url>'
-                . '<button type="button" class="ok" data-save>' . ($st ? 'تحديث الرابط' : '✔ تم النشر') . '</button>'
-                . ($st ? '<button type="button" class="sec" data-clear>إلغاء التعليم</button>' : '<button type="button" class="sec" data-clear hidden>إلغاء التعليم</button>') . '</div>'
-                . '<div class="msg" data-msg></div></div></article>';
         }
-        $tok = self::e($token);
+        $imgs = '';
+        foreach ($images as $k => $im) {
+            $src = '/assets/press/' . rawurlencode((string) $im['file']);
+            $imgs .= '<figure><img loading="lazy" src="' . self::e($src) . '" alt="' . self::e($im['alt']) . '"><figcaption>' . self::e($im['caption']) . '<br>'
+                . '<span class="alt">وصف الصورة (alt): ' . self::e($im['alt']) . '</span><br>'
+                . '<a class="btn sec" href="' . self::e($src) . '" download="tourfecto-' . ($k + 1) . '.png">⬇️ حمّل الصورة ' . ($k + 1) . '</a></figcaption></figure>';
+        }
+
+        $slots = '';
+        for ($n = 1; $n <= PressDesk::COUNT; $n++) {
+            $st = $states[$n] ?? null;
+            $site = (string) ($st['site'] ?? '') !== '' ? (string) $st['site'] : PressDesk::defaultSite($n);
+            $slots .= '<div class="slot ' . ($st ? 'done' : '') . '" data-n="' . $n . '"><div class="top"><span class="num">#' . sprintf('%02d', $n) . '</span>'
+                . '<input class="site" data-site placeholder="اسم الموقع" value="' . self::e($site) . '"><span class="badge" data-badge>' . ($st ? '✅ تم' : '⏳ لسه') . '</span></div>'
+                . '<div class="row"><button type="button" data-copy>📋 انسخ الخبر (لينك الموقع ده)</button><button type="button" class="sec" data-copylink>انسخ اللينك بس</button></div>'
+                . '<code class="lnk">' . self::e(PressDesk::link($n)) . '</code>'
+                . '<div class="row"><input type="url" inputmode="url" dir="ltr" placeholder="رابط الخبر بعد النشر https://..." value="' . self::e($st['url'] ?? '') . '" data-url>'
+                . '<button type="button" class="ok" data-save>' . ($st ? 'تحديث' : '✔ تم النشر') . '</button><button type="button" class="sec" data-clear' . ($st ? '' : ' hidden') . '>إلغاء</button></div>'
+                . '<div class="msg" data-msg></div></div>';
+        }
+
+        $links = [];
+        for ($n = 1; $n <= PressDesk::COUNT; $n++) {
+            $links[$n] = PressDesk::link($n);
+        }
+        $data = json_encode([
+            'title' => $c['title'], 'lead' => $c['lead'], 'body' => $c['body'], 'note' => $c['note'], 'links' => $links,
+            'token' => $token,
+        ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+
         echo '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            . '<meta name="robots" content="noindex,nofollow"><title>Tourfecto — الأخبار</title><style>' . self::css() . '</style></head><body><div class="wrap">'
-            . '<header><img src="/assets/icons/icon-192.png" alt="" width="56" height="56"><div><h1>Tourfecto — 25 خبر للنشر</h1>'
-            . '<p>لكل خبر: انسخ النص، حمّل الصورة، انشره، وبعدين حط رابط المنشور واضغط <b>تم النشر</b>. اللينك لازم يتنشر بـ <code>rel="sponsored"</code> وبدون أي تعديل على النص.</p>'
-            . '<p dir="ltr" style="text-align:left">For each article: copy the text, download the image, publish it, then paste the published URL and press the green button. Keep the link as is with <code>rel="sponsored"</code>; do not edit the text.</p></div></header>'
-            . '<div class="prog"><div class="bar"><i id="bar" style="width:' . round($done / $total * 100) . '%"></i></div><b id="count">' . $done . ' / ' . count($articles) . '</b></div>'
-            . $cards . '</div><script>window.PRESS_TOKEN="' . $tok . '";' . self::js() . '</script></body></html>';
+            . '<meta name="robots" content="noindex,nofollow"><title>Tourfecto — خبر للنشر</title><style>' . self::css() . '</style></head><body><div class="wrap">'
+            . '<header><img src="/assets/icons/icon-192.png" alt="" width="56" height="56"><div><h1>Tourfecto — خبر واحد للنشر على 25 موقع</h1>'
+            . '<ol><li>انسخ الخبر من أي خانة بالأسفل (كل موقع له لينك مختلف، النص نفسه).</li><li>انشره مع الصور الخمسة بالترتيب.</li>'
+            . '<li>اللينك يتنشر بـ <code>rel="sponsored"</code> وبدون أي تعديل على النص.</li><li>بعد النشر حط اسم الموقع ورابط الخبر واضغط <b>تم النشر</b>.</li></ol></div></header>'
+            . '<div class="prog"><div class="bar"><i id="bar" style="width:' . round($done / PressDesk::COUNT * 100) . '%"></i></div><b id="count">' . $done . ' / ' . PressDesk::COUNT . '</b></div>'
+            . '<section class="card"><h2>الخبر</h2><div class="art"><h3>' . self::e($c['title']) . '</h3><p class="lead">' . self::e($c['lead']) . '</p>' . $body . '<p class="note">' . self::e($c['note']) . '</p></div>'
+            . '<div class="row"><button type="button" id="copyTitle" class="sec">انسخ العنوان</button><button type="button" id="copyBody" class="sec">انسخ النص (من غير لينك)</button></div></section>'
+            . '<section class="card"><h2>الصور الخمسة</h2><p>مكانها المقترح في الخبر مكتوب تحت كل صورة.</p><div class="gallery">' . $imgs . '</div>'
+            . '<a class="btn" href="/assets/press/tourfecto-press-images.zip" download>⬇️ حمّل الصور الخمسة (ملف واحد ZIP)</a></section>'
+            . '<h2 class="h">المواقع (' . PressDesk::COUNT . ')</h2>' . $slots
+            . '</div><script>var PRESS=' . $data . ';' . self::js() . '</script></body></html>';
         exit;
     }
 
-    /** POST /press/{token}/save  {n, url} (أو {n, clear:true}) */
+    /** POST /press/{token}/save  {n, url, site} (أو {n, clear:true}) */
     public function save(array $params = []): array
     {
         $token = (string) ($params['token'] ?? '');
@@ -115,7 +117,7 @@ class PressDeskController extends Controller
             PressDesk::clear($n);
             return $this->success(['done' => PressDesk::doneCount(), 'total' => PressDesk::COUNT]);
         }
-        $r = PressDesk::save($n, (string) $this->get('url', ''));
+        $r = PressDesk::save($n, (string) $this->get('url', ''), (string) $this->get('site', ''));
         if (empty($r['ok'])) {
             return $this->error((string) ($r['error'] ?? 'تعذر الحفظ'), 422);
         }
@@ -138,8 +140,7 @@ class PressDeskController extends Controller
         $states = PressDesk::states();
         $done = count(array_filter($states));
         $rows = '';
-        foreach (PressDesk::articles() as $a) {
-            $n = (int) $a['n'];
+        for ($n = 1; $n <= PressDesk::COUNT; $n++) {
             $st = $states[$n] ?? null;
             $v = is_array($st['verified'] ?? null) ? $st['verified'] : null;
             $vtxt = '<span class="muted">—</span>';
@@ -153,23 +154,23 @@ class PressDeskController extends Controller
                         . '<div class="muted">' . self::e($v['checked_at'] ?? '') . '</div>';
                 }
             }
-            $rows .= '<tr data-n="' . $n . '"><td>' . sprintf('%02d', $n) . '</td><td>' . ($a['lang'] === 'ar' ? 'ع' : 'EN') . '</td>'
-                . '<td>' . self::e($a['title']) . '</td>'
+            $site = (string) ($st['site'] ?? '') !== '' ? (string) $st['site'] : PressDesk::defaultSite($n);
+            $rows .= '<tr data-n="' . $n . '"><td>' . sprintf('%02d', $n) . '</td><td>' . self::e($site) . '</td>'
                 . '<td>' . ($st ? '<span class="ok">✅ منشور</span><div class="muted">' . self::e($st['at']) . '</div>' : '<span class="muted">⏳ لسه</span>') . '</td>'
                 . '<td dir="ltr" style="text-align:left">' . ($st ? '<a href="' . self::e($st['url']) . '" target="_blank" rel="noopener noreferrer nofollow">' . self::e(mb_strimwidth((string) $st['url'], 0, 60, '…')) . '</a>' : '') . '</td>'
                 . '<td>' . $vtxt . '</td>'
-                . '<td>' . ($st ? '<button class="btn" data-verify="' . $n . '">تحقق</button> ' : '') . ($st ? '<button class="btn ghost" data-clear="' . $n . '">إلغاء</button>' : '') . '</td></tr>';
+                . '<td>' . ($st ? '<button class="btn" data-verify="' . $n . '">تحقق</button> <button class="btn ghost" data-clear="' . $n . '">إلغاء</button>' : '') . '</td></tr>';
         }
         $csrf = Csrf::token();
         $body = '<style>' . self::adminCss() . '</style><div class="pd"><section class="box"><h3>رابط المورّد (سري)</h3>'
-            . '<p>ابعت الرابط ده للمورّد. بيفتح بدون تسجيل دخول، وفيه الـ 25 خبر بنسخ وصور.</p>'
+            . '<p>ابعت الرابط ده للمورّد. بيفتح بدون تسجيل دخول، وفيه الخبر الواحد والصور الخمسة و25 خانة للمواقع.</p>'
             . '<div class="linkbox"><input id="pdLink" readonly dir="ltr" value="' . self::e($vendorUrl) . '"><button class="btn" id="pdCopy">انسخ</button>'
             . '<a class="btn ghost" target="_blank" rel="noopener" href="' . self::e($vendorUrl) . '">افتح</a>'
             . '<button class="btn bad" id="pdRegen">رابط جديد (يبطّل القديم)</button></div></section>'
             . '<section class="box"><h3>التقدم: <span id="pdDone">' . $done . '</span> / ' . PressDesk::COUNT . '</h3><div class="bar"><i style="width:' . round($done / PressDesk::COUNT * 100) . '%"></i></div>'
-            . '<p class="muted">"تحقق" بيفتح الصفحة المنشورة ويشوف إن لينك الخبر موجود، عليه rel=sponsored أو nofollow، والصفحة مش noindex.</p>'
+            . '<p class="muted">"تحقق" بيفتح الصفحة المنشورة ويشوف إن لينك الخانة موجود (utm_content رقم الخانة)، عليه rel=sponsored أو nofollow، والصفحة مش noindex.</p>'
             . '<button class="btn" id="pdVerifyAll">تحقق من كل المنشور</button> <span id="pdMsg" class="muted"></span>'
-            . '<div class="scroll"><table><thead><tr><th>#</th><th>اللغة</th><th>العنوان</th><th>الحالة</th><th>رابط المنشور</th><th>التحقق</th><th></th></tr></thead><tbody>' . $rows . '</tbody></table></div></section></div>';
+            . '<div class="scroll"><table><thead><tr><th>#</th><th>الموقع</th><th>الحالة</th><th>رابط المنشور</th><th>التحقق</th><th></th></tr></thead><tbody>' . $rows . '</tbody></table></div></section></div>';
         $js = 'window.PD_CSRF=' . json_encode($csrf) . ';' . self::adminJs();
         echo $this->renderPanelPage('press', 'الأخبار الصحفية', 'رابط المورّد وتقدّم النشر والتحقق من المنشورات', $body, $js);
         exit;
@@ -185,8 +186,8 @@ class PressDeskController extends Controller
             return $e;
         }
         $n = (int) $this->get('n', 0);
-        if (!PressDesk::article($n)) {
-            return $this->error('رقم خبر غلط', 422);
+        if (!PressDesk::validSlot($n)) {
+            return $this->error('رقم خانة غلط', 422);
         }
         $r = PressDesk::verify($n);
         if (isset($r['ok']) && $r['ok'] === false) {
@@ -226,41 +227,46 @@ class PressDeskController extends Controller
     private static function css(): string
     {
         return 'body{margin:0;background:#f3f5f9;color:#14213d;font-family:Tahoma,Arial,sans-serif;line-height:1.7}.wrap{max-width:820px;margin:0 auto;padding:14px}'
-            . 'header{display:flex;gap:14px;align-items:flex-start;background:#14365a;color:#fff;border-radius:14px;padding:16px 18px}header h1{margin:0 0 6px;font-size:22px}header p{margin:4px 0;font-size:14px;color:#dbe6f2}header code{background:#0a1a2e;color:#ddb255;padding:1px 6px;border-radius:5px}'
+            . 'header{display:flex;gap:14px;align-items:flex-start;background:#14365a;color:#fff;border-radius:14px;padding:16px 18px}header h1{margin:0 0 6px;font-size:21px}header ol{margin:4px 0;padding-inline-start:22px;font-size:14px;color:#dbe6f2}header code{background:#0a1a2e;color:#ddb255;padding:1px 6px;border-radius:5px}'
             . '.prog{position:sticky;top:0;z-index:5;background:#f3f5f9;padding:10px 0;display:flex;align-items:center;gap:12px}.bar{flex:1;background:#dfe5ee;border-radius:99px;height:12px;overflow:hidden}.bar i{display:block;height:100%;background:#16a34a;transition:width .3s}'
-            . '.card{background:#fff;border-radius:14px;padding:16px 18px;margin:16px 0;box-shadow:0 2px 10px rgba(0,0,0,.07);border:2px solid transparent}.card.done{border-color:#16a34a}'
-            . '.top{display:flex;gap:8px;align-items:center;margin-bottom:6px}.num{background:#14365a;color:#ddb255;border-radius:99px;padding:2px 12px;font-weight:bold}.lang{background:#eef2f7;border-radius:99px;padding:2px 10px;font-size:13px}.badge{margin-inline-start:auto;font-weight:bold}'
-            . '.art h2{margin:6px 0;font-size:20px}.art .lead{font-weight:bold;color:#33415c}.art .note{color:#6b7280;font-size:13px}.linkrow code{display:block;direction:ltr;text-align:left;word-break:break-all;background:#eef2f7;border-radius:8px;padding:8px 10px;font-size:12px}'
-            . '.pic{width:100%;border-radius:10px;margin:10px 0}.btns{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}button,.btn{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:10px 14px;background:#0f766e;color:#fff;text-decoration:none;display:inline-block}'
-            . 'button.sec,.btn.sec{background:#e7edf5;color:#14365a}button.ok{background:#16a34a}.pub label{display:block;font-weight:bold;margin-top:10px}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}.row input{flex:1;min-width:220px;padding:10px;border:1px solid #c5cfdd;border-radius:10px;font:inherit}'
-            . '.msg{min-height:20px;margin-top:6px;font-size:14px}.msg.err{color:#b91c1c}.msg.good{color:#15803d}';
+            . '.card{background:#fff;border-radius:14px;padding:16px 18px;margin:16px 0;box-shadow:0 2px 10px rgba(0,0,0,.07)}.card h2{margin:0 0 8px}.art h3{margin:6px 0;font-size:21px}.art .lead{font-weight:bold;color:#33415c}.art .note{color:#6b7280;font-size:13px}.imghint{color:#0f766e;font-size:13px;background:#e6f6f4;border-radius:8px;padding:2px 10px}'
+            . '.gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:10px 0}figure{margin:0;background:#f3f5f9;border-radius:10px;padding:8px}figure img{width:100%;border-radius:8px}figcaption{font-size:13px}.alt{color:#6b7280}'
+            . 'h2.h{margin:22px 4px 4px}.slot{background:#fff;border-radius:14px;padding:12px 16px;margin:10px 0;box-shadow:0 1px 6px rgba(0,0,0,.06);border:2px solid transparent}.slot.done{border-color:#16a34a}'
+            . '.top{display:flex;gap:8px;align-items:center;margin-bottom:6px}.num{background:#14365a;color:#ddb255;border-radius:99px;padding:2px 12px;font-weight:bold}.site{flex:1;min-width:120px;padding:8px;border:1px solid #c5cfdd;border-radius:10px;font:inherit}.badge{font-weight:bold;white-space:nowrap}'
+            . '.lnk{display:block;direction:ltr;text-align:left;word-break:break-all;background:#eef2f7;border-radius:8px;padding:6px 10px;font-size:12px;margin:6px 0}'
+            . 'button,.btn{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:10px 14px;background:#0f766e;color:#fff;text-decoration:none;display:inline-block}button.sec,.btn.sec{background:#e7edf5;color:#14365a}button.ok{background:#16a34a}'
+            . '.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.row input{flex:1;min-width:200px;padding:10px;border:1px solid #c5cfdd;border-radius:10px;font:inherit}.msg{min-height:18px;margin-top:4px;font-size:14px}.msg.err{color:#b91c1c}.msg.good{color:#15803d}';
     }
 
     private static function js(): string
     {
         return <<<'JS'
 (function(){
-var T=window.PRESS_TOKEN;
+var T=PRESS.token;
 function copy(text,btn){
   var done=function(){var o=btn.textContent;btn.textContent='✅ اتنسخ';setTimeout(function(){btn.textContent=o},1400)};
-  if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(text).then(done,function(){fallback()})}else{fallback()}
   function fallback(){var t=document.createElement('textarea');t.value=text;t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();try{document.execCommand('copy');done()}catch(e){alert('انسخ يدوي')}document.body.removeChild(t)}
+  if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(text).then(done,fallback)}else{fallback()}
 }
+function bodyText(){return PRESS.lead+'\n\n'+PRESS.body.join('\n\n')+'\n\n'+PRESS.note}
+function full(n){return PRESS.title+'\n\n'+bodyText()+'\n\n'+PRESS.links[n]}
 function api(body){return fetch('/press/'+T+'/save',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest'},body:JSON.stringify(body)}).then(function(r){return r.json()})}
 function refresh(d){if(!d)return;document.getElementById('count').textContent=d.done+' / '+d.total;document.getElementById('bar').style.width=Math.round(d.done/d.total*100)+'%'}
+document.getElementById('copyTitle').onclick=function(){copy(PRESS.title,this)};
+document.getElementById('copyBody').onclick=function(){copy(bodyText(),this)};
 document.addEventListener('click',function(ev){
-  var b=ev.target.closest('button');if(!b)return;var card=b.closest('.card');if(!card)return;var n=parseInt(card.dataset.n,10);
-  var msg=card.querySelector('[data-msg]');
-  if(b.dataset.copy){var src=card.querySelector('[data-'+b.dataset.copy+']');copy(src.value,b);return}
+  var b=ev.target.closest('button');if(!b)return;var slot=b.closest('.slot');if(!slot)return;var n=parseInt(slot.dataset.n,10);var msg=slot.querySelector('[data-msg]');
+  if(b.hasAttribute('data-copy')){copy(full(n),b);return}
+  if(b.hasAttribute('data-copylink')){copy(PRESS.links[n],b);return}
   if(b.hasAttribute('data-save')){
-    var url=card.querySelector('[data-url]').value;b.disabled=true;msg.className='msg';msg.textContent='جاري الحفظ…';
-    api({n:n,url:url}).then(function(r){b.disabled=false;
-      if(r.success){card.classList.add('done');card.querySelector('[data-badge]').textContent='✅ تم النشر';b.textContent='تحديث الرابط';card.querySelector('[data-clear]').hidden=false;msg.className='msg good';msg.textContent='اتسجّل. شكرًا!';refresh(r.data)}
+    var url=slot.querySelector('[data-url]').value,site=slot.querySelector('[data-site]').value;b.disabled=true;msg.className='msg';msg.textContent='جاري الحفظ…';
+    api({n:n,url:url,site:site}).then(function(r){b.disabled=false;
+      if(r.success){slot.classList.add('done');slot.querySelector('[data-badge]').textContent='✅ تم';b.textContent='تحديث';slot.querySelector('[data-clear]').hidden=false;msg.className='msg good';msg.textContent='اتسجّل. شكرًا!';refresh(r.data)}
       else{msg.className='msg err';msg.textContent=r.error||'تعذر الحفظ'}
     }).catch(function(){b.disabled=false;msg.className='msg err';msg.textContent='مشكلة اتصال، جرّب تاني'});return}
   if(b.hasAttribute('data-clear')){
-    if(!confirm('إلغاء تعليم الخبر ده؟'))return;
-    api({n:n,clear:true}).then(function(r){if(r.success){card.classList.remove('done');card.querySelector('[data-badge]').textContent='⏳ لسه';card.querySelector('[data-url]').value='';card.querySelector('[data-save]').textContent='✔ تم النشر';b.hidden=true;msg.textContent='';refresh(r.data)}})}
+    if(!confirm('إلغاء تعليم الخانة دي؟'))return;
+    api({n:n,clear:true}).then(function(r){if(r.success){slot.classList.remove('done');slot.querySelector('[data-badge]').textContent='⏳ لسه';slot.querySelector('[data-url]').value='';slot.querySelector('[data-save]').textContent='✔ تم النشر';b.hidden=true;msg.textContent='';refresh(r.data)}})}
 });
 })();
 JS;
@@ -286,7 +292,7 @@ async function verify(n){msg.textContent='جاري فحص #'+n+'…';var r=await
 document.addEventListener('click',async function(ev){
   var b=ev.target.closest('button');if(!b)return;
   if(b.dataset.verify){b.disabled=true;await verify(parseInt(b.dataset.verify,10));location.reload()}
-  if(b.dataset.clear){if(!confirm('إلغاء تعليم الخبر؟'))return;await post('/api/admin/press/clear',{n:parseInt(b.dataset.clear,10)});location.reload()}
+  if(b.dataset.clear){if(!confirm('إلغاء تعليم الخانة؟'))return;await post('/api/admin/press/clear',{n:parseInt(b.dataset.clear,10)});location.reload()}
   if(b.id==='pdVerifyAll'){b.disabled=true;var rows=document.querySelectorAll('[data-verify]');for(var i=0;i<rows.length;i++){await verify(parseInt(rows[i].dataset.verify,10))}location.reload()}
 });
 })();

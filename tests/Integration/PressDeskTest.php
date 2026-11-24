@@ -23,28 +23,35 @@ final class PressDeskTest extends TestCase
         }
     }
 
-    public function testThereAreTwentyFiveArticlesWithHalfArabicAndHalfEnglish(): void
+    public function testOneArabicArticleWithFiveImagesAndAUniqueTrackedLinkPerSite(): void
     {
-        $a = PressDesk::articles();
-        $this->assertCount(25, $a);
-        $this->assertSame(13, count(array_filter($a, static fn ($x) => $x['lang'] === 'ar')));
-        $this->assertSame(12, count(array_filter($a, static fn ($x) => $x['lang'] === 'en')));
-        $this->assertSame(range(1, 25), array_map(static fn ($x) => (int) $x['n'], $a));
-        $seen = [];
-        foreach ($a as $x) {
-            $this->assertFileExists(dirname(__DIR__, 2) . '/public_html/assets/press/' . $x['image']);
-            $this->assertStringContainsString('utm_content=' . sprintf('%02d', $x['n']), $x['url']);
-            $this->assertStringStartsWith('https://tourfecto.pro', $x['url']);
-            $this->assertNotContains($x['url'], $seen, 'كل خبر ليه لينك مختلف');
-            $seen[] = $x['url'];
-            $this->assertNotEmpty($x['title']);
-            $this->assertGreaterThanOrEqual(3, count($x['body']));
-            $text = $x['title'] . ' ' . $x['lead'] . ' ' . implode(' ', $x['body']);
-            foreach (['الشات الذكي', 'AI chat', 'Paymob', 'لينك دفع', 'payment link'] as $banned) {
-                $this->assertStringNotContainsStringIgnoringCase($banned, $text, 'مفيش وعود بمميزات مش شغّالة: ' . $banned);
-            }
-            $this->assertStringContainsString($x['lang'] === 'ar' ? 'تدريجياً' : 'gradually', $x['note']);
+        $c = PressDesk::content();
+        $this->assertNotEmpty($c['title']);
+        $this->assertGreaterThanOrEqual(5, count($c['body']));
+        $this->assertCount(5, $c['images']);
+        foreach ($c['images'] as $im) {
+            $this->assertFileExists(dirname(__DIR__, 2) . '/public_html/assets/press/' . $im['file']);
+            $this->assertNotEmpty($im['alt']);
         }
+        $this->assertFileExists(dirname(__DIR__, 2) . '/public_html/assets/press/tourfecto-press-images.zip');
+        $this->assertStringContainsString('تدريجياً', $c['note']);
+        $text = $c['title'] . ' ' . $c['lead'] . ' ' . implode(' ', $c['body']);
+        foreach (['الشات الذكي', 'AI chat', 'Paymob', 'لينك دفع', 'payment link', 'الدفع أونلاين', 'نشر على فيسبوك', 'إعلانات'] as $banned) {
+            $this->assertStringNotContainsStringIgnoringCase($banned, $text, 'مفيش وعود بمميزات مش شغّالة: ' . $banned);
+        }
+        $seen = [];
+        for ($n = 1; $n <= PressDesk::COUNT; $n++) {
+            $l = PressDesk::link($n);
+            $this->assertStringStartsWith('https://tourfecto.pro', $l);
+            $this->assertStringEndsWith('utm_content=' . sprintf('%02d', $n), $l);
+            $this->assertNotContains($l, $seen);
+            $seen[] = $l;
+            $this->assertStringEndsWith($l, PressDesk::fullText($n));
+        }
+        $this->assertSame('اليوم السابع', PressDesk::defaultSite(1));
+        $this->assertSame('', PressDesk::defaultSite(25));
+        $this->assertTrue(PressDesk::validSlot(1) && PressDesk::validSlot(25));
+        $this->assertFalse(PressDesk::validSlot(0) || PressDesk::validSlot(26));
     }
 
     public function testTokenIsGeneratedOnceCheckedInConstantTimeAndCanBeRotated(): void
@@ -74,7 +81,8 @@ final class PressDeskTest extends TestCase
     public function testSaveReadClearAndProgress(): void
     {
         $this->assertSame(0, PressDesk::doneCount());
-        $this->assertTrue(PressDesk::save(3, 'https://news.example.com/x')['ok']);
+        $this->assertTrue(PressDesk::save(3, 'https://news.example.com/x', 'موقع <b>تجريبي</b>')['ok']);
+        $this->assertDoesNotMatchRegularExpression('/[<>]/', PressDesk::state(3)['site'], 'الوسوم بتتشال من اسم الموقع');
         $this->assertTrue(PressDesk::save(4, 'https://other.example.org/y')['ok']);
         $this->assertFalse(PressDesk::save(99, 'https://news.example.com/x')['ok']);
         $this->assertFalse(PressDesk::save(5, 'not a url')['ok']);

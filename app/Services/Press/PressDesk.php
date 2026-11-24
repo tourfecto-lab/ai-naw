@@ -11,28 +11,52 @@ class PressDesk
     public const COUNT = 25;
     private const TOKEN_KEY = 'press_desk_token';
 
-    /** @var array<int,array<string,mixed>>|null */
-    private static $articles = null;
+    /** @var array<string,mixed>|null */
+    private static $content = null;
 
-    /** @return array<int,array<string,mixed>> مرتبين بالرقم */
-    public static function articles(): array
+    /** المقال الواحد (عنوان، مقدمة، فقرات، 5 صور) + أسماء المواقع المعروفة + أساس اللينك */
+    public static function content(): array
     {
-        if (self::$articles === null) {
-            $raw = @file_get_contents(dirname(__DIR__, 2) . '/Content/press/articles.json');
-            $list = $raw ? json_decode($raw, true) : [];
-            self::$articles = is_array($list) ? $list : [];
+        if (self::$content === null) {
+            $raw = @file_get_contents(dirname(__DIR__, 2) . '/Content/press/single.json');
+            $d = $raw ? json_decode($raw, true) : [];
+            self::$content = is_array($d) ? $d : [];
         }
-        return self::$articles;
+        return self::$content;
     }
 
-    public static function article(int $n): ?array
+    /** لينك مخصوص لكل موقع (رقم الخانة في utm_content) عشان نعرف أي موقع جاب زيارات */
+    public static function link(int $n): string
     {
-        foreach (self::articles() as $a) {
-            if ((int) $a['n'] === $n) {
-                return $a;
-            }
-        }
-        return null;
+        return (string) (self::content()['link_base'] ?? 'https://tourfecto.pro/?utm_content=') . sprintf('%02d', $n);
+    }
+
+    public static function defaultSite(int $n): string
+    {
+        $sites = (array) (self::content()['sites'] ?? []);
+        return (string) ($sites[$n - 1] ?? '');
+    }
+
+    /** النص الكامل للخبر مع لينك الخانة دي */
+    public static function fullText(int $n): string
+    {
+        $c = self::content();
+        return $c['title'] . "
+
+" . $c['lead'] . "
+
+" . implode("
+
+", (array) $c['body']) . "
+
+" . $c['note'] . "
+
+" . self::link($n);
+    }
+
+    public static function validSlot(int $n): bool
+    {
+        return $n >= 1 && $n <= self::COUNT;
     }
 
     private static function settings(): SystemSettingsService
@@ -132,17 +156,18 @@ class PressDesk
     }
 
     /** @return array{ok:bool,error?:string} */
-    public static function save(int $n, string $url): array
+    public static function save(int $n, string $url, string $site = ''): array
     {
-        if (!self::article($n)) {
-            return ['ok' => false, 'error' => 'رقم خبر غلط'];
+        if (!self::validSlot($n)) {
+            return ['ok' => false, 'error' => 'رقم خانة غلط'];
         }
         $c = self::cleanUrl($url);
         if (!$c['ok']) {
             return $c;
         }
         $old = self::state($n);
-        $data = ['url' => $c['url'], 'at' => date('Y-m-d H:i:s')];
+        $site = trim((string) preg_replace('/[\x00-\x1F<>"\']/u', '', $site));
+        $data = ['url' => $c['url'], 'at' => date('Y-m-d H:i:s'), 'site' => mb_substr($site, 0, 80)];
         if ($old && ($old['url'] ?? '') === $c['url'] && !empty($old['verified'])) {
             $data['verified'] = $old['verified'];
         }
@@ -152,7 +177,7 @@ class PressDesk
 
     public static function clear(int $n): void
     {
-        if (self::article($n)) {
+        if (self::validSlot($n)) {
             self::settings()->set(self::key($n), '');
         }
     }
