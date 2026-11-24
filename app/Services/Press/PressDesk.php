@@ -264,7 +264,8 @@ class PressDesk
     /** تحليل الـ HTML (بدون شبكة، للاختبار): كل لينكات الخانة دي (utm_content=NN) لازم تكون sponsored/nofollow. @return array<string,mixed> */
     public static function inspect(string $html, string $headers, int $n): array
     {
-        $needle = 'utm_content=' . sprintf('%02d', $n);
+        // الكود الموحّد بيستخدم utm_content=pr لكل المواقع، والنسخة المرقّمة utm_content=NN: الاتنين بيتحسبوا
+        $numbered = 'utm_content=' . sprintf('%02d', $n);
         $links = 0;
         $sponsored = 0;
         if (preg_match_all('/<a\b[^>]*>/i', $html, $m)) {
@@ -273,7 +274,11 @@ class PressDesk
                 if (preg_match('/\bhref\s*=\s*("([^"]*)"|\'([^\']*)\')/i', $tag, $h)) {
                     $href = html_entity_decode($h[2] !== '' ? $h[2] : ($h[3] ?? ''), ENT_QUOTES | ENT_HTML5);
                 }
-                if ($href === '' || stripos($href, 'tourfecto.pro') === false || stripos($href, $needle) === false) {
+                if ($href === '' || stripos($href, 'tourfecto.pro') === false) {
+                    continue;
+                }
+                $matches = stripos($href, $numbered) !== false || (bool) preg_match('/utm_content=pr(?![A-Za-z0-9_])/i', $href);
+                if (!$matches) {
                     continue;
                 }
                 $links++;

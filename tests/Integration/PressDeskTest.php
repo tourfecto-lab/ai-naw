@@ -126,6 +126,11 @@ final class PressDeskTest extends TestCase
         $this->assertSame(1, $r['links_sponsored']);
         $this->assertFalse($r['sponsored'], 'كل اللينكات لازم تكون sponsored');
 
+        $unified = '<a href="https://tourfecto.pro/?utm_source=news&amp;utm_content=pr" rel="sponsored noopener">a</a> <a href="https://tourfecto.pro/features/x?utm_source=news&amp;utm_content=pr" rel="sponsored">b</a>';
+        $r = PressDesk::inspect($unified, '', 12);
+        $this->assertSame(2, $r['links'], 'الكود الموحّد (utm_content=pr) بيتحسب لأي خانة');
+        $this->assertTrue($r['sponsored']);
+
         $wrong = '<a href="https://tourfecto.pro/?utm_content=08" rel="nofollow">x</a>';
         $this->assertFalse(PressDesk::inspect($wrong, '', 7)['has_link'], 'لينك خبر تاني مايتحسبش');
 
