@@ -278,6 +278,18 @@ final class OfficeTest extends TestCase
         $this->assertSame(OfficeActions::COST, OfficeActions::risk('seo_requeue'));
     }
 
+    public function testSeoSpecialistIgnoresArticlesThatAreAlreadyPublished(): void
+    {
+        $aid = (int) $this->db->query("INSERT INTO ai_articles (user_id, website_id, topic, status) VALUES (999801, 999851, ?, 'published')", ['منشور ' . $this->tag]);
+        $this->cleanup[] = ['DELETE FROM ai_articles WHERE id = ?', [$aid]];
+        // العنصر لسه "اتولّد" في seo_content_items (مابيتحدّثش) بس المقال نفسه منشور: مايتحسبش "مانشرش"
+        $this->db->query("INSERT INTO seo_content_items (campaign_id, article_id, topic, keyword, status, created_at, updated_at) VALUES (777003, ?, ?, 'k', 'generated', NOW() - INTERVAL 10 DAY, NOW() - INTERVAL 5 DAY)", [$aid, 'مقال ' . $this->tag]);
+        $this->cleanup[] = ['DELETE FROM seo_content_items WHERE campaign_id = 777003', []];
+        $c = $this->generate('OfficeSeoSpecialist');
+        $unpub = $this->hasKeyLike($c, 'seo-unpublished:');
+        $this->assertTrue($unpub === null || strpos(json_encode($unpub['evidence'], JSON_UNESCAPED_UNICODE), $this->tag) === false, 'المقال المنشور مايظهرش في "مانشرش"');
+    }
+
     public function testSupportAgentFindsWaitingTicketsAndStuckOnboarding(): void
     {
         $u = $this->user('user', ['created_at' => date('Y-m-d H:i:s', time() - 5 * 86400)]);

@@ -30,26 +30,33 @@ class OfficeSeoSpecialist extends OfficeEmployee
                         'أرقام العناصر' => implode(', ', array_slice($ids, 0, 10)),
                     ],
                     'action' => ['type' => 'seo_requeue', 'payload' => ['ids' => array_slice($ids, 0, 20)]],
-                    'link' => '/admin/jobs',
+                    'link' => '/seo-content',
                     'priority' => count($items) >= 5 ? 1 : 2,
                     'due_hours' => 48,
                 ];
             }
         }
 
+        // "اتولّد" في seo_content_items مابيتحدّثش لما المقال يتنشر، فبنستبعد المقالات اللي حالتها الفعلية منشور (وإلا العدد بيطلع أكبر من الحقيقة).
         $stuck = OfficeStore::rows(
-            "SELECT id, topic, keyword, updated_at FROM seo_content_items
-              WHERE status = 'generated' AND updated_at < DATE_SUB(NOW(), INTERVAL 3 DAY) AND updated_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
-              ORDER BY updated_at ASC LIMIT 40"
+            "SELECT i.id, i.topic, i.keyword, i.updated_at, a.status AS article_status
+               FROM seo_content_items i LEFT JOIN ai_articles a ON a.id = i.article_id
+              WHERE i.status = 'generated' AND i.updated_at < DATE_SUB(NOW(), INTERVAL 3 DAY) AND i.updated_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+                AND (a.id IS NULL OR a.status NOT IN ('published','scheduled'))
+              ORDER BY i.updated_at ASC LIMIT 40"
         );
         if ($stuck) {
             $out[] = [
                 'key' => 'seo-unpublished:' . $this->bucket('week'),
                 'title' => count($stuck) . ' مقال سيو اتولّد ومانشرش من أكتر من 3 أيام',
                 'why' => 'مقالات جاهزة بقالها أيام من غير نشر، يعني مجهود وتكلفة توليد من غير أثر على الترتيب.',
-                'evidence' => ['أقدم مقال' => (string) $stuck[0]['updated_at'], 'مواضيع' => $this->names($stuck, 'topic', 4)],
+                'evidence' => [
+                    'أقدم مقال' => (string) $stuck[0]['updated_at'],
+                    'فشلت جدولتها' => count(array_filter($stuck, static fn ($r) => ($r['article_status'] ?? '') === 'schedule_failed')),
+                    'مواضيع' => $this->names($stuck, 'topic', 4),
+                ],
                 'action' => null,
-                'link' => '/admin/jobs',
+                'link' => '/seo-content',
                 'priority' => 3,
                 'due_hours' => 72,
             ];

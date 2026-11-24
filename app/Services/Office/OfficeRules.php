@@ -65,7 +65,7 @@ class OfficeRules
             ],
             'reputation' => [
                 ['sql' => "SELECT COUNT(*) FROM reviews WHERE rating <= 2 AND reply_sent = 0 AND review_date >= DATE_SUB(NOW(), INTERVAL 14 DAY)", 'key' => 'negative-unanswered', 'bucket' => 'day', 'title' => '%d تقييم سلبي من غير رد', 'why' => 'تقييمات 1-2 نجمة آخر أسبوعين لسه من غير رد. الرد السريع بيحسّن الصورة. (قراءة فقط)', 'link' => '/admin/errors', 'priority' => 1, 'due' => 24],
-                ['sql' => "SELECT COUNT(*) FROM reviews WHERE needs_attention = 1 AND reply_sent = 0", 'key' => 'attention', 'bucket' => 'week', 'title' => '%d تقييم معلّم "محتاج انتباه"', 'why' => 'تقييمات اتعلّمت محتاجة متابعة بشرية.', 'link' => '/admin/errors', 'priority' => 2, 'due' => 48],
+                ['sql' => "SELECT COUNT(*) FROM reviews WHERE needs_attention = 1 AND reply_sent = 0", 'needs' => ['reviews', 'needs_attention'], 'key' => 'attention', 'bucket' => 'week', 'title' => '%d تقييم معلّم "محتاج انتباه"', 'why' => 'تقييمات اتعلّمت محتاجة متابعة بشرية.', 'link' => '/admin/errors', 'priority' => 2, 'due' => 48],
             ],
             'bookings' => [
                 ['sql' => "SELECT COUNT(*) FROM bookings WHERE status = 'pending' AND created_at < DATE_SUB(NOW(), INTERVAL 1 DAY)", 'key' => 'pending', 'bucket' => 'day', 'title' => '%d حجز معلق من أكتر من يوم', 'why' => 'حجوزات مستنية تأكيد أو دفع. كل ما تأخرت قلّ احتمال إتمامها.', 'link' => '/admin/errors', 'priority' => 2, 'due' => 24],
@@ -125,6 +125,10 @@ class OfficeRuleEmployee extends OfficeEmployee
     {
         $out = [];
         foreach (OfficeRules::rules($this->key) as $r) {
+            // أعمدة اختيارية: لو العمود مش موجود على السيرفر (فرق في الـ schema) نتخطى القاعدة من غير ما نعمل خطأ SQL في كل دورة
+            if (!empty($r['needs']) && !OfficeStore::hasColumn((string) $r['needs'][0], (string) $r['needs'][1])) {
+                continue;
+            }
             $n = (int) OfficeStore::value($r['sql']);
             if ($n < (int) ($r['min'] ?? 1)) {
                 continue;
