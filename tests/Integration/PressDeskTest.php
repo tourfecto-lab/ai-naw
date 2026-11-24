@@ -55,6 +55,8 @@ final class PressDeskTest extends TestCase
             $this->assertStringNotContainsString('[[', $html);
             $this->assertGreaterThanOrEqual(10, preg_match_all('/<a href="[^"]*utm_content=' . sprintf('%02d', $n) . '" rel="sponsored noopener">/', $html), 'اللينكات جوه الكلام نفسه ومخصوصة للموقع');
             $this->assertSame(substr_count($html, '<a '), substr_count($html, 'rel="sponsored noopener"'), 'كل لينك sponsored');
+            $this->assertSame(5, substr_count($html, '<img src="https://tourfecto.pro/assets/press/press_'), 'الكود فيه الصور الخمسة بروابط كاملة');
+            $this->assertSame(0, substr_count(PressDesk::fullHtml($n, false), '<img'));
             $text = PressDesk::fullText($n);
             $this->assertStringNotContainsString('[[', $text);
             $this->assertStringContainsString('utm_content=' . sprintf('%02d', $n), $text);

@@ -77,6 +77,10 @@ class PressDeskController extends Controller
             $slots .= '<div class="slot ' . ($st ? 'done' : '') . '" data-n="' . $n . '"><div class="top"><span class="num">#' . sprintf('%02d', $n) . '</span>'
                 . '<input class="site" data-site placeholder="اسم الموقع" value="' . self::e($site) . '"><span class="badge" data-badge>' . ($st ? '✅ تم' : '⏳ لسه') . '</span></div>'
                 . '<div class="row"><button type="button" data-copy>📋 انسخ الخبر بلينكاته (للصق في محرر الموقع)</button><button type="button" class="sec" data-copyhtml>انسخ كود HTML</button><button type="button" class="sec" data-copytext>انسخ كنص عادي</button></div>'
+                . '<details><summary>عرض كود HTML (الخبر بلينكاته وصوره) لو النسخ مش شغّال</summary>'
+                . '<p class="muted">افتح وضع <b>HTML / Source / الكود</b> في محرر الموقع والصق الكود ده. اللينكات جواه <code>&lt;a href&gt;</code> جاهزة.</p>'
+                . '<textarea class="code" readonly dir="ltr" rows="8" onclick="this.select()">' . self::e(PressDesk::fullHtml($n)) . '</textarea>'
+                . '<a class="btn sec" target="_blank" rel="noopener" href="/press/' . self::e($token) . '/code/' . $n . '">افتح الكود في صفحة لوحده</a></details>'
                 . '<div class="row"><input type="url" inputmode="url" dir="ltr" placeholder="رابط الخبر بعد النشر https://..." value="' . self::e($st['url'] ?? '') . '" data-url>'
                 . '<button type="button" class="ok" data-save>' . ($st ? 'تحديث' : '✔ تم النشر') . '</button><button type="button" class="sec" data-clear' . ($st ? '' : ' hidden') . '>إلغاء</button></div>'
                 . '<div class="msg" data-msg></div></div>';
@@ -84,7 +88,7 @@ class PressDeskController extends Controller
 
         $data = json_encode([
             'title' => $c['title'], 'lead' => $c['lead'], 'body' => $c['body'], 'note' => $c['note'],
-            'domain' => PressDesk::DOMAIN, 'token' => $token,
+            'domain' => PressDesk::DOMAIN, 'token' => $token, 'images' => $images,
         ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
 
         echo '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -99,6 +103,22 @@ class PressDeskController extends Controller
             . '<a class="btn" href="/assets/press/tourfecto-press-images.zip" download>⬇️ حمّل الصور الخمسة (ملف واحد ZIP)</a></section>'
             . '<h2 class="h">المواقع (' . PressDesk::COUNT . ')</h2>' . $slots
             . '</div><script>var PRESS=' . $data . ';' . self::js() . '</script></body></html>';
+        exit;
+    }
+
+    /** GET /press/{token}/code/{n}: كود HTML للخبر (للصق في وضع HTML/Source) كنص عادي، من غير أي تنسيق */
+    public function code(array $params = []): array
+    {
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-store, private');
+        header('X-Robots-Tag: noindex, nofollow');
+        $n = (int) ($params['n'] ?? 0);
+        if (!PressDesk::validToken((string) ($params['token'] ?? '')) || !PressDesk::validSlot($n)) {
+            http_response_code(404);
+            echo 'Not found';
+            exit;
+        }
+        echo PressDesk::fullHtml($n);
         exit;
     }
 
@@ -240,7 +260,7 @@ class PressDeskController extends Controller
             . '.top{display:flex;gap:8px;align-items:center;margin-bottom:6px}.num{background:#14365a;color:#ddb255;border-radius:99px;padding:2px 12px;font-weight:bold}.site{flex:1;min-width:120px;padding:8px;border:1px solid #c5cfdd;border-radius:10px;font:inherit}.badge{font-weight:bold;white-space:nowrap}'
             . '.lnk{display:block;direction:ltr;text-align:left;word-break:break-all;background:#eef2f7;border-radius:8px;padding:6px 10px;font-size:12px;margin:6px 0}'
             . 'button,.btn{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:10px 14px;background:#0f766e;color:#fff;text-decoration:none;display:inline-block}button.sec,.btn.sec{background:#e7edf5;color:#14365a}button.ok{background:#16a34a}'
-            . '.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.row input{flex:1;min-width:200px;padding:10px;border:1px solid #c5cfdd;border-radius:10px;font:inherit}.muted{color:#6b7280;font-size:13px}.msg{min-height:18px;margin-top:4px;font-size:14px}.msg.err{color:#b91c1c}.msg.good{color:#15803d}';
+            . '.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.row input{flex:1;min-width:200px;padding:10px;border:1px solid #c5cfdd;border-radius:10px;font:inherit}.muted{color:#6b7280;font-size:13px}.code{width:100%;box-sizing:border-box;font-family:monospace;font-size:12px;border:1px solid #c5cfdd;border-radius:10px;padding:8px;margin:6px 0}details{margin-top:8px}summary{cursor:pointer;color:#0f766e;font-weight:bold}.msg{min-height:18px;margin-top:4px;font-size:14px}.msg.err{color:#b91c1c}.msg.good{color:#15803d}';
     }
 
     private static function js(): string
@@ -257,7 +277,12 @@ var RX=/\[\[(.+?)\|(\/[^\]\s]*)\]\]/g;
 function esc(t){return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
 function url(n,path){return PRESS.domain+path+(path.indexOf('?')<0?'?':'&')+'utm_source=news&utm_medium=pr&utm_campaign=launch&utm_content='+('0'+n).slice(-2)}
 function rend(t,n,html){var s=html?esc(t):t;return s.replace(RX,function(m,a,p){var u=url(n,p);return html?'<a href="'+esc(u)+'" rel="sponsored noopener">'+a+'</a>':a+' ('+u+')'})}
-function fullHtml(n){var h='<h2>'+esc(PRESS.title)+'</h2><p><strong>'+rend(PRESS.lead,n,true)+'</strong></p>';PRESS.body.forEach(function(p){h+='<p>'+rend(p,n,true)+'</p>'});return h+'<p>'+esc(PRESS.note)+'</p>'}
+function fullHtml(n){
+  var at={};(PRESS.images||[]).forEach(function(im){(at[im.after||0]=at[im.after||0]||[]).push(im)});
+  function fig(list){return (list||[]).map(function(im){return '<p><img src="'+PRESS.domain+'/assets/press/'+encodeURIComponent(im.file)+'" alt="'+esc(im.alt)+'" style="max-width:100%;height:auto"></p>'}).join('')}
+  var h='<h2>'+esc(PRESS.title)+'</h2>'+fig(at[0])+'<p><strong>'+rend(PRESS.lead,n,true)+'</strong></p>';
+  PRESS.body.forEach(function(p,i){h+='<p>'+rend(p,n,true)+'</p>'+fig(at[i+1])});
+  return h+'<p>'+esc(PRESS.note)+'</p>'}
 function fullText(n){var a=[PRESS.title,rend(PRESS.lead,n,false)];PRESS.body.forEach(function(p){a.push(rend(p,n,false))});a.push(PRESS.note);return a.join('\n\n')}
 function copyRich(html,plain,btn){
   var done=function(){var o=btn.textContent;btn.textContent='✅ اتنسخ (بلينكاته)';setTimeout(function(){btn.textContent=o},1800)};

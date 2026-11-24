@@ -60,13 +60,32 @@ class PressDesk
         return (string) $out;
     }
 
-    /** الخبر كامل بلينكاته جوه الكلام (للصق في محرر الموقع) */
-    public static function fullHtml(int $n): string
+    /** الخبر كامل بلينكاته جوه الكلام + الصور (روابط كاملة)، جاهز للصق في وضع "HTML/Source" في محرر الموقع */
+    public static function fullHtml(int $n, bool $withImages = true): string
     {
         $c = self::content();
-        $h = '<h2>' . htmlspecialchars((string) $c['title'], ENT_QUOTES, 'UTF-8') . '</h2><p><strong>' . self::render((string) $c['lead'], $n, true) . '</strong></p>';
-        foreach ((array) $c['body'] as $p) {
+        $imgAt = [];
+        foreach ((array) ($c['images'] ?? []) as $im) {
+            $imgAt[(int) ($im['after'] ?? 0)][] = $im;
+        }
+        $fig = static function (array $list): string {
+            $o = '';
+            foreach ($list as $im) {
+                $o .= '<p><img src="' . PressDesk::DOMAIN . '/assets/press/' . rawurlencode((string) $im['file']) . '" alt="'
+                    . htmlspecialchars((string) $im['alt'], ENT_QUOTES, 'UTF-8') . '" style="max-width:100%;height:auto"></p>';
+            }
+            return $o;
+        };
+        $h = '<h2>' . htmlspecialchars((string) $c['title'], ENT_QUOTES, 'UTF-8') . '</h2>';
+        if ($withImages && isset($imgAt[0])) {
+            $h .= $fig($imgAt[0]);
+        }
+        $h .= '<p><strong>' . self::render((string) $c['lead'], $n, true) . '</strong></p>';
+        foreach ((array) $c['body'] as $i => $p) {
             $h .= '<p>' . self::render((string) $p, $n, true) . '</p>';
+            if ($withImages && isset($imgAt[$i + 1])) {
+                $h .= $fig($imgAt[$i + 1]);
+            }
         }
         return $h . '<p>' . htmlspecialchars((string) $c['note'], ENT_QUOTES, 'UTF-8') . '</p>';
     }
