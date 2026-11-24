@@ -80,15 +80,15 @@ ${issues.length ? `<span class="of-run-errors">⚠️ مشاكل عند: ${esc(i
         const mx = Math.max(1, ...trend.map(x => x.done));
         const dec = S.morning.decisions;
         body.innerHTML = `
-${S.alerts.length ? `<div class="of-alerts">${S.alerts.map(a => `<span class="of-al ${a.level}">${esc(a.text)}</span>`).join('')}</div>` : ''}
+${S.alerts.length ? `<div class="of-alerts">${S.alerts.map(a => a.go ? `<button type="button" class="of-al go ${a.level}" data-go="${esc(a.go)}">${esc(a.text)}</button>` : `<span class="of-al ${a.level}">${esc(a.text)}</span>`).join('')}</div>` : ''}
 <div class="of-tiles">
- <div class="of-tile"><b>${t.open}</b><span>مهام مفتوحة</span></div><div class="of-tile ok"><b>${t.done_today}</b><span>اتقفلت النهارده</span></div>
- <div class="of-tile warn"><b>${t.waiting}</b><span>مستنية قرارك</span></div><div class="of-tile ${t.overdue ? 'bad' : ''}"><b>${t.overdue}</b><span>متأخرة</span></div>
- <div class="of-tile"><b>$${c.ai_today.toFixed(2)}</b><span>ذكاء المكتب النهارده (سقف $${c.ai_daily_cap.toFixed(2)})</span></div></div>
+ <button type="button" class="of-tile go" data-go="tasks|open"><b>${t.open}</b><span>مهام مفتوحة</span></button><button type="button" class="of-tile go ok" data-go="tasks|done_today"><b>${t.done_today}</b><span>اتقفلت النهارده</span></button>
+ <button type="button" class="of-tile go warn" data-go="tasks|waiting_approval"><b>${t.waiting}</b><span>مستنية قرارك</span></button><button type="button" class="of-tile go ${t.overdue ? 'bad' : ''}" data-go="tasks|overdue"><b>${t.overdue}</b><span>متأخرة</span></button>
+ <button type="button" class="of-tile go" data-go="agents"><b>$${c.ai_today.toFixed(2)}</b><span>ذكاء المكتب النهارده (سقف $${c.ai_daily_cap.toFixed(2)})</span></button></div>
 <div class="of-cost"><b>تكلفة المكتب</b> · الذكاء الاصطناعي: النهارده $${c.ai_today.toFixed(2)} · الشهر $${c.ai_month.toFixed(2)} من $${c.ai_month_budget.toFixed(2)} · إيميلات النهارده: ${c.emails_sent_today ?? '—'}${c.emails_day_budget ? ' من ' + c.emails_day_budget : ''} · مدفوعات تانية: ${c.other_paid_calls}
  <button class="of-btn ${c.ai_enabled ? 'bad' : ''}" data-ai="${c.ai_enabled ? 0 : 1}">${c.ai_enabled ? 'اقفل الذكاء الاصطناعي' : 'فعّل الذكاء الاصطناعي (مقفول حاليًا)'}</button></div>
 <div class="of-dgrid">
- <section class="of-panel"><h3>قرارات للمالك (${S.morning.decisions_total})</h3>${dec.length ? dec.map(d => `<div class="of-dec"><span class="of-av sm">${esc(d.avatar)}</span><div><b>${esc(d.title)}</b><div class="of-muted">${esc(d.employee)}</div></div><button class="of-btn" data-goto="${d.id}">افتح</button></div>`).join('') : '<p class="of-empty">مفيش قرارات.</p>'}</section>
+ <section class="of-panel"><h3><button type="button" class="of-link" data-go="tasks|waiting_approval">قرارات للمالك (${S.morning.decisions_total})</button></h3>${dec.length ? dec.map(d => `<div class="of-dec"><span class="of-av sm">${esc(d.avatar)}</span><div><b>${esc(d.title)}</b><div class="of-muted">${esc(d.employee)}</div></div><button class="of-btn" data-goto="${d.id}">افتح</button></div>`).join('') : '<p class="of-empty">مفيش قرارات.</p>'}</section>
  <section class="of-panel"><h3>اتجاه المهام المقفولة (14 يوم)</h3><div class="of-trend">${trend.map(x => `<i title="${esc(x.d)}: ${x.done}" style="height:${Math.round(x.done / mx * 100)}%"></i>`).join('')}</div><div class="of-muted">اتقفل ${trend.reduce((a, x) => a + x.done, 0)} · طلع ${trend.reduce((a, x) => a + x.created, 0)}</div></section>
  <section class="of-panel"><h3>لوحة الشرف الأسبوعية</h3>${S.leaderboard.length ? S.leaderboard.map((l, i) => `<div class="of-lb"><span>${i + 1}</span><span class="of-av sm">${esc(l.avatar)}</span><b>${esc(l.name)}</b><span class="of-muted">${esc(l.title)}</span><em>${l.score}%</em></div>`).join('') : '<p class="of-empty">لسه من غير درجات.</p>'}</section>
  <section class="of-panel"><h3>بطاقة جودة الخدمات</h3>${S.qa.map(q => `<div class="of-qa"><span>${esc(q.label)}</span>${bar(q.score ?? 0, 100, q.score !== null && q.score < q.target ? 'bad' : 'ok')}<b>${q.score ?? '—'}</b></div>`).join('')}</section>
@@ -548,6 +548,17 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
                 return;
             }
             if (t.hasAttribute('data-start-meeting')) { tab = 'office'; render(); return meetBox(); }
+            if (t.dataset.go) {
+                const [gTab, gFlt] = t.dataset.go.split('|');
+                voice.hands = false; stopListening(); tab = gTab;
+                if (gTab === 'tasks') {
+                    filt = { employee: '', status: 'open', priority: '', q: '' };
+                    if (gFlt === 'waiting_approval') { filt.status = 'waiting_approval'; }
+                    else if (gFlt === 'done_today') { filt.status = 'done'; filt.done_today = '1'; }
+                    else if (gFlt === 'overdue') { filt.overdue = '1'; }
+                }
+                return render();
+            }
             if (t.dataset.tab) { voice.hands = false; stopListening(); tab = t.dataset.tab; return render(); }
             if (t.hasAttribute('data-ai')) { await act(() => api('/api/admin/office/ai', { enabled: t.dataset.ai === '1' }), r => r.cost.ai_enabled ? 'اتفعّل ذكاء المكتب' : 'اتقفل ذكاء المكتب'); await load(); return; }
             if (t.hasAttribute('data-chat-ai-toggle')) {

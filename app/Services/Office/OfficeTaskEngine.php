@@ -280,6 +280,14 @@ class OfficeTaskEngine
             $where[] = 'status = ?';
             $args[] = $f['status'];
         }
+        if (!empty($f['overdue'])) {
+            $where[] = "status IN ('new','in_progress','waiting_approval') AND due_at IS NOT NULL AND due_at < ?";
+            $args[] = date('Y-m-d H:i:s', OfficeStore::now());
+        }
+        if (!empty($f['done_today'])) {
+            $where[] = "status = 'done' AND completed_at >= ?";
+            $args[] = date('Y-m-d 00:00:00', OfficeStore::now());
+        }
         if (!empty($f['priority'])) {
             $where[] = 'priority = ?';
             $args[] = (int) $f['priority'];

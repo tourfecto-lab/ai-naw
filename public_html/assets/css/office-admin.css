@@ -327,3 +327,17 @@
 .of .of-btn:not(.primary):not(.bad):not(.ghost) { background:var(--of-surface-muted); border-color:var(--of-border); color:var(--of-ink); }
 .of .of-muted, .of .of-side p, .of .of-side small { color:var(--of-subtle); }
 [data-theme="dark"] .of .of-side p, [data-theme="dark"] .of .of-side small, .dark .of .of-side p { color:#d6e0ec; }
+
+/* Buttons: clear, branded (teal accent), readable in both themes; clickable tiles and alert chips */
+.of .of-btn:not(.primary):not(.bad):not(.ghost) { background:color-mix(in srgb, var(--of-accent) 14%, var(--of-surface)); border:1px solid var(--of-accent); color:var(--of-ink); font-weight:650; }
+.of .of-btn:not(.primary):not(.bad):not(.ghost):hover:not(:disabled) { background:var(--of-accent); color:#fff; }
+.of .of-dec .of-btn { background:var(--of-accent); color:#fff; border-color:var(--of-accent); min-height:36px; padding:6px 18px; }
+.of .of-dec .of-btn:hover:not(:disabled) { background:var(--of-accent-hover); }
+.of .of-btn.bad { background:#b91c1c; color:#fff; border-color:#b91c1c; }
+.of .of-btn.bad:hover:not(:disabled) { background:#991b1b; }
+.of button.of-tile.go { font:inherit; color:inherit; cursor:pointer; text-align:center; border:1px solid var(--of-border); transition:transform .12s, box-shadow .12s, border-color .12s; }
+.of button.of-tile.go:hover, .of button.of-tile.go:focus-visible { transform:translateY(-2px); border-color:var(--of-accent); box-shadow:0 6px 18px rgba(0,0,0,.25); outline:none; }
+.of button.of-tile.go::after { content:'افتح ›'; display:block; font-size:12px; color:var(--of-accent); margin-top:4px; opacity:.9; }
+.of button.of-al.go { font:inherit; cursor:pointer; border:1px solid transparent; }
+.of button.of-al.go:hover, .of button.of-al.go:focus-visible { filter:brightness(1.05); border-color:var(--of-accent); outline:none; }
+.of .of-link { background:none; border:0; padding:0; font:inherit; color:inherit; cursor:pointer; text-decoration:underline; text-underline-offset:4px; }

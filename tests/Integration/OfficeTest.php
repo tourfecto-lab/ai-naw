@@ -438,6 +438,26 @@ final class OfficeTest extends TestCase
         $this->assertFalse(OfficeTaskEngine::setStatus((int) $task['id'], 'waiting_approval', 1)['ok']);
     }
 
+    public function testTaskListSupportsOverdueAndDoneTodayShortcuts(): void
+    {
+        $past = date('Y-m-d H:i:s', time() - 7200);
+        $late = $this->task('seo', 'new', 2, $past);
+        $ontime = $this->task('seo', 'new', 2, date('Y-m-d H:i:s', time() + 86400));
+        $doneNow = $this->task('seo', 'done', 2, null, date('Y-m-d H:i:s'));
+        $doneOld = $this->task('seo', 'done', 2, null, date('Y-m-d H:i:s', time() - 5 * 86400));
+        $ids = static fn (array $rows): array => array_map('intval', array_column($rows, 'id'));
+        $over = $ids(OfficeTaskEngine::tasks(['overdue' => 1, 'status' => 'open', 'employee' => 'seo']));
+        $this->assertContains($late, $over);
+        $this->assertNotContains($ontime, $over);
+        $today = $ids(OfficeTaskEngine::tasks(['done_today' => 1, 'status' => 'done', 'employee' => 'seo']));
+        $this->assertContains($doneNow, $today);
+        $this->assertNotContains($doneOld, $today);
+        $js = (string) file_get_contents(dirname(__DIR__, 2) . '/public_html/assets/js/office-admin.js');
+        foreach (['data-go="tasks|open"', 'data-go="tasks|overdue"', 'data-go="tasks|waiting_approval"', 'data-go="tasks|done_today"'] as $needle) {
+            $this->assertStringContainsString($needle, $js, 'كل مربع فيه عدد لازم يفتح مكانه: ' . $needle);
+        }
+    }
+
     public function testTasksForRecoveredHealthChecksAreClosedAutomatically(): void
     {
         OfficeQaEngineer::$healthProvider = static fn () => ['sections' => [

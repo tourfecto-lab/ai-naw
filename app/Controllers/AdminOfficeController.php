@@ -83,6 +83,7 @@ class AdminOfficeController extends Controller
         $rows = OfficeTaskEngine::tasks([
             'employee' => (string) $this->get('employee', ''), 'status' => (string) $this->get('status', 'open'),
             'priority' => (int) $this->get('priority', 0), 'q' => trim((string) $this->get('q', '')),
+            'overdue' => (int) $this->get('overdue', 0), 'done_today' => (int) $this->get('done_today', 0),
         ], $per, ($page - 1) * $per);
         return $this->success(['available' => true, 'tasks' => $this->decorate($rows), 'page' => $page, 'per' => $per, 'csrf_token' => Csrf::token()]);
     }

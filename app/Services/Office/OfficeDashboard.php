@@ -83,19 +83,19 @@ class OfficeDashboard
         $alerts = [];
         foreach ($tickets as $tk) {
             if (in_array($tk['severity'], ['critical', 'high'], true)) {
-                $alerts[] = ['level' => 'bad', 'text' => 'تذكرة هندسة ' . $tk['severity'] . ': ' . $tk['title']];
+                $alerts[] = ['level' => 'bad', 'text' => 'تذكرة هندسة ' . $tk['severity'] . ': ' . $tk['title'], 'go' => 'eng'];
             }
         }
         foreach ($qa as $c) {
             if ($c['score'] !== null && $c['score'] < $c['target']) {
-                $alerts[] = ['level' => 'warn', 'text' => 'جودة ' . $c['label'] . ' ' . $c['score'] . '/100 تحت الهدف'];
+                $alerts[] = ['level' => 'warn', 'text' => 'جودة ' . $c['label'] . ' ' . $c['score'] . '/100 تحت الهدف', 'go' => 'eng'];
             }
         }
         if ($cost['ai_month_budget'] > 0 && $cost['ai_month'] >= $cost['ai_month_budget'] * 0.8) {
             $alerts[] = ['level' => 'warn', 'text' => 'ذكاء المكتب وصل 80% من ميزانية الشهر'];
         }
         if ((int) ($t['overdue'] ?? 0) > 0) {
-            $alerts[] = ['level' => 'warn', 'text' => (int) $t['overdue'] . ' مهمة عدّت مهلتها'];
+            $alerts[] = ['level' => 'warn', 'text' => (int) $t['overdue'] . ' مهمة عدّت مهلتها', 'go' => 'tasks|overdue'];
         }
         return [
             'available' => true,
