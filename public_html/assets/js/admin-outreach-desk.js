@@ -81,8 +81,8 @@
     // احتمال الاشتراك: تقدير من نشاط الشركة (مش توقع إحصائي)، والأسباب في التلميح
     const probBadge = r => {
         const w = r.win; if (!w) return '';
-        const why = (w.why || []).join('\n') + '\n\nتقدير تقريبي مبني على نشاط الشركة، مش توقع إحصائي.';
-        return `<span class="dk-prob ${esc(w.level)}" title="${esc(why)}">🎯 احتمال الاشتراك <b>${w.pct}%</b> · ${esc(w.label)}</span>`;
+        const why = (w.why || []).join('\n') + '\n\nنقاط لترتيب المتابعة، وليست احتمال شراء أو إثبات دفع.';
+        return `<span class="dk-prob ${esc(w.level)}" title="${esc(why)}">🎯 درجة الاهتمام <b>${w.pct}/100</b> · ${esc(w.label)}</span>`;
     };
     const card = r => {
         const OPEN = window.matchMedia && window.matchMedia('(max-width:640px)').matches ? '' : ' open';
@@ -115,7 +115,7 @@
         const msg = `<div class="dk-col"><div class="dk-label">💬 الرسالة${customTag}${r.has_report ? '' : ' <span class="dk-warn">الشركة لسه ماتفحصتش: الرسالة عامة</span>'}</div>
             <details class="dk-more"${OPEN}><summary>عرض نص الرسالة</summary><textarea class="dk-msgbox" readonly rows="10" dir="${dir}">${esc(r.message)}</textarea></details>
             <div class="dk-actions"><button class="dk-btn primary" data-copy-msg>📋 نسخ الرسالة</button><button class="dk-btn" data-edit-msg>✏️ تعديل قبل النسخ</button>${r.has_report ? '<button class="dk-btn" data-pz title="يكتب الرسالة من جديد بصياغة مختلفة من نفس بيانات الشركة">✨ أعيدي صياغتها</button>' : ''}<button class="dk-btn" data-copy-link="${esc(r.report_url)}">🔗 نسخ لينك التقرير</button><a class="dk-btn" href="${esc(r.report_preview_url)}" target="_blank" rel="noopener noreferrer">👁 معاينة التقرير</a></div>
-            ${r.message2 ? `<details class="dk-msg2"><summary>📨 رسالة 2 (بعد ما يردّوا): خدمات المنصة ولينك التسجيل</summary><textarea class="dk-msgbox" readonly rows="9" dir="${dir}">${esc(r.message2)}</textarea><div class="dk-actions"><button class="dk-btn primary" data-copy-msg2>📋 نسخ رسالة الخدمات</button>${r.wa_url2 ? `<a class="dk-btn green" href="${esc(r.wa_url2)}" target="_blank" rel="noopener noreferrer">💬 افتح واتساب بالرسالة 2</a>` : ''}</div></details>` : ''}</div>`;
+            ${r.message2 ? `<details class="dk-msg2"><summary>📨 الخطوة التالية حسب نتيجة التواصل (بعد موافقة العميل)</summary><textarea class="dk-msgbox" readonly rows="9" dir="${dir}">${esc(r.message2)}</textarea><div class="dk-actions"><button class="dk-btn primary" data-copy-msg2>📋 نسخ رسالة المتابعة</button>${r.wa_url2 ? `<a class="dk-btn green" href="${esc(r.wa_url2)}" target="_blank" rel="noopener noreferrer">💬 افتح واتساب بالرسالة 2</a>` : ''}</div></details>` : ''}</div>`;
         const reasonOpts = Object.entries(lostReasons).map(([k, l]) => `<option value="${k}" ${d.reason === k ? 'selected' : ''}>${esc(l)}</option>`).join('');
         const acts = `<div class="dk-result"><div class="dk-actions">${ACTIONS.map(([k, l]) => `<button class="dk-btn ${d.action === k ? 'on' : ''}" data-act="${k}">${l}</button>`).join('')}</div>
             <select class="dk-reason" data-reason ${d.action === 'not_interested' ? '' : 'hidden'}><option value="">سبب الرفض…</option>${reasonOpts}</select>
@@ -123,7 +123,7 @@
             <label class="dk-followup-l">📅 موعد متابعة مخصّص (اختياري)<input type="datetime-local" class="dk-followup" data-followup value="${d.followup_at ? esc(String(d.followup_at).replace(' ', 'T').slice(0, 16)) : ''}"></label>
             <button class="dk-btn xs" data-asst-for="${r.id}">🤖 اسألي المساعد عن الشركة دي</button><button class="dk-btn xs" data-hist>📜 السجل</button><button class="dk-btn xs" data-lead-all="${r.id}">📋 كل بيانات الشركة</button>${r.report_viewed ? `<button class="dk-btn xs green" data-follow-up="${r.id}">📨 رسالة المتابعة</button>` : ""}${last}<div class="dk-hist" hidden></div></div>`;
         const isOpen = openCards.has(r.id);
-        const quick = `<div class="dk-quick">${r.wa_url ? `<a class="dk-btn green" data-wa href="${esc(r.wa_url)}" target="_blank" rel="noopener noreferrer">${r.wa_has_text ? '💬 افتح واتساب بالرسالة' : '💬 افتح واتساب'}</a>` : ''}${probBadge(r)}${d.action ? `<span class="dk-sent ${BUCKET[d.action] === 'hot' ? 'hot' : ''}">${d.action === 'contacted' ? '✅' : '•'} ${esc(sentLabel)} · <b>${esc(d.by || '')}</b></span>` : ''}${r.report_viewed && r.report_last_at ? `<span class="dk-b hot" title="آخر فتح للتقرير">👀 فتحت التقرير ${esc(rel(r.report_last_at))}${r.report_views > 1 ? ' · ' + r.report_views + ' مرات' : ''}</span>` : ''}<button class="dk-btn xs dk-toggle" data-toggle-card>${isOpen ? '⌃ إخفاء' : '⌄ التفاصيل والنتيجة'}</button></div>`;
+        const quick = `<div class="dk-quick">${r.wa_url ? `<a class="dk-btn green" data-wa href="${esc(r.wa_url)}" target="_blank" rel="noopener noreferrer">${r.wa_has_text ? '💬 افتح واتساب بالرسالة' : '💬 افتح واتساب'}</a>` : ''}${!d.action || ['contacted', 'call_back'].includes(d.action) ? '<button class="dk-btn xs" data-confirm-sent>أؤكد إرسال الرسالة</button>' : ''}${probBadge(r)}${d.action ? `<span class="dk-sent ${BUCKET[d.action] === 'hot' ? 'hot' : ''}">${d.action === 'contacted' ? '✅' : '•'} ${esc(sentLabel)} · <b>${esc(d.by || '')}</b></span>` : ''}${r.report_viewed && r.report_last_at ? `<span class="dk-b hot" title="آخر فتح للتقرير">👀 فتحت التقرير ${esc(rel(r.report_last_at))}${r.report_views > 1 ? ' · ' + r.report_views + ' مرات' : ''}</span>` : ''}<button class="dk-btn xs dk-toggle" data-toggle-card>${isOpen ? '⌃ إخفاء' : '⌄ التفاصيل والنتيجة'}</button></div>`;
         return `<article class="dk-card${isOpen ? ' open' : ''}" data-id="${r.id}">${head}${quick}<div class="dk-body">${details}${msg}</div>${acts}</article>`;
     };
 
@@ -131,10 +131,11 @@
     const funnelHtml = () => {
         if (!funnel) return '';
         const w = funnel.whatsapp || {}, e = funnel.email || {};
-        const step = (n, l, hint) => `<div class="dk-fn"><b>${num(n)}</b><span>${l}</span>${hint ? `<small>${hint}</small>` : ''}</div>`;
+        const step = (n, l, hint) => `<div class="dk-fn"><b>${n === null ? 'غير متاح' : num(n)}</b><span>${l}</span>${hint ? `<small>${hint}</small>` : ''}</div>`;
         const staff = (funnel.staff || []).map(s => `<span class="dk-b">${esc(s.name)}: إرسال <b>${num(s.sent)}</b> · ردّوا <b>${num(s.replied)}</b></span>`).join(' ');
-        return `<div class="dk-funnel"><div class="dk-fn-row"><span class="dk-label">واتساب</span>${step(w.sent, 'اتبعتلهم', w.sent_today ? 'النهارده ' + num(w.sent_today) : '')}${step(w.replied, 'ردّوا', w.reply_rate !== null && w.reply_rate !== undefined ? w.reply_rate + '% من اللي اتبعتلهم' : '')}${step(w.signed_up, 'سجّلوا في المنصة', 'بعد رسالة واتساب')}${step(w.trial, 'جرّبوا المنصة')}${step(w.subscribed, 'اشتركوا')}</div>
+        return `<div class="dk-funnel"><div class="dk-fn-row"><span class="dk-label">واتساب</span>${step(w.sent, 'تواصل مسجّل', 'يشمل السجل القديم؛ قد يحتوي فتح محادثة فقط')}${step(w.confirmed_sent, 'إرسال مؤكد يدويًا', 'منذ تحديث القياس')}${step(w.replied, 'ردّوا', w.reply_rate !== null && w.reply_rate !== undefined ? w.reply_rate + '% من اللي اتبعتلهم' : '')}${step(w.signed_up, 'سجّلوا في المنصة', 'بعد رسالة واتساب')}${step(w.trial, 'جرّبوا المنصة')}${step(w.subscribed, 'اشتراك مسجّل يدويًا')}${step(w.paid, 'دفع مؤكد', 'فاتورة اشتراك مدفوعة')}</div>
             <div class="dk-fn-row"><span class="dk-label">إيميل</span>${step(e.sent, 'اتبعتلهم')}${step(e.report_viewed, 'فتحوا التقرير')}${step(e.signed_up, 'سجّلوا في المنصة')}</div>
+            ${(funnel.experiments || []).length ? '<div class="dk-fn-row">' + funnel.experiments.map(x => `<span class="dk-b">${esc(x.variant)}: إرسال مؤكد ${num(x.sent)} · ردود ${num(x.replied)} · دفع ${x.paid === null ? 'غير متاح' : num(x.paid)}${x.small_sample ? ' · عينة صغيرة' : ''}</span>`).join('') + '</div>' : ''}
             ${staff ? `<div class="dk-fn-row"><span class="dk-label">آخر 7 أيام</span>${staff}</div>` : ''}</div>`;
     };
     const loadFunnel = async () => {
@@ -408,7 +409,8 @@
         e.preventDefault();
         const w = window.open('about:blank', '_blank'); // بنفتح النافذة في نفس الضغطة (عشان المتصفح مايمنعهاش) ونكمّل بعد الحجز
         try {
-            await mark(id, 'contacted', el.querySelector('.dk-note')?.value || 'فتح واتساب بالرسالة');
+            await api('/api/admin/outreach-desk/leads/' + id + '/action', {action: 'opened'});
+            toast('المحادثة اتفتحت فقط. بعد الإرسال اضغط «أؤكد إرسال الرسالة».');
             if (w) { w.opener = null; w.location.href = a.href; } else toast('المتصفح منع فتح النافذة: الزرار بيتضغط مرة تانية', true);
         } catch (err) {
             if (w) w.close();
@@ -879,6 +881,7 @@
             const t = e.target.closest('button'); if (!t) return;
             const cardEl = t.closest('.dk-card');
             try {
+                if (t.dataset.confirmSent !== undefined && cardEl) { await mark(Number(cardEl.dataset.id), 'contacted', 'تأكيد يدوي من الموظف بعد الإرسال'); return; }
                 if (t.dataset.tab) { dkTab = t.dataset.tab; store.set('dk-tab', dkTab); render(); window.scrollTo({ top: 0 }); if (dkTab === 'perf') { loadFunnel(); loadTeamToday(); } return; }
                 if (t.dataset.clearSearch !== undefined) { state.q = ''; state.page = 1; await load(true); return; }
                 if (t.dataset.editMsg !== undefined && cardEl) {
@@ -995,3 +998,4 @@
         },
     };
 })();
+
