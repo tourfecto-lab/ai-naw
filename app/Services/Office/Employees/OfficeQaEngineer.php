@@ -6,6 +6,11 @@ class OfficeQaEngineer extends OfficeEmployee
     /** @var callable|null للاختبارات: يرجّع نفس شكل PlatformHealthService::report() */
     public static $healthProvider = null;
 
+    public function resolvesStale(): bool
+    {
+        return true;
+    }
+
     public function generate(): array
     {
         $report = $this->report();

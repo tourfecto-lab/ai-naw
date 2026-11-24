@@ -71,11 +71,13 @@ class OfficeTaskEngine
             return ['status' => 'missing_class'] + $r;
         }
         try {
-            $cands = (new $class((string) $emp['key']))->generate();
+            $worker = new $class((string) $emp['key']);
+            $cands = $worker->generate();
         } catch (Throwable $e) {
             error_log('[Office] ' . $emp['key'] . ' failed: ' . $e->getMessage());
             return ['status' => 'error'] + $r;
         }
+        $r['resolved'] = $worker->resolvesStale() ? self::resolveStale((string) $emp['key'], $cands) : 0;
         usort($cands, static function ($a, $b) {
             return ((int) ($a['priority'] ?? 2)) <=> ((int) ($b['priority'] ?? 2));
         });
@@ -104,6 +106,61 @@ class OfficeTaskEngine
             }
         }
         return $r;
+    }
+
+    /** الشرط بتاع المهمة = مفتاحها من غير آخر جزء (التاريخ/الأسبوع/الشهر). null لو المفتاح مش بالشكل ده (مانقفلهوش). */
+    private static function condition(string $key): ?string
+    {
+        if (preg_match('/^(.+):(\d{4}-\d{2}(?:-\d{2})?|\d{4}-W\d{2})$/', $key, $m)) {
+            return $m[1];
+        }
+        return null;
+    }
+
+    /**
+     * يقفل المهام المفتوحة (جديدة/مستنية موافقة) اللي شرطها مابقاش موجود في الدورة الحالية، عشان اللوحة ماتتراكمش بمشاكل اتحلت.
+     * مابيقفلش اللي "شغّالة" (حد بيشتغل عليها) ولا اللي مالهاش مفتاح بصيغة تاريخ.
+     *
+     * @param array<int,array<string,mixed>> $cands
+     */
+    private static function resolveStale(string $empKey, array $cands): int
+    {
+        $active = [];
+        $activeKeys = [];
+        foreach ($cands as $c) {
+            if (isset($c['key'])) {
+                $activeKeys[(string) $c['key']] = true;
+            }
+            $cond = isset($c['key']) ? self::condition((string) $c['key']) : null;
+            if ($cond !== null) {
+                $active[$cond] = true;
+            }
+        }
+        $closed = 0;
+        $rows = OfficeStore::rows("SELECT id, dedupe_key FROM office_tasks WHERE employee_key = ? AND status IN ('new','waiting_approval') ORDER BY id LIMIT 500", [$empKey]);
+        $prefix = $empKey . '|';
+        foreach ($rows as $row) {
+            $dk = (string) $row['dedupe_key'];
+            if (strpos($dk, $prefix) !== 0) {
+                continue;
+            }
+            $full = substr($dk, strlen($prefix));
+            $cond = self::condition($full);
+            if ($cond === null || isset($activeKeys[$full])) {
+                continue; // مش بصيغة تاريخ، أو لسه هي نفس المهمة الحالية
+            }
+            // الشرط اختفى = اتحل. الشرط لسه موجود بس بمفتاح فترة أحدث = المهمة القديمة اتجددت فنقفلها بدل ما تتكرر في اللوحة.
+            $superseded = isset($active[$cond]);
+            $msg = $superseded ? 'اتقفلت تلقائيًا: اتجددت بنسخة أحدث' : 'اتقفلت تلقائيًا: الحالة رجعت سليمة';
+            try {
+                Database::getInstance()->query("UPDATE office_tasks SET status = ?, result = ?, updated_at = NOW(), completed_at = NOW() WHERE id = ? AND status IN ('new','waiting_approval')", [$superseded ? 'dismissed' : 'done', $msg, (int) $row['id']]);
+                self::log((int) $row['id'], null, 'auto_resolved', $superseded ? 'اتجددت بنسخة أحدث فاتقفلت القديمة' : 'الفحص بقى سليم، فاتقفلت المهمة تلقائيًا');
+                $closed++;
+            } catch (Throwable $e) {
+                error_log('[Office] resolveStale: ' . $e->getMessage());
+            }
+        }
+        return $closed;
     }
 
     private static function dedupe(string $emp, string $key): string

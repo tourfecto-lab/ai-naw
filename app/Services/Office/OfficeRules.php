@@ -116,6 +116,11 @@ class OfficeRules
 /** موظف قواعد عام: بيشغّل OfficeRules::rules($key) */
 class OfficeRuleEmployee extends OfficeEmployee
 {
+    public function resolvesStale(): bool
+    {
+        return true;
+    }
+
     public function generate(): array
     {
         $out = [];

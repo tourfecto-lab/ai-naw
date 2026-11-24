@@ -31,6 +31,15 @@ abstract class OfficeEmployee
     /** @return array<int,array<string,mixed>> */
     abstract public function generate(): array;
 
+    /**
+     * true = المهام دي مبنية على حالة بتتفحص كل دورة (فحص صحة، عدّاد قاعدة): لو الحالة رجعت سليمة المحرك بيقفل المهمة المفتوحة لوحده
+     * بدل ما تفضل متأخرة في اللوحة. مفتاح المهمة لازم ينتهي بـ ":" + تاريخ/أسبوع/شهر (bucket).
+     */
+    public function resolvesStale(): bool
+    {
+        return false;
+    }
+
     protected function bucket(string $period): string
     {
         $now = OfficeStore::now();

@@ -322,3 +322,8 @@
   .of .of-tt { flex-basis:100%; }
   .of .of-run-status { padding:12px; }
 }
+
+/* Contrast fix: plain buttons (scene toolbar etc.) and muted text were light-on-light in the dark theme */
+.of .of-btn:not(.primary):not(.bad):not(.ghost) { background:var(--of-surface-muted); border-color:var(--of-border); color:var(--of-ink); }
+.of .of-muted, .of .of-side p, .of .of-side small { color:var(--of-subtle); }
+[data-theme="dark"] .of .of-side p, [data-theme="dark"] .of .of-side small, .dark .of .of-side p { color:#d6e0ec; }

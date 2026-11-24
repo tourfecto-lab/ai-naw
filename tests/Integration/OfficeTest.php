@@ -438,6 +438,41 @@ final class OfficeTest extends TestCase
         $this->assertFalse(OfficeTaskEngine::setStatus((int) $task['id'], 'waiting_approval', 1)['ok']);
     }
 
+    public function testTasksForRecoveredHealthChecksAreClosedAutomatically(): void
+    {
+        OfficeQaEngineer::$healthProvider = static fn () => ['sections' => [
+            'cron' => ['title' => 'الكرون', 'checks' => [['key' => 'scheduler', 'label' => 'المنظّم', 'status' => 'fail', 'message' => 'واقف', 'action' => null]]],
+            'mail' => ['title' => 'البريد', 'checks' => [['key' => 'mail_failed', 'label' => 'بريد', 'status' => 'warn', 'message' => 'فشل', 'action' => null]]],
+        ]];
+        // موظف على "اقتراح فقط": مفيش تنفيذ تلقائي، فالمهمتين بيفضلوا مفتوحين
+        OfficeStaff::save('engineer', ['autonomy' => OfficeStaff::SUGGEST]);
+        $emp = OfficeStaff::get('engineer');
+        $r = OfficeTaskEngine::runEmployee($emp, true);
+        $this->assertSame(2, $r['created']);
+        $this->assertSame(0, $r['resolved']);
+        // البريد رجع سليم والكرون لسه فاشل: مهمة البريد بس هي اللي تتقفل
+        OfficeQaEngineer::$healthProvider = static fn () => ['sections' => [
+            'cron' => ['title' => 'الكرون', 'checks' => [['key' => 'scheduler', 'label' => 'المنظّم', 'status' => 'fail', 'message' => 'واقف', 'action' => null]]],
+            'mail' => ['title' => 'البريد', 'checks' => [['key' => 'mail_failed', 'label' => 'بريد', 'status' => 'ok', 'message' => 'تمام', 'action' => null]]],
+        ]];
+        $r = OfficeTaskEngine::runEmployee($emp, true);
+        $this->assertSame(1, $r['resolved']);
+        $mail = $this->db->query("SELECT id, status, result FROM office_tasks WHERE dedupe_key LIKE 'engineer|health:mail:%'")[0];
+        $this->assertSame('done', $mail['status']);
+        $this->assertStringContainsString('سليمة', $mail['result']);
+        $cron = $this->db->query("SELECT status FROM office_tasks WHERE dedupe_key LIKE 'engineer|health:cron:%'")[0];
+        $this->assertContains($cron['status'], ['new', 'waiting_approval']);
+        $this->assertContains('auto_resolved', array_column(OfficeTaskEngine::logFor((int) $mail['id']), 'event'));
+        // نفس الشرط بمفتاح يوم أحدث: مهمة امبارح بتتقفل (متجددة، من غير ما تتحسب إنجاز) وتتفتح مهمة النهارده
+        OfficeStore::setNow(strtotime('+1 day'));
+        $r = OfficeTaskEngine::runEmployee($emp, true);
+        $old = $this->db->query("SELECT status, result FROM office_tasks WHERE dedupe_key LIKE 'engineer|health:cron:%' ORDER BY id ASC")[0];
+        $this->assertSame('dismissed', $old['status']);
+        $this->assertStringContainsString('اتجددت', $old['result']);
+        $this->assertSame(2, (int) $this->db->query("SELECT COUNT(*) c FROM office_tasks WHERE dedupe_key LIKE 'engineer|health:cron:%'")[0]['c']);
+        OfficeStore::setNow(null);
+    }
+
     public function testWithinLimitsAutoRunsOnlySafeActionsAndKeepsOutboundForApproval(): void
     {
         OfficeQaEngineer::$healthProvider = static fn () => ['sections' => [
