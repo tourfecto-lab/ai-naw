@@ -27,7 +27,12 @@ final class PressDeskTest extends TestCase
     {
         $c = PressDesk::content();
         $this->assertNotEmpty($c['title']);
-        $this->assertGreaterThanOrEqual(5, count($c['body']));
+        $this->assertGreaterThanOrEqual(10, count($c['body']), 'الخبر لازم يغطي كل مجالات المنصة');
+        $this->assertGreaterThan(2500, mb_strlen(implode(' ', $c['body'])), 'الخبر كامل مش مختصر');
+        foreach ($c['images'] as $im) {
+            $this->assertArrayHasKey('after', $im);
+            $this->assertLessThanOrEqual(count($c['body']), $im['after']);
+        }
         $this->assertCount(5, $c['images']);
         foreach ($c['images'] as $im) {
             $this->assertFileExists(dirname(__DIR__, 2) . '/public_html/assets/press/' . $im['file']);

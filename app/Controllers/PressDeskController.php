@@ -42,14 +42,24 @@ class PressDeskController extends Controller
         $states = PressDesk::states();
         $done = count(array_filter($states));
 
-        // مكان الصور المقترح بعد الفقرات 2..5 (الصورة 1 غلاف في أول الخبر)
-        $body = '';
+        // مكان كل صورة جوه الخبر (after = بعد أنهي فقرة، 0 = الغلاف تحت العنوان)
         $images = (array) ($c['images'] ?? []);
+        $hints = [];
+        foreach ($images as $im) {
+            $hints[(int) ($im['after'] ?? 0)][] = (string) ($im['caption'] ?? '');
+        }
+        $hint = static function (array $caps): string {
+            $o = '';
+            foreach ($caps as $cap) {
+                $o .= '<p class="imghint">🖼️ ' . htmlspecialchars($cap, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>';
+            }
+            return $o;
+        };
+        $body = isset($hints[0]) ? $hint($hints[0]) : '';
         foreach ((array) $c['body'] as $i => $p) {
             $body .= '<p>' . self::e($p) . '</p>';
-            $imgIdx = $i; // بعد الفقرة رقم (i+1) تيجي الصورة رقم (i+1) (الصورة 1 غلاف في الأول)
-            if ($i >= 1 && isset($images[$imgIdx])) {
-                $body .= '<p class="imghint">⬆️ ' . self::e($images[$imgIdx]['caption'] ?? '') . '</p>';
+            if (isset($hints[$i + 1])) {
+                $body .= $hint($hints[$i + 1]);
             }
         }
         $imgs = '';
