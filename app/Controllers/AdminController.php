@@ -4260,6 +4260,7 @@ HTML;
                 'hosted-blogs' => [$L('المدونات المستضافة', 'Hosted blogs'), 'globe', '/admin/hosted-blogs'],
                 'seo-markets' => [$L('الكلمات والأسواق (SEO)', 'Keywords & markets'), 'globe', '/admin/seo-markets'],
                 'seo-data-costs' => [$L('تكلفة DataForSEO', 'DataForSEO cost'), 'dollar', '/admin/seo-data-costs'],
+                'press' => [$L('الأخبار الصحفية', 'Press desk'), 'edit', '/admin/press'],
             ],
             $L('العملاء', 'Customers') => [
                 'users' => [$this->tr('admin.nav.users'), 'users', '/admin/users'],

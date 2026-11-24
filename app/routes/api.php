@@ -2055,6 +2055,9 @@ $router->get('/api/admin/reputation-limits', 'AdminReputationLimitsController', 
 $router->get('/api/admin/platform-cost', 'AdminCostController', 'data', ['AuthMiddleware', 'AdminMiddleware']);
 $router->post('/api/admin/platform-cost/budgets', 'AdminCostController', 'saveBudgets', ['AuthMiddleware', 'AdminMiddleware']);
 $router->post('/api/admin/platform-cost/pause', 'AdminCostController', 'pause', ['AuthMiddleware', 'AdminMiddleware']);
+$router->post('/api/admin/press/verify', 'PressDeskController', 'adminVerify', ['AuthMiddleware', 'AdminMiddleware']);
+$router->post('/api/admin/press/clear', 'PressDeskController', 'adminClear', ['AuthMiddleware', 'AdminMiddleware']);
+$router->post('/api/admin/press/token', 'PressDeskController', 'adminToken', ['AuthMiddleware', 'AdminMiddleware']);
 // التحقق برقم الموبايل (OTP): مقفول افتراضيًا (otp_enabled=0)
 $router->get('/api/otp/status', 'OtpController', 'status', ['AuthMiddleware']);
 $router->post('/api/otp/send', 'OtpController', 'send', ['AuthMiddleware']);

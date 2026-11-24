@@ -698,6 +698,8 @@ return [
     'OfficeContentManager' => dirname(__DIR__,2).'/app/Services/Office/Employees/OfficeContentManager.php',
     'OfficeSecurityOfficer' => dirname(__DIR__,2).'/app/Services/Office/Employees/OfficeSecurityOfficer.php',
     'AdminOfficeController' => dirname(__DIR__,2).'/app/Controllers/AdminOfficeController.php',
+    'PressDeskController' => dirname(__DIR__,2).'/app/Controllers/PressDeskController.php',
+    'PressDesk' => dirname(__DIR__,2).'/app/Services/Press/PressDesk.php',
     'OfficeRules' => dirname(__DIR__,2).'/app/Services/Office/OfficeRules.php',
     'OfficeRuleEmployee' => dirname(__DIR__,2).'/app/Services/Office/OfficeRules.php',
     'OfficeCost' => dirname(__DIR__,2).'/app/Services/Office/OfficeCost.php',

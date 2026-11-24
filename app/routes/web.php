@@ -492,6 +492,9 @@ $router->get('/admin/plans-studio', 'PlansStudioController', 'adminPage', ['Auth
 $router->get('/admin/email-reputation', 'AdminEmailReputationController', 'page', ['AuthMiddleware','AdminMiddleware']);
 $router->get('/admin/reputation-limits', 'AdminReputationLimitsController', 'page', ['AuthMiddleware','AdminMiddleware']);
 $router->get('/admin/platform-cost', 'AdminCostController', 'page', ['AuthMiddleware','AdminMiddleware']);
+$router->get('/admin/press', 'PressDeskController', 'adminPage', ['AuthMiddleware','AdminMiddleware']);
+$router->get('/press/{token}', 'PressDeskController', 'show');
+$router->post('/press/{token}/save', 'PressDeskController', 'save');
 $router->get('/admin/phone-otp', 'OtpController', 'adminPage', ['AuthMiddleware','AdminMiddleware']);
 $router->get('/admin/whatsapp-marketing', 'AdminWhatsAppMarketingController', 'page', ['AuthMiddleware','AdminMiddleware']);
 $router->get('/wallet/xpay/return', 'XPayController', 'returnPage', []);
