@@ -51,7 +51,13 @@ final class PressDeskTest extends TestCase
             $this->assertStringEndsWith('utm_content=' . sprintf('%02d', $n), $l);
             $this->assertNotContains($l, $seen);
             $seen[] = $l;
-            $this->assertStringEndsWith($l, PressDesk::fullText($n));
+            $html = PressDesk::fullHtml($n);
+            $this->assertStringNotContainsString('[[', $html);
+            $this->assertGreaterThanOrEqual(10, preg_match_all('/<a href="[^"]*utm_content=' . sprintf('%02d', $n) . '" rel="sponsored noopener">/', $html), 'اللينكات جوه الكلام نفسه ومخصوصة للموقع');
+            $this->assertSame(substr_count($html, '<a '), substr_count($html, 'rel="sponsored noopener"'), 'كل لينك sponsored');
+            $text = PressDesk::fullText($n);
+            $this->assertStringNotContainsString('[[', $text);
+            $this->assertStringContainsString('utm_content=' . sprintf('%02d', $n), $text);
         }
         $this->assertSame('اليوم السابع', PressDesk::defaultSite(1));
         $this->assertSame('', PressDesk::defaultSite(25));
@@ -111,6 +117,12 @@ final class PressDeskTest extends TestCase
         $r = PressDesk::inspect($noRel, '', 7);
         $this->assertTrue($r['has_link']);
         $this->assertFalse($r['sponsored']);
+
+        $multi = '<a href="https://tourfecto.pro/features/a?utm_content=05" rel="sponsored">a</a> <a href="https://tourfecto.pro/features/b?utm_content=05">b</a>';
+        $r = PressDesk::inspect($multi, '', 5);
+        $this->assertSame(2, $r['links']);
+        $this->assertSame(1, $r['links_sponsored']);
+        $this->assertFalse($r['sponsored'], 'كل اللينكات لازم تكون sponsored');
 
         $wrong = '<a href="https://tourfecto.pro/?utm_content=08" rel="nofollow">x</a>';
         $this->assertFalse(PressDesk::inspect($wrong, '', 7)['has_link'], 'لينك خبر تاني مايتحسبش');

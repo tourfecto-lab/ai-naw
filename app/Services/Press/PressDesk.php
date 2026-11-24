@@ -25,10 +25,18 @@ class PressDesk
         return self::$content;
     }
 
-    /** لينك مخصوص لكل موقع (رقم الخانة في utm_content) عشان نعرف أي موقع جاب زيارات */
+    public const DOMAIN = 'https://tourfecto.pro';
+
+    /** لينك لصفحة معينة، مخصوص لكل موقع (رقم الخانة في utm_content) عشان نعرف أي موقع جاب زيارات */
+    public static function url(int $n, string $path = '/'): string
+    {
+        return self::DOMAIN . $path . (strpos($path, '?') === false ? '?' : '&')
+            . 'utm_source=news&utm_medium=pr&utm_campaign=launch&utm_content=' . sprintf('%02d', $n);
+    }
+
     public static function link(int $n): string
     {
-        return (string) (self::content()['link_base'] ?? 'https://tourfecto.pro/?utm_content=') . sprintf('%02d', $n);
+        return self::url($n, '/');
     }
 
     public static function defaultSite(int $n): string
@@ -37,21 +45,42 @@ class PressDesk
         return (string) ($sites[$n - 1] ?? '');
     }
 
-    /** النص الكامل للخبر مع لينك الخانة دي */
+    /**
+     * النص جواه علامات [[نص اللينك|/مسار]]. بنحوّلها للينك جوه الجملة نفسها (HTML) أو "نص (رابط)" للنص العادي.
+     */
+    public static function render(string $text, int $n, bool $html): string
+    {
+        $t = $html ? htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') : $text;
+        $out = preg_replace_callback('/\[\[(.+?)\|(\/[^\]\s]*)\]\]/u', static function ($m) use ($n, $html) {
+            $u = PressDesk::url($n, $m[2]);
+            return $html
+                ? '<a href="' . htmlspecialchars($u, ENT_QUOTES, 'UTF-8') . '" rel="sponsored noopener">' . $m[1] . '</a>'
+                : $m[1] . ' (' . $u . ')';
+        }, $t);
+        return (string) $out;
+    }
+
+    /** الخبر كامل بلينكاته جوه الكلام (للصق في محرر الموقع) */
+    public static function fullHtml(int $n): string
+    {
+        $c = self::content();
+        $h = '<h2>' . htmlspecialchars((string) $c['title'], ENT_QUOTES, 'UTF-8') . '</h2><p><strong>' . self::render((string) $c['lead'], $n, true) . '</strong></p>';
+        foreach ((array) $c['body'] as $p) {
+            $h .= '<p>' . self::render((string) $p, $n, true) . '</p>';
+        }
+        return $h . '<p>' . htmlspecialchars((string) $c['note'], ENT_QUOTES, 'UTF-8') . '</p>';
+    }
+
+    /** نفس الخبر كنص عادي: اللينك بيتكتب بين قوسين بعد الكلمة */
     public static function fullText(int $n): string
     {
         $c = self::content();
-        return $c['title'] . "
-
-" . $c['lead'] . "
-
-" . implode("
-
-", (array) $c['body']) . "
-
-" . $c['note'] . "
-
-" . self::link($n);
+        $parts = [(string) $c['title'], self::render((string) $c['lead'], $n, false)];
+        foreach ((array) $c['body'] as $p) {
+            $parts[] = self::render((string) $p, $n, false);
+        }
+        $parts[] = (string) $c['note'];
+        return implode("\n\n", $parts);
     }
 
     public static function validSlot(int $n): bool
@@ -213,33 +242,38 @@ class PressDesk
         return $res;
     }
 
-    /** تحليل الـ HTML (بدون شبكة، للاختبار) @return array<string,mixed> */
+    /** تحليل الـ HTML (بدون شبكة، للاختبار): كل لينكات الخانة دي (utm_content=NN) لازم تكون sponsored/nofollow. @return array<string,mixed> */
     public static function inspect(string $html, string $headers, int $n): array
     {
         $needle = 'utm_content=' . sprintf('%02d', $n);
-        $found = false;
-        $rel = '';
+        $links = 0;
+        $sponsored = 0;
         if (preg_match_all('/<a\b[^>]*>/i', $html, $m)) {
             foreach ($m[0] as $tag) {
                 $href = '';
                 if (preg_match('/\bhref\s*=\s*("([^"]*)"|\'([^\']*)\')/i', $tag, $h)) {
                     $href = html_entity_decode($h[2] !== '' ? $h[2] : ($h[3] ?? ''), ENT_QUOTES | ENT_HTML5);
                 }
-                if ($href !== '' && stripos($href, 'tourfecto.pro') !== false && stripos($href, $needle) !== false) {
-                    $found = true;
-                    if (preg_match('/\brel\s*=\s*("([^"]*)"|\'([^\']*)\')/i', $tag, $r)) {
-                        $rel = strtolower(trim($r[2] !== '' ? $r[2] : ($r[3] ?? '')));
-                    }
-                    break;
+                if ($href === '' || stripos($href, 'tourfecto.pro') === false || stripos($href, $needle) === false) {
+                    continue;
+                }
+                $links++;
+                $rel = '';
+                if (preg_match('/\brel\s*=\s*("([^"]*)"|\'([^\']*)\')/i', $tag, $r)) {
+                    $rel = strtolower(trim($r[2] !== '' ? $r[2] : ($r[3] ?? '')));
+                }
+                if (preg_match('/\b(sponsored|nofollow)\b/', $rel)) {
+                    $sponsored++;
                 }
             }
         }
         $noindex = (bool) preg_match('/<meta[^>]+name\s*=\s*["\']robots["\'][^>]*content\s*=\s*["\'][^"\']*noindex/i', $html)
             || (bool) preg_match('/^x-robots-tag:[^\r\n]*noindex/im', $headers);
         return [
-            'has_link' => $found,
-            'rel' => $rel,
-            'sponsored' => $found && (bool) preg_match('/\b(sponsored|nofollow)\b/', $rel),
+            'has_link' => $links > 0,
+            'links' => $links,
+            'links_sponsored' => $sponsored,
+            'sponsored' => $links > 0 && $sponsored === $links,
             'noindex' => $noindex,
         ];
     }
