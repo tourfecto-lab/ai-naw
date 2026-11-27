@@ -102,7 +102,7 @@ ${list.map(e => `<div class="of-load" data-emp="${esc(e.key)}"><span class="of-a
     // ---------------------------------------------------------------- المكتب (3D / 2D)
     async function ensureScene() {
         if (window.OfficeScene) return;
-        await new Promise((res, rej) => { const el = document.createElement('script'); el.src = '/assets/js/office-scene.js?v=20261123'; el.onload = res; el.onerror = rej; document.head.appendChild(el); });
+        await new Promise((res, rej) => { const el = document.createElement('script'); el.src = '/assets/js/office-scene.js?v=20261127b'; el.onload = res; el.onerror = rej; document.head.appendChild(el); });
     }
     async function office() {
         const body = root.querySelector('#ofBody');
