@@ -15,6 +15,7 @@ class OfficeRules
             return ['dept' => $dept, 'class' => $class, 'name' => $name, 'title' => $title, 'avatar' => $avatar, 'responsibilities' => $resp, 'from' => $from, 'to' => $to, 'autonomy' => $aut, 'quota' => $quota];
         };
         return [
+            'coo' => $e('mgmt', 'شريف', 'المدير التنفيذي (COO)', '🧭', "بيوزّع أهداف الشركة على الأقسام كمبادرات أسبوعية ومهام للموظفين حسب المهارة والحمل، ويصعّد المتأخر، ويكتب stand-up يومي ومراجعة أسبوعية وتقرير شهري وسجل مخاطر، ويقترح أهم 5 حاجات تعملها الشركة.\nمصدره: office_okrs, office_initiatives, office_tasks.", 7, 23, 'approval', 3, 'OfficeCooEmployee'),
             'secretary' => $e('mgmt', 'هالة', 'سكرتيرة المالك', '🗂️', "تجمّع قرارات اليوم من كل الأقسام في مهمة واحدة للمالك.\nمصدرها: مهام المكتب نفسها.", 7, 23, 'suggest', 2, 'OfficeSecretary'),
             'hr' => $e('people', 'منى', 'مدير الموارد البشرية', '🧑‍💼', "تراجع حمل الموظفين (مين مضغوط ومين فاضي)، وتعمل مراجعة أداء أسبوعية للأقسام (تذاكر الهندسة اللي اتقفلت وخدمات اتحسنت).\nمصدرها: office_tasks, office_dev_tickets, office_qa_runs.", 8, 20, 'suggest', 4, 'OfficeHrManager'),
             'growth_head' => $e('growth', 'أحمد', 'رئيس النمو', '🚀', "يتابع قمع النمو (شركات ← تواصل ← رد ← تجربة ← مدفوع) ويحدد أضعف مرحلة وإيه اللي يتغيّر.\nمصدره: platform_leads, subscriptions.", 8, 22, 'approval', 4, 'OfficeGrowthHead'),

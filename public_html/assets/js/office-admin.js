@@ -35,7 +35,7 @@
             return;
         }
         if (scene) { scene.dispose(); scene = null; }
-        const tabs = [['dash', 'الداشبورد'], ['office', 'المكتب'], ['floor', 'الموظفين'], ['tasks', 'المهام'], ['morning', 'اجتماع'], ['managers', 'اجتماع مديري الأقسام'], ['eng', 'الهندسة والجودة'], ['growth', 'النمو'], ['agents', 'الوكلاء (AI)'], ['scores', 'الأداء']];
+        const tabs = [['dash', 'الداشبورد'], ['plan', 'خطة الشركة'], ['office', 'المكتب'], ['floor', 'الموظفين'], ['tasks', 'المهام'], ['morning', 'اجتماع'], ['managers', 'اجتماع مديري الأقسام'], ['eng', 'الهندسة والجودة'], ['growth', 'النمو'], ['agents', 'الوكلاء (AI)'], ['scores', 'الأداء']];
         root.innerHTML = `<div id="ofMsg" class="of-msg" hidden></div>
 <nav class="of-tabs" role="tablist">${tabs.map(([k, v]) => `<button role="tab" class="of-tab${tab === k ? ' on' : ''}" data-tab="${k}">${v}</button>`).join('')}
 <button type="button" class="of-btn of-run-main" data-run ${runningOffice ? 'disabled aria-busy="true"' : ''} title="يراجع مهام الموظفين دلوقتي من غير تشغيل الوكلاء المدفوعين">${runningOffice ? '⏳ جاري مراجعة الموظفين…' : '▶ تشغيل فحص الموظفين'}</button></nav>
@@ -46,6 +46,7 @@
         else if (tab === 'eng') eng();
         else if (tab === 'growth') growth();
         else if (tab === 'agents') agents();
+        else if (tab === 'plan') plan();
         else if (tab === 'floor') floor();
         else if (tab === 'tasks') tasks();
         else if (tab === 'morning') morning();
@@ -467,6 +468,25 @@ ${open ? `<button class="of-btn ghost" data-st="${t.id}:done">تمت</button><bu
     }
 
     // ---------------------------------------------------------------- اجتماع مديري الأقسام (ممثل واحد لكل قسم)
+    // ---------------------------------------------------------------- خطة الشركة (المدير التنفيذي)
+    async function plan() {
+        const body = root.querySelector('#ofBody'); body.innerHTML = '<p>جاري التحميل…</p>';
+        const d = await act(() => api('/api/admin/office/coo'));
+        if (!d || !body.isConnected || tab !== 'plan') return;
+        if (!d.available) { body.innerHTML = '<div class="of-notice"><b>تحديث قاعدة البيانات الخاص بالمدير التنفيذي لسه ماتطبقش.</b><p>الملف: <code>database/migrations/2026_11_27_000001_office_coo.sql</code> (أو <code>database/manual_ALL_pending_2026_11_27.sql</code>). لحد وقتها خطة الشركة ساكتة ومفيش حاجة تانية اتأثرت.</p></div>'; return; }
+        const lvl = { high: 'bad', medium: 'warn', low: 'st' }, KIND = { assign: 'توزيع', reassign: 'إعادة إسناد', dedupe: 'دمج تكرار', escalate: 'تصعيد' };
+        const m = Object.entries(d.metrics);
+        body.innerHTML = `<section class="of-panel wide"><h3>أهداف ${esc(d.period)} (OKRs) <span><button class="of-btn" data-coo-accept>اقبل أهداف شريف المقترحة</button> <button class="of-btn primary" data-coo-run>شغّل المدير التنفيذي دلوقتي</button></span></h3>
+${d.okrs.map(o => `<div class="of-fun"><span>${esc(o.label)}${d.focus.includes(o.metric) ? ' ⭐' : ''}</span>${bar(o.actual, o.target || 1, o.met ? 'ok' : (o.on_track ? '' : 'bad'))}<b>${o.actual}</b><em>من ${o.target} (${o.pct ?? 0}%) · ${o.met ? 'تحقق' : (o.on_track ? 'ماشي صح' : 'متأخر')} · ${o.source === 'coo' ? 'اقتراح شريف' : 'من المالك'}</em></div>`).join('') || '<p class="of-muted">لسه مفيش أهداف: حدّدها تحت أو اقبل المقترحة.</p>'}
+<form data-okr class="of-row"><label>الهدف<select name="metric">${m.map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('')}</select></label><label>القيمة المستهدفة<input name="target" type="number" min="0" step="any" required></label><button class="of-btn">احفظ الهدف</button></form>
+<details><summary class="of-muted">مقترحات شريف (${d.suggestions.length})</summary>${d.suggestions.map(x => `<div class="of-hist"><b>${esc(x.label)}</b> → ${x.target} <span class="of-muted">${esc(x.reason)}</span></div>`).join('')}</details></section>
+<section class="of-panel wide"><h3>أهم 5 حاجات الشركة تعملها</h3>${d.top5.map((t, i) => `<div class="of-hist"><b>${i + 1}.</b> ${esc(t.title)} <span class="of-muted">عائد ${t.roi} · ${esc(t.why)}</span></div>`).join('') || '<p class="of-muted">محتاج أهداف الأول.</p>'}</section>
+<section class="of-panel wide"><h3>مبادرات الأسبوع حسب القسم</h3>${Object.entries(d.initiatives).map(([dept, list]) => `<h4>${esc(dept)}</h4>${list.map(i => `<article class="of-task"><header><div class="of-tt"><h4>${esc(i.title)}</h4><div class="of-muted">${esc(i.owner_name)} · الموعد ${esc(i.due_date || '-')} · ${esc(i.expected_impact || '')}</div></div>${pill(['', 'عاجل', 'عادي', 'يستنى'][i.priority] || '', 'p' + i.priority)}</header>${bar(i.progress, 100, i.progress >= 100 ? 'ok' : '')}<p class="of-why">ليه الشغل ده لفلان؟ ${esc(i.rationale || '')}</p></article>`).join('')}`).join('') || '<p class="of-empty">لسه مفيش مبادرات: حدّد أهداف وشغّل المدير التنفيذي.</p>'}</section>
+<section class="of-panel wide"><h3>سجل المخاطر</h3>${d.risks.map(r => `<div class="of-hist">${pill(r.level, lvl[r.level])} <b>${esc(r.area)}</b> ${esc(r.title)}</div>`).join('') || '<p class="of-muted">مفيش مخاطر مفتوحة.</p>'}</section>
+<section class="of-panel wide"><h3>تقارير الإدارة</h3>${['standup', 'weekly', 'monthly'].map(k => d.reports[k] ? `<details><summary><b>${{ standup: 'Stand-up اليومي', weekly: 'المراجعة الأسبوعية', monthly: 'التقرير الشهري' }[k]}</b> <span class="of-muted">${esc(d.reports[k].period)}</span></summary><pre class="of-minutes">${esc(d.reports[k].body)}</pre></details>` : '').join('') || '<p class="of-muted">التقارير بتتولّد مع أول دورة.</p>'}</section>
+<section class="of-panel wide"><h3>قرارات المدير التنفيذي (مع تراجع)</h3>${d.decisions.map(x => `<div class="of-hist">${pill(KIND[x.kind] || x.kind, 'st')} <span>${esc(x.title || ('#' + x.task_id))}</span> <span class="of-muted">${esc((x.rationale || '').slice(0, 160))}</span>${x.undone == 1 ? pill('اتراجع', 'warn') : `<button class="of-btn ghost" data-coo-undo="${x.id}">تراجع</button>`}</div>`).join('') || '<p class="of-muted">مفيش قرارات لسه.</p>'}</section>`;
+    }
+
     async function managersMeeting() {
         const body = root.querySelector('#ofBody');
         body.innerHTML = '<p>جاري تجهيز مجلس مديري الأقسام…</p>';
@@ -560,6 +580,9 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
                 return render();
             }
             if (t.dataset.tab) { voice.hands = false; stopListening(); tab = t.dataset.tab; return render(); }
+            if (t.hasAttribute('data-coo-accept')) { await act(() => api('/api/admin/office/coo/accept', {}), r => 'اتضاف ' + r.added + ' هدف'); return plan(); }
+            if (t.hasAttribute('data-coo-run')) { t.disabled = true; await act(() => api('/api/admin/office/coo/run', {}), 'خلّص المدير التنفيذي دورته'); await load(); tab = 'plan'; return plan(); }
+            if (t.dataset.cooUndo) { await act(() => api('/api/admin/office/coo/undo/' + t.dataset.cooUndo, {}), 'تم التراجع'); return plan(); }
             if (t.hasAttribute('data-ai')) { await act(() => api('/api/admin/office/ai', { enabled: t.dataset.ai === '1' }), r => r.cost.ai_enabled ? 'اتفعّل ذكاء المكتب' : 'اتقفل ذكاء المكتب'); await load(); return; }
             if (t.hasAttribute('data-chat-ai-toggle')) {
                 const enabled = t.dataset.chatAiToggle === '1';
@@ -693,6 +716,7 @@ ${S.floor.map(e => { const s = S.scores[e.key] || {}; return `<tr><td>${esc(e.av
         window.addEventListener('pagehide', () => { stopListening(); stopMeetingSpeech(); if (scene) { scene.dispose(); scene = null; } });
         root.addEventListener('submit', async ev => {
             const f = ev.target;
+            if (f.hasAttribute('data-okr')) { ev.preventDefault(); const fd = new FormData(f); if (await act(() => api('/api/admin/office/coo/okr', { metric: fd.get('metric'), target: +fd.get('target') }), 'اتحفظ الهدف')) plan(); return; }
             if (f.hasAttribute('data-goal')) { ev.preventDefault(); const fd = new FormData(f); if (await act(() => api('/api/admin/office/goals', { metric: fd.get('metric'), target: +fd.get('target') }), 'اتحفظ الهدف')) { await load(); agents(); } return; }
             if (f.dataset.chat) {
                 ev.preventDefault(); const inp0 = f.querySelector('textarea'), m0 = inp0 && inp0.value.trim(); if (m0) sendChat(m0, false); return;

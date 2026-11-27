@@ -36,6 +36,13 @@ class OfficeTaskEngine
                 error_log('[Office] qa/dev: ' . $e->getMessage());
             }
         }
+        if (empty($opt['only']) && empty($opt['skip_maintenance'])) {
+            try {
+                $out['coo'] = OfficeCoo::cycle();
+            } catch (Throwable $e) {
+                error_log('[Office] coo: ' . $e->getMessage());
+            }
+        }
         foreach (OfficeStaff::all() as $key => $emp) {
             if (!empty($opt['only']) && $opt['only'] !== $key) {
                 continue;

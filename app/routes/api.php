@@ -753,6 +753,12 @@ $router->group('/api/admin', function ($router) {
     $router->post('/office/tasks/{id}/draft', 'AdminOfficeController', 'draft', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/office/employees/{key}', 'AdminOfficeController', 'employee', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/office/run', 'AdminOfficeController', 'run', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->get('/office/coo', 'AdminOfficeController', 'cooPlan', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/coo/okr', 'AdminOfficeController', 'cooOkr', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/coo/accept', 'AdminOfficeController', 'cooAccept', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/coo/run', 'AdminOfficeController', 'cooRun', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/coo/undo/{id}', 'AdminOfficeController', 'cooUndo', ['AuthMiddleware', 'AdminMiddleware']);
+    $router->post('/office/coo/focus', 'AdminOfficeController', 'cooFocus', ['AuthMiddleware', 'AdminMiddleware']);
     $router->get('/office/agents', 'AdminOfficeController', 'agents', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/office/agents/run', 'AdminOfficeController', 'agentRun', ['AuthMiddleware', 'AdminMiddleware']);
     $router->post('/office/agents/toggle', 'AdminOfficeController', 'agentToggle', ['AuthMiddleware', 'AdminMiddleware']);

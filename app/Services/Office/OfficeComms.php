@@ -27,6 +27,9 @@ class OfficeChat
         if (!$emp['enabled']) {
             return ['reply' => $emp['name'] . ' موقوف دلوقتي (إجازة). فعّله من تفاصيله لو عايزه يشتغل.', 'intent' => 'paused', 'ai' => false];
         }
+        if ($key === 'coo' && ($coo = OfficeCooChat::answer($n, $msg, $actorId)) !== null) {
+            return $coo;
+        }
         // Only unambiguous commands may modify tasks. A question containing
         // "عاجلة" or "بعدين" is not permission to change anything.
         if ($key === 'secretary'

@@ -441,6 +441,68 @@ class AdminOfficeController extends Controller
         return $r['ok'] ? $this->success($r) : $this->error($r['message'], OfficeVoice::premiumEnabled() ? 429 : 403, ['estimate' => $r['estimate']]);
     }
 
+    /** GET /api/admin/office/coo?period= - خطة الشركة: الأهداف، المبادرات، المخاطر، التقارير، سجل قرارات التوزيع */
+    public function cooPlan(array $params = []): array
+    {
+        if ($e = $this->read()) {
+            return $e;
+        }
+        $plan = OfficeCoo::planState((string) $this->get('period', ''));
+        return $this->success($plan + ['csrf_token' => Csrf::token()], $plan['available'] ? 'OK' : 'تحديث قاعدة البيانات الخاص بالمدير التنفيذي لسه ماتطبقش');
+    }
+
+    /** POST /api/admin/office/coo/okr {period?, metric, target} */
+    public function cooOkr(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        $period = (string) $this->get('period', '') ?: OfficeOkr::period();
+        return OfficeOkr::set($period, (string) $this->get('metric', ''), (float) $this->get('target', -1), 'owner')
+            ? $this->success(['okrs' => OfficeOkr::progress($period)], 'اتحفظ الهدف') : $this->error('هدف غير صالح أو التحديث لسه ماتطبقش', 422);
+    }
+
+    /** POST /api/admin/office/coo/accept {period?} - اقبل الأهداف المقترحة من المدير التنفيذي */
+    public function cooAccept(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        if (!OfficeOkr::available()) {
+            return $this->error('تحديث قاعدة البيانات الخاص بالمدير التنفيذي لسه ماتطبقش', 422);
+        }
+        $period = (string) $this->get('period', '') ?: OfficeOkr::period();
+        return OfficeOkr::validPeriod($period) ? $this->success(['added' => OfficeOkr::acceptSuggestions($period)], 'اتقبلت الأهداف المقترحة') : $this->error('فترة غير صالحة', 422);
+    }
+
+    /** POST /api/admin/office/coo/run - شغّل دورة المدير التنفيذي دلوقتي (توزيع + تصعيد + مخاطر + تقارير) */
+    public function cooRun(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        return OfficeCoo::available() ? $this->success(['result' => OfficeCoo::cycle()], 'خلّص المدير التنفيذي دورته') : $this->error('تحديث قاعدة البيانات الخاص بالمدير التنفيذي لسه ماتطبقش', 422);
+    }
+
+    /** POST /api/admin/office/coo/undo/{id} - تراجع عن قرار توزيع */
+    public function cooUndo(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        $r = OfficeCoo::available() ? OfficeCoo::undo((int) ($params['id'] ?? 0), (int) $this->user['id']) : ['ok' => false, 'message' => 'التحديث لسه ماتطبقش'];
+        return $r['ok'] ? $this->success([], $r['message']) : $this->error($r['message'], 422);
+    }
+
+    /** POST /api/admin/office/coo/focus {metric, on} - تركيز إضافي يطلبه المالك على هدف */
+    public function cooFocus(array $params = []): array
+    {
+        if ($e = $this->write()) {
+            return $e;
+        }
+        return OfficeCoo::setFocus((string) $this->get('metric', ''), (bool) $this->get('on', true)) ? $this->success(['focus' => OfficeCoo::focusMetrics()], 'تمام') : $this->error('هدف غير معروف', 422);
+    }
+
     /** @param array<int,array<string,mixed>> $rows */
     private function decorate(array $rows): array
     {

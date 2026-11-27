@@ -18,7 +18,7 @@ class OfficeAgentRuntime
     public const FAIL_RATE = 0.5;
     public const FAIL_MIN_CALLS = 6;
     /** الأدوار اللي تستاهل نموذج أقوى (تخطيط/جودة)، والباقي نموذج رخيص */
-    public const STRONG_MODEL_ROLES = ['qa_lead', 'hr', 'secretary', 'growth_head', 'eng_manager'];
+    public const STRONG_MODEL_ROLES = ['qa_lead', 'hr', 'secretary', 'growth_head', 'eng_manager', 'coo'];
     public const CHEAP_MODEL = 'claude-haiku-5-5';
     public const STRONG_MODEL = 'claude-sonnet-5-5';
 
