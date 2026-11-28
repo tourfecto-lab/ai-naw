@@ -127,6 +127,11 @@
    step('ردّوا / مهتمين', f.replied || 0, pct(f.replied, f.reached) + ' ممن وصلنا لهم', 'replied') +
    step('سجّلوا 🎉', f.signed_up || 0, pct(f.signed_up, f.reached) + ' ممن وصلنا لهم', 'signed'); })()}
 </section>
+<section class="gr-box" id="grFunnelSteps"><h3>🔻 فين الناس بتقع بعد التقرير؟ (آخر 30 يوم)</h3>
+ ${(() => { const fs = s.funnel_steps || {}; const L = { report_view: 'فتحوا التقرير', cta_click: 'ضغطوا «ابدأوا مجانًا»', signup_started: 'وصلوا لصفحة التسجيل', signup_done: 'عملوا حساب', first_value: 'شافوا نتيجة فحص موقعهم' };
+  if (!fs.enabled || !(fs.steps || []).length) return '<p class="gr-muted">لسه مفيش بيانات: بتبدأ تتسجل من أول فتح تقرير بعد التحديث.</p>';
+  return `<table class="gr-table"><thead><tr><th>المرحلة</th><th>عدد الشركات</th><th>من المرحلة اللي قبلها</th><th>من فتحوا التقرير</th><th>على الموبايل</th></tr></thead><tbody>${fs.steps.map(r => `<tr><td>${esc(L[r.event] || r.event)}</td><td><b>${r.count}</b>${r.all > r.count ? ` <span class="gr-muted">(+${r.all - r.count} تسجيل عضوي)</span>` : ''}</td><td>${r.pct_prev == null ? '—' : r.pct_prev + '%'}</td><td>${r.pct_first == null ? '—' : r.pct_first + '%'}</td><td>${r.mobile}</td></tr>`).join('')}</tbody></table><p class="gr-muted">رسايل «واقفين في حاجة؟» اتبعتت: ${fs.stuck_sent || 0}</p>`; })()}
+</section>
 <section class="gr-box" id="grSignups"><h3>🆕 المشتركون الجدد (آخر 14 يوم)</h3><p class="gr-muted">جاري التحميل…</p></section>
 <section class="gr-box" id="grSegments"><h3>🧪 مقارنة الفئات: مين بيتفاعل أكتر؟</h3><p class="gr-muted">جاري الحساب…</p></section>
 <section class="gr-box gr-chan"><h3>القنوات</h3>
@@ -185,6 +190,7 @@ ${f('step_gaps', 'الأيام بين الرسايل (مثلًا 3,4)')}${f('pha
 ${f('whatsapp_number', 'رقم واتساب (بكود الدولة، أرقام بس)')}
 ${f('sender_photo_url', 'صورة المرسل في التوقيع (رابط https لصورة مربعة)')}${f('brand_logo_url', 'لوجو الهيدر (فاضي = لوجو Tourfecto)')}
 <label class="gr-f gr-chk"><input type="checkbox" id="s_require_approval" ${st.require_approval !== '0' ? 'checked' : ''}> أوافق بنفسي على أول رسالة لكل شركة قبل ما تتبعت (مستحسن في الأول)</label>
+<label class="gr-f gr-chk"><input type="checkbox" id="s_funnel_followup" ${st.funnel_followup === '1' ? 'checked' : ''}> إيميل «واقفين في حاجة؟» لمن فتح التقرير ومسجّلش (رسالتين بالكتير، بعد يوم وبعد 4 أيام من أول فتح؛ بيمشي على نفس الحد اليومي ومواعيد الإرسال وإلغاء الاشتراك)</label>
 <label class="gr-f gr-chk"><input type="checkbox" id="s_auto_approve_low_risk" ${st.auto_approve_low_risk === '1' ? 'checked' : ''}> وافق تلقائيًا على الشركات منخفضة الخطورة بس (إيميل عام سليم + منطقة أكدتي أساسها القانوني؛ ألمانيا والنمسا وكندا مستثناة دايمًا)</label>
 <label class="gr-f gr-chk"><input type="checkbox" id="s_ai_opener" ${st.ai_opener !== '0' ? 'checked' : ''}> الذكاء الصناعي يكتب أول سطر مخصوص لكل شركة</label>
 <label class="gr-f gr-chk"><input type="checkbox" id="s_only_extras" ${st.only_extras === '1' ? 'checked' : ''}> التسويق يبعت من الصناديق الإضافية بس (بريد النظام والعملاء يفضل على الحساب الأساسي لوحده؛ بيشتغل بس لو فيه صندوق إضافي شغّال)</label>
@@ -286,6 +292,7 @@ ${filters.country && Object.keys(cities).length > 1 ? `<select id="grFCity" clas
         out.ai_opener = v('s_ai_opener').checked ? '1' : '0';
         out.require_approval = v('s_require_approval').checked ? '1' : '0';
         out.auto_approve_low_risk = v('s_auto_approve_low_risk').checked ? '1' : '0';
+        out.funnel_followup = v('s_funnel_followup').checked ? '1' : '0';
         out.track_opens = v('s_track_opens').checked ? '1' : '0';
         out.only_extras = v('s_only_extras').checked ? '1' : '0';
         out.ramp_enabled = v('s_ramp_enabled').checked ? '1' : '0';

@@ -578,6 +578,61 @@ HTML;
         return $this->completeLogin($user);
     }
 
+    /** الشركة اللي جاي من تقريرها المجاني (لو في): بتحوّل التسجيل لنموذج سريع بدل المعالج الطويل */
+    private ?array $reportLead = null;
+
+    /**
+     * شركة التقرير من ?ref= (لينك الإيميل/التقرير) أو من كوكي tf_lead_ref اللي اتحطت لما ضغط على الزرار.
+     * بترجّع بيانات قليلة بس (الاسم، الإيميل، الدومين، الدرجة) لتعبئة الفورم؛ التوكن نفسه هو اللي بيثبت إن اللينك وصله.
+     * @return array{id:int,company:string,email:string,domain:string,score:?int,language:string,category:string}|null
+     */
+    private function reportLeadFromRequest(): ?array
+    {
+        $tok = is_string($_GET['ref'] ?? null) ? strtolower(trim($_GET['ref'])) : '';
+        if (!preg_match('/^[a-f0-9]{32}$/', $tok)) {
+            $tok = is_string($_COOKIE['tf_lead_ref'] ?? null) ? strtolower(trim($_COOKIE['tf_lead_ref'])) : '';
+        }
+        if (!preg_match('/^[a-f0-9]{32}$/', $tok) || !class_exists('PlatformOutreachService')) {
+            return null;
+        }
+        try {
+            $l = (new PlatformOutreachService())->leadByToken($tok);
+        } catch (Throwable $e) {
+            return null;
+        }
+        if (!$l) {
+            return null;
+        }
+        $email = (string) ($l['email'] ?? '');
+        return [
+            'id' => (int) $l['id'],
+            'company' => mb_substr(trim((string) ($l['company'] ?? '')), 0, 120),
+            'email' => filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : '',
+            'domain' => (string) ($l['domain'] ?? ''),
+            'score' => isset($l['score']) && $l['score'] !== null ? (int) $l['score'] : null,
+            'language' => (string) ($l['language'] ?? ''),
+            'category' => (string) ($l['category'] ?? ''),
+        ];
+    }
+
+    /** بيانات إعداد أولية من التقرير: بعد التسجيل المعالج بيبدأ فحص الموقع لوحده من غير ما يسأل 6 شاشات */
+    private function seedOnboardingFromLead(array $lead): void
+    {
+        $host = strtolower((string) $lead['domain']);
+        if ($lead['company'] === '' || !preg_match('/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/', $host)) {
+            return;
+        }
+        $cat = strtolower($lead['category']);
+        $industry = preg_match('/hotel|hostel|resort|lodg/', $cat) ? 'hotel' : (str_contains($cat, 'travel agen') ? 'travel_agency' : 'tours');
+        $_SESSION['smart_onboarding'] = [
+            'business_name' => $lead['company'], 'main_url' => 'https://' . $host, 'industry' => $industry,
+            'target_country' => '', 'target_language' => 'en', 'selling_currency' => 'USD',
+            'target_customers' => '', 'main_services' => '', 'competitors' => [], 'growth_plan' => null,
+            'saved_at' => time(), 'from_report' => true,
+        ];
+        $_SESSION['signup_site'] = $host;
+    }
+
     /**
      * عرض نموذج التسجيل
      * GET /register
@@ -590,9 +645,48 @@ HTML;
             header('Location: ' . ($this->safeRedirectParam() ?? ($plan !== null ? '/plans?plan=' . rawurlencode($plan[0]) : '/dashboard')));
             exit;
         }
+        // جاي من تقرير مجاني: نموذج سريع (اسم + إيميل + باسورد) متعبّي من التقرير، والإعداد بيكمّل بعد الحساب
+        if (empty($_GET['feature'])) {
+            $this->reportLead = $this->reportLeadFromRequest();
+            if ($this->reportLead && class_exists('FunnelEvents')) {
+                FunnelEvents::record(FunnelEvents::SIGNUP_STARTED, $this->reportLead['id']);
+            }
+            if ($this->reportLead) {
+                $this->seedOnboardingFromLead($this->reportLead);
+                if (empty($_GET['site']) && $this->reportLead['domain'] !== '') {
+                    $_GET['site'] = $this->reportLead['domain'];
+                }
+            }
+        }
         header('Content-Type: text/html; charset=utf-8');
         echo $this->renderAuthPage('register');
         exit;
+    }
+
+    /** أحداث القمع بعد إنشاء الحساب: signup_done، وتحديث اسم النشاط في الإعداد المبدئي لو العميل عدّله. فشلها مايوقفش التسجيل */
+    private function trackSignupDone(int $userId, string $email, string $companyName): void
+    {
+        try {
+            $leadId = null;
+            $tok = is_string($_COOKIE['tf_lead_ref'] ?? null) ? strtolower(trim($_COOKIE['tf_lead_ref'])) : '';
+            if ($tok !== '' && class_exists('PlatformOutreachService') && ($l = (new PlatformOutreachService())->leadByToken($tok))) {
+                $leadId = (int) $l['id'];
+            }
+            $leadId = $leadId ?: FunnelEvents::leadIdForUser($userId, $email);
+            FunnelEvents::record(FunnelEvents::SIGNUP_DONE, $leadId, $userId, ['fast' => !empty($_SESSION['smart_onboarding']['from_report']) ? 1 : 0]);
+            if (!empty($_SESSION['smart_onboarding']['from_report'])) {
+                if ($companyName !== '') {
+                    $_SESSION['smart_onboarding']['business_name'] = mb_substr($companyName, 0, 120);
+                }
+                // نوع النشاط معروف من التقرير: نوفّر شاشة «إيه نوع نشاطك؟» اللي كانت بتقعد بين التسجيل ونتيجة الفحص
+                if (class_exists('ActivationService')) {
+                    $type = ['tours' => 'tour_operator', 'hotel' => 'hotel', 'travel_agency' => 'agency'][(string) ($_SESSION['smart_onboarding']['industry'] ?? '')] ?? 'tour_operator';
+                    (new ActivationService())->setBusinessType($userId, $type);
+                }
+            }
+        } catch (Throwable $e) {
+            Logger::warning('signup_done tracking failed', ['error' => $e->getMessage()]);
+        }
     }
 
     /** حماية CSRF: يتأكد إن توكن الفورم مطابق لتوكن الجلسة قبل أي عملية تغيير بيانات */
@@ -689,6 +783,7 @@ HTML;
             }
 
             $this->queueOwnerAlert('registration',(int)$newUser->getAttribute('id'),'password');
+            $this->trackSignupDone((int) $newUser->getAttribute('id'), $email, $companyName);
             try { // إحالة: الكود جاي من كوكي /ref/{code}، وفشلها عمره ما يمنع التسجيل
                 if (!empty($_COOKIE['tf_ref']) && class_exists('ReferralService')) {
                     (new ReferralService())->attach((int) $newUser->getAttribute('id'), (string) $_COOKIE['tf_ref'], function_exists('get_client_ip') ? (string) get_client_ip() : '', (string) ($userData['email'] ?? $newUser->getAttribute('email')));
@@ -1792,7 +1887,7 @@ HTML;
         if ($isRegister && $checkedSite !== '' && strlen($checkedSite) <= 120 && preg_match('/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/', $checkedSite)) {
             $_SESSION['signup_site'] = $checkedSite;
             $safeRedirect = $safeRedirect ?? '/onboarding?site=' . rawurlencode($checkedSite);
-            $featureNote .= '<p role="status">' . htmlspecialchars(($lang === 'ar' ? 'موقعك: ' : 'Your website: ') . $checkedSite . ($lang === 'ar' ? ' - هنكمّل عليه بعد التسجيل' : ' - we will continue with it after sign-up'), ENT_QUOTES, 'UTF-8') . '</p>';
+            if (!$this->reportLead) $featureNote .= '<p role="status">' . htmlspecialchars(($lang === 'ar' ? 'موقعك: ' : 'Your website: ') . $checkedSite . ($lang === 'ar' ? ' - هنكمّل عليه بعد التسجيل' : ' - we will continue with it after sign-up'), ENT_QUOTES, 'UTF-8') . '</p>';
         }
 
         // جاي من «ابدأ مجانًا» على باقة معيّنة: نفتكرها لحد ما يخلّص الإعداد ونعرضله الباقة في /plans
@@ -1811,20 +1906,38 @@ HTML;
         $switchLabel = $isRegister ? t('auth.switch.login') : t('auth.switch.register');
 
         $extraFields = '';
+        $fast = $isRegister ? $this->reportLead : null;
+        $companyValue = $fast ? ' value="' . htmlspecialchars($fast['company'], ENT_QUOTES, 'UTF-8') . '"' : '';
+        $emailValue = $fast && $fast['email'] !== '' ? ' value="' . htmlspecialchars($fast['email'], ENT_QUOTES, 'UTF-8') . '"' : '';
         if ($isRegister) {
-            $extraFields = <<<HTML
-                <div class="form-group">
-                    <label class="form-label" for="company_name">{$this->tr('auth.company_name')}</label>
-                    <input type="text" id="company_name" name="company_name" class="form-control" autocomplete="organization" enterkeyhint="next" required>
-                </div>
+            $phoneField = $fast ? '' : <<<HTML
                 <div class="form-group">
                     <label class="form-label" for="phone">{$this->tr('auth.phone_optional')}</label>
                     <input type="tel" id="phone" name="phone" class="form-control" autocomplete="tel" inputmode="tel" enterkeyhint="next">
                 </div>
 HTML;
+            $extraFields = <<<HTML
+                <div class="form-group">
+                    <label class="form-label" for="company_name">{$this->tr('auth.company_name')}</label>
+                    <input type="text" id="company_name" name="company_name" class="form-control" autocomplete="organization" enterkeyhint="next"{$companyValue} required>
+                </div>
+                {$phoneField}
+HTML;
         }
 
-        if ($isRegister) $extraFields .= InternationalSettingsController::registrationFields();
+        // النموذج السريع: البلد واللغة والمنطقة الزمنية بتتحدد لوحدها (اللغة من لينك التقرير والبلد من المنطقة الزمنية) ومابنسألش عنها
+        if ($isRegister) {
+            $reg = InternationalSettingsController::registrationFields();
+            $extraFields .= $fast ? '<div hidden aria-hidden="true">' . $reg . '</div>' : $reg;
+        }
+        if ($fast) {
+            $ar = $lang === 'ar';
+            $score = $fast['score'] !== null && $fast['score'] > 0 ? (int) $fast['score'] : null;
+            $dom = htmlspecialchars($fast['domain'], ENT_QUOTES, 'UTF-8');
+            $featureNote .= '<div class="fast-note" role="status"><b>' . ($ar ? 'تقرير ' : 'Report for ') . htmlspecialchars($fast['company'], ENT_QUOTES, 'UTF-8') . ($score !== null ? ($ar ? ' · الدرجة ' : ' · score ') . $score . '/100' : '') . '</b><span>'
+                . ($ar ? 'اعمل حسابك (إيميل وباسورد بس) وهنفحص ' . ($dom !== '' ? '<bdi dir="ltr">' . $dom . '</bdi>' : 'موقعك') . ' ونوريك كل مشكلة بالتفصيل بعد الدخول على طول.'
+                    : 'Create your account (just email and password) and we will scan ' . ($dom !== '' ? '<bdi dir="ltr">' . $dom . '</bdi>' : 'your website') . ' and show every problem in detail right after.') . '</span></div>';
+        }
 
         $emailAutocomplete = $isRegister ? 'email' : 'username';
         $passwordAutocomplete = $isRegister ? 'new-password' : 'current-password';
@@ -1860,7 +1973,7 @@ HTML;
         $csrfField = class_exists('Csrf') ? Csrf::field() : '';
         // التسجيل الذكي: رابط الموقع الأول → تحليل → مراجعة → الحساب في الآخر (assets/js/onboarding-smart.js)
         $smartSignupHtml = '';
-        if ($isRegister && empty($_GET['feature'])) {
+        if ($isRegister && empty($_GET['feature']) && !$this->reportLead) {
             $smartSignupHtml = '<link rel="stylesheet" href="' . htmlspecialchars(asset_v('/assets/css/onboarding-smart.css'), ENT_QUOTES, 'UTF-8') . '">'
                 . '<div id="obSmart" class="obs obs-reg" data-mode="register" aria-live="polite"></div>'
                 . '<script defer src="' . htmlspecialchars(asset_v('/assets/js/onboarding-smart.js'), ENT_QUOTES, 'UTF-8') . '"></script>';
@@ -1929,6 +2042,8 @@ HTML;
         .alert-danger { background: var(--auth-errbg); color: var(--auth-err); border-color: transparent; }
         .alert-success { background: var(--auth-okbg); color: var(--auth-ok); border-color: transparent; }
         #formAlert { display: none; }
+        .fast-note { background:var(--auth-okbg); border-radius:12px; padding:12px 14px; margin-bottom:16px; font-size:13.5px; line-height:1.7; color:var(--auth-text); }
+        .fast-note b { display:block; margin-bottom:2px; }
         .auth-divider { display:flex; align-items:center; gap:12px; margin:22px 0; color:var(--auth-muted); font-size:12px; }
         .auth-divider::before, .auth-divider::after { content:""; flex:1; height:1px; background:var(--auth-line); }
         .auth-social-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
@@ -1968,7 +2083,7 @@ HTML;
                 {$extraFields}
                 <div class="form-group">
                     <label class="form-label" for="email">{$this->tr('auth.email')}</label>
-                    <input type="email" id="email" name="email" class="form-control" autocomplete="{$emailAutocomplete}" inputmode="email" autocapitalize="none" spellcheck="false" enterkeyhint="next" required>
+                    <input type="email" id="email" name="email" class="form-control" autocomplete="{$emailAutocomplete}" inputmode="email" autocapitalize="none" spellcheck="false" enterkeyhint="next"{$emailValue} required>
                 </div>
                 <div class="form-group">
                     <label class="form-label" for="password">{$this->tr('auth.password')}</label>

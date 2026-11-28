@@ -1233,6 +1233,10 @@ class PlatformOutreachController extends Controller
         $step = max(1, min(5, (int) ($params['step'] ?? 1)));
         [$token, $real] = $this->token($params);
         $lead = $s->track($token, $step, 'click', $real);
+        if ($lead && $real && class_exists('FunnelEvents')) {
+            // src=report: الضغطة جت من زرار صفحة التقرير نفسها (مش من لينك الإيميل)
+            FunnelEvents::record(FunnelEvents::CTA_CLICK, (int) $lead['id'], null, ['step' => $step, 'src' => ($_GET['src'] ?? '') === 'report' ? 'report' : 'email']);
+        }
         if ($lead && $real && !headers_sent()) {
             // بنفتكر الشركة اللي ضغطت لحد ما تسجّل (حتى لو بإيميل تاني): الربط بيتم أول ما الحساب يدخل المنصة
             setcookie('tf_lead_ref', (string) $token, ['expires' => time() + 30 * 86400, 'path' => '/', 'secure' => !empty($_SERVER['HTTPS']) || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https'), 'httponly' => true, 'samesite' => 'Lax']);
@@ -1273,9 +1277,9 @@ class PlatformOutreachController extends Controller
         $step = max(1, min(5, (int) ($_GET['s'] ?? 1)));
         $e = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         $T = [
-            'ar' => ['title' => 'تقرير مجاني لـ', 'intro' => 'ده اللي لقيناه لما بصّينا على بيانات شركتكم الظاهرة على الإنترنت، وإزاي Tourfecto بيساعد في كل نقطة.', 'fix' => 'إزاي Tourfecto بيحلها', 'cta' => 'ابدأوا مجانًا', 'wa' => 'كلّمونا على واتساب', 'note' => 'التقرير معمول من بيانات عامة (التقييمات وموقعكم). مش عاوزين رسايل تاني؟', 'unsub' => 'إلغاء الاشتراك', 'rating' => 'التقييم'],
-            'en' => ['title' => 'Free report for', 'intro' => 'Here is what we found looking at your public online presence, and how Tourfecto helps with each point.', 'fix' => 'How Tourfecto fixes it', 'cta' => 'Start free', 'wa' => 'Message us on WhatsApp', 'note' => 'This report is based on public data (your reviews and website). Prefer no more emails?', 'unsub' => 'Unsubscribe', 'rating' => 'Rating'],
-            'tr' => ['title' => 'Ücretsiz rapor:', 'intro' => 'İnternetteki herkese açık bilgilerinize baktığımızda bulduklarımız ve Tourfecto\'nun her konuda nasıl yardımcı olduğu.', 'fix' => 'Tourfecto nasıl çözer', 'cta' => 'Ücretsiz başlayın', 'wa' => "WhatsApp'tan yazın", 'note' => 'Bu rapor herkese açık verilere (yorumlarınız ve web siteniz) dayanır. Başka e-posta istemiyor musunuz?', 'unsub' => 'Abonelikten çıkın'],
+            'ar' => ['title' => 'تقرير مجاني لـ', 'intro' => 'ده اللي لقيناه لما بصّينا على بيانات شركتكم الظاهرة على الإنترنت، وإزاي Tourfecto بيساعد في كل نقطة.', 'fix' => 'إزاي Tourfecto بيحلها', 'cta' => 'ابدأوا مجانًا', 'wa' => 'كلّمونا على واتساب', 'note' => 'التقرير معمول من بيانات عامة (التقييمات وموقعكم). مش عاوزين رسايل تاني؟', 'unsub' => 'إلغاء الاشتراك', 'rating' => 'التقييم', 'next' => ['في دقيقتين تشوفوا نتيجة موقعكم:', 'سجّلوا بالإيميل وباسورد بس (دقيقة)', 'بنفحص موقعكم ونوريكم مشاكله بالتفصيل', 'تقرروا إيه اللي يتصلّح'], 'sticky' => 'ابدأوا مجانًا'],
+            'en' => ['title' => 'Free report for', 'intro' => 'Here is what we found looking at your public online presence, and how Tourfecto helps with each point.', 'fix' => 'How Tourfecto fixes it', 'cta' => 'Start free', 'wa' => 'Message us on WhatsApp', 'note' => 'This report is based on public data (your reviews and website). Prefer no more emails?', 'unsub' => 'Unsubscribe', 'rating' => 'Rating', 'next' => ['In two minutes you see your own site results:', 'Sign up with just an email and password (1 minute)', 'We scan your website and show each problem in detail', 'You decide what to fix'], 'sticky' => 'Start free'],
+            'tr' => ['title' => 'Ücretsiz rapor:', 'intro' => 'İnternetteki herkese açık bilgilerinize baktığımızda bulduklarımız ve Tourfecto\'nun her konuda nasıl yardımcı olduğu.', 'fix' => 'Tourfecto nasıl çözer', 'cta' => 'Ücretsiz başlayın', 'wa' => "WhatsApp'tan yazın", 'note' => 'Bu rapor herkese açık verilere (yorumlarınız ve web siteniz) dayanır. Başka e-posta istemiyor musunuz?', 'unsub' => 'Abonelikten çıkın', 'next' => ['İki dakikada sitenizin sonucunu görün:', 'Yalnızca e-posta ve şifreyle kaydolun (1 dakika)', 'Web sitenizi tarar, her sorunu ayrıntılı gösteririz', 'Neyin düzeltileceğine siz karar verirsiniz'], 'sticky' => 'Ücretsiz başlayın'],
         ][$lang];
         $T += ['rating' => 'Puan'];
         $base = defined('APP_URL') ? rtrim(APP_URL, '/') : '';
@@ -1289,11 +1293,16 @@ class PlatformOutreachController extends Controller
                 . implode('', array_map(static fn ($s) => '<li>' . $e($s) . '</li>', $it['services'])) . '</ul></div></section>';
         }
         $meta = array_filter([$l['city'] ?? '', OutreachAudit::publicCategory((string) ($l['category'] ?? '')), $l['rating'] ? $T['rating'] . ' ' . rtrim(rtrim(number_format((float) $l['rating'], 1), '0'), '.') . ($l['reviews'] ? ' (' . number_format((int) $l['reviews']) . ')' : '') : '']);
-        $wa = $r['has_whatsapp'] ? '<a class="btn ghost" href="' . $e($base . '/p/w/' . $l['token'] . '/' . $step) . '">' . $e($T['wa']) . '</a>' : '';
         $dir = $lang === 'ar' ? 'rtl' : 'ltr';
-        // سطر العرض (أيام التجربة من الإعدادات الحية) فوق زرار التسجيل: الزائر مايضطرش ينزل لآخر الصفحة
+        // زرار واحد واضح لكل الصفحة: «ابدأوا مجانًا» (مرتين + شريط ثابت على الموبايل، كلهم نفس الوجهة). الواتساب لينك صغير تحت مش زرار منافس.
+        $ctaUrl = $base . '/p/c/' . $l['token'] . '/' . $step . '?src=report';
         $offer = PlatformOutreachService::trialOffer($lang);
-        $topCta = '<div class="cta">' . ($offer !== '' ? '<p style="margin:0 0 10px;font-weight:bold;text-align:center">' . $e($offer) . '</p>' : '') . '<a class="btn" href="' . $e($base . '/p/c/' . $l['token'] . '/' . $step) . '">' . $e($T['cta']) . '</a>' . $wa . '</div>';
+        $nx = $T['next'];
+        $steps = '<div class="next"><b>' . $e($nx[0]) . '</b><ol><li>' . $e($nx[1]) . '</li><li>' . $e($nx[2]) . '</li><li>' . $e($nx[3]) . '</li></ol></div>';
+        $mkCta = static fn (string $extra) => '<div class="cta">' . ($offer !== '' ? '<p class="offer">' . $e($offer) . '</p>' : '') . '<a class="btn" href="' . $e($ctaUrl) . '">' . $e($T['cta']) . '</a>' . $extra . '</div>';
+        $topCta = $mkCta($steps);
+        $wa = $r['has_whatsapp'] ? '<p class="wa"><a href="' . $e($base . '/p/w/' . $l['token'] . '/' . $step) . '">' . $e($T['wa']) . '</a></p>' : '';
+        $sticky = '<div class="sticky"><a class="btn" href="' . $e($ctaUrl) . '">' . $e($T['sticky']) . '</a></div>';
         echo '<!doctype html><html lang="' . $lang . '" dir="' . $dir . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>' . $e($T['title'] . ' ' . $l['company']) . '</title><style>'
             . 'body{margin:0;background:#f4f6f8;color:#1f2933;font-family:Tahoma,Arial,sans-serif;line-height:1.7}.wrap{max-width:760px;margin:0 auto;padding:28px 16px 48px}'
             . 'header{background:#0E4D64;color:#fff;border-radius:16px;padding:26px 24px;margin-bottom:18px}header h1{margin:0 0 6px;font-size:24px}header p{margin:0;opacity:.9}.meta{font-size:13px;opacity:.85;margin-top:8px}'
@@ -1306,14 +1315,16 @@ class PlatformOutreachController extends Controller
             . 'table.cmp{width:100%;border-collapse:collapse;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 2px 10px #0000000d;font-size:14px}table.cmp th,table.cmp td{padding:10px 12px;border-bottom:1px solid #f0f2f5;text-align:start}table.cmp tr.me{background:#fff7e6;font-weight:bold}h2.sec{font-size:17px;margin:26px 0 6px}'
             . '@media(max-width:560px){.pill{grid-template-columns:100px 1fr 34px}.score{flex-direction:column;text-align:center}}'
             . '.plats{display:grid;gap:8px;margin:8px 0}.plat{display:flex;gap:12px;align-items:flex-start;background:#fff;border-radius:14px;padding:12px 16px;box-shadow:0 2px 10px #0000000d}.plat .pi{font-size:22px;line-height:1.4}.plat b{display:block}.plat .pt{display:block;color:#555;font-size:14px}.plat a{font-size:12px;color:#0E4D64}'
-            . '.cta{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}.btn{display:inline-block;background:#0E4D64;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:bold}.btn.ghost{background:#25D366}'
+            . '.cta{margin:18px 0}.cta .offer{margin:0 0 10px;font-weight:bold;text-align:center}.btn{display:block;box-sizing:border-box;background:#0E4D64;color:#fff;text-decoration:none;padding:15px 22px;border-radius:12px;font-weight:bold;font-size:17px;text-align:center}'
+            . '.next{background:#fff;border-radius:14px;padding:14px 18px;margin-top:12px;box-shadow:0 2px 10px #0000000d;font-size:14px}.next ol{margin:6px 0 0;padding-inline-start:22px}.wa{text-align:center;font-size:14px}.wa a{color:#0E4D64}'
+            . '.sticky{display:none}@media(max-width:700px){.sticky{display:block;position:fixed;inset-inline:0;bottom:0;padding:10px 14px;background:#fffffff2;box-shadow:0 -2px 12px #0002}.wrap{padding-bottom:84px}}'
             . 'footer{font-size:12px;color:#777;margin-top:26px}footer a{color:#777}</style></head><body><div class="wrap">'
             . '<header><h1>' . $e($T['title'] . ' ' . $l['company']) . '</h1><p>' . $e($T['intro']) . '</p>' . ($meta ? '<div class="meta">' . $e(implode(' · ', $meta)) . '</div>' : '') . '</header>'
             . $topCta
             . $cards
-            . '<div class="cta"><a class="btn" href="' . $e($base . '/p/c/' . $l['token'] . '/' . $step) . '">' . $e($T['cta']) . '</a>' . $wa . '</div>'
+            . $mkCta('') . $wa
             . '<footer>' . $e($T['note']) . ' <a href="' . $e($base . '/p/u/' . $l['token']) . '">' . $e($T['unsub']) . '</a></footer>'
-            . '</div></body></html>';
+            . '</div>' . $sticky . '</body></html>';
         exit;
     }
 

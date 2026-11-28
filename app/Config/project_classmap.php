@@ -240,6 +240,8 @@ return [
     'PlanExtras' => dirname(__DIR__,2).'/app/Services/Subscription/PlanExtras.php',
     'CurrencyService' => dirname(__DIR__,2).'/app/Services/Payment/CurrencyService.php',
     'PlatformOutreachController' => dirname(__DIR__,2).'/app/Controllers/PlatformOutreachController.php',
+    'FunnelEvents' => dirname(__DIR__,2).'/app/Services/PlatformGrowth/FunnelEvents.php',
+    'FunnelFollowUp' => dirname(__DIR__,2).'/app/Services/PlatformGrowth/FunnelFollowUp.php',
     'OutreachCapacity' => dirname(__DIR__,2).'/app/Services/PlatformGrowth/OutreachCapacity.php',
     'OutreachEmailValidator' => dirname(__DIR__,2).'/app/Services/PlatformGrowth/OutreachEmailValidator.php',
     'PlatformOutreachService' => dirname(__DIR__,2).'/app/Services/PlatformGrowth/PlatformOutreachService.php',

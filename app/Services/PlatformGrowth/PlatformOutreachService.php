@@ -291,6 +291,9 @@ class PlatformOutreachService
     {
         return [
             'enabled' => '0',
+            // «واقفين في حاجة؟»: متابعة لمن فتح التقرير ومسجّلش (موقوفة افتراضيًا). الأيام = بعد أول فتح للرسالة الأولى والتانية
+            'funnel_followup' => '0',
+            'funnel_followup_gaps' => '1,4',
             'daily_limit' => '40',
             'per_run' => '3',
             'hour_from' => '9',
@@ -1460,47 +1463,47 @@ class PlatformOutreachService
     private const VALUE_UI = [
         'ar' => [
             'title' => 'Tourfecto بتشتغل مكانك - 24 ساعة',
-            'sub' => 'منصة واحدة بتعمل شغل فريق تسويق وخدمة عملاء كامل. إنتم بتركّزوا على الرحلات، وهي بتعمل الباقي - وإنتم بتوافقوا بس.',
+            'sub' => 'منصة واحدة بتعمل شغل فريق تسويق كامل. إنتم بتركّزوا على الرحلات، وهي بتعمل الباقي - وإنتم بتوافقوا بس.',
             'items' => [
-                ['⭐', 'بترد على كل تقييم', 'بلغة السائح نفسه (15 لغة) وتنبهكم فورًا على أي تقييم سلبي.'],
+                ['⭐', 'بتجهّز ردود على التقييمات', 'مسودات ردود بلغة السائح وتنبيه فوري على أي تقييم سلبي، وإنتم بتراجعوا.'],
                 ['🔎', 'بتحسّن ظهوركم في جوجل', 'تفحص صفحات رحلاتكم وتصلّحها وتكتبلكم مقالات.'],
-                ['💬', 'بترد على العملاء', 'على الواتساب والموقع 24 ساعة، وبتعرف رحلاتكم وأسعاركم.'],
+                ['🤝', 'بتتابع زباينكم', 'CRM وتذكيرات وعروض للزبون القديم من مكان واحد.'],
                 ['📅', 'حجز ودفع مباشر', 'موقع حجز بلغات كتير ولينكات دفع - من غير عمولة الوسطاء.'],
                 ['📣', 'تسويق جاهز كل شهر', 'بوستات سوشيال ومقالات وإعلانات بصوركم ولوجو شركتكم.'],
                 ['📊', 'عينكم على المنافسين', 'تنبيه لما منافس يغيّر سعره، وملخص كل صبح بأهم الأرقام.'],
             ],
-            'steps' => ['سجّلوا في دقيقتين', 'اربطوا جوجل والواتساب', 'المنصة تشتغل وإنتم توافقوا'],
-            'facts' => [['15', 'لغة للردود'], ['24/7', 'شغالة طول اليوم'], ['+30', 'مهمة تلقائية'], ['0%', 'عمولة حجز']],
+            'steps' => ['سجّلوا في دقيقة', 'شوفوا نتيجة فحص موقعكم', 'وافقوا على اللي يتصلّح'],
+            'facts' => [['1 د', 'للتسجيل'], ['24/7', 'شغالة طول اليوم'], ['+30', 'مهمة تلقائية'], ['0%', 'عمولة حجز']],
             'cta' => 'جرّبوا Tourfecto مجانًا',
         ],
         'en' => [
             'title' => 'Tourfecto does the work for you - 24/7',
-            'sub' => 'One platform that does the job of a full marketing and customer-service team. You focus on the tours, it handles the rest - you just approve.',
+            'sub' => 'One platform that does the job of a full marketing team. You focus on the tours, it handles the rest - you just approve.',
             'items' => [
-                ['⭐', 'Replies to every review', 'In the traveller’s own language (15 languages), with instant alerts for negative reviews.'],
+                ['⭐', 'Drafts your review replies', 'Reply drafts in the traveller’s own language and instant alerts for negative reviews, you review them.'],
                 ['🔎', 'Improves how you appear on Google', 'Audits and fixes your tour pages and writes articles for you.'],
-                ['💬', 'Answers your guests', 'On WhatsApp and your website 24/7 - it knows your tours and prices.'],
+                ['🤝', 'Follows up with your guests', 'CRM, reminders and offers for past guests, in one place.'],
                 ['📅', 'Direct bookings & payments', 'A multilingual booking site and payment links - no middleman commission.'],
                 ['📣', 'Marketing, ready every month', 'Social posts, articles and ads with your own photos and logo.'],
                 ['📊', 'Eyes on competitors', 'Alerts when a competitor changes prices, plus a morning summary of your numbers.'],
             ],
-            'steps' => ['Sign up in 2 minutes', 'Connect Google & WhatsApp', 'It works, you approve'],
-            'facts' => [['15', 'reply languages'], ['24/7', 'always on'], ['30+', 'automated jobs'], ['0%', 'booking commission']],
+            'steps' => ['Sign up in 1 minute', 'See your website scan results', 'Approve what gets fixed'],
+            'facts' => [['1 min', 'to sign up'], ['24/7', 'always on'], ['30+', 'automated jobs'], ['0%', 'booking commission']],
             'cta' => 'Try Tourfecto free',
         ],
         'tr' => [
             'title' => 'Tourfecto işi sizin yerinize yapar - 7/24',
-            'sub' => 'Tam bir pazarlama ve müşteri hizmetleri ekibinin işini yapan tek platform. Siz turlara odaklanın, gerisini o halletsin - siz sadece onaylayın.',
+            'sub' => 'Tam bir pazarlama ekibinin işini yapan tek platform. Siz turlara odaklanın, gerisini o halletsin - siz sadece onaylayın.',
             'items' => [
-                ['⭐', 'Her yoruma cevap verir', 'Misafirin kendi dilinde (15 dil) ve olumsuz yorumlarda anında uyarı.'],
+                ['⭐', 'Yorum yanıtı taslakları hazırlar', 'Misafirin kendi dilinde yanıt taslakları ve olumsuz yorumlarda anında uyarı; siz onaylarsınız.'],
                 ['🔎', 'Google’daki görünürlüğünüzü iyileştirir', 'Tur sayfalarınızı inceler, düzeltir ve sizin için makale yazar.'],
-                ['💬', 'Misafirlerinize cevap verir', 'WhatsApp’ta ve sitenizde 7/24 - turlarınızı ve fiyatlarınızı bilir.'],
+                ['🤝', 'Misafirlerinizi takip eder', 'CRM, hatırlatmalar ve eski misafirlere teklifler tek yerde.'],
                 ['📅', 'Doğrudan rezervasyon ve ödeme', 'Çok dilli rezervasyon sitesi ve ödeme linkleri - aracı komisyonu yok.'],
                 ['📣', 'Her ay hazır pazarlama', 'Kendi fotoğraflarınız ve logonuzla sosyal medya, makale ve reklamlar.'],
                 ['📊', 'Rakipler gözünüzün önünde', 'Rakip fiyat değiştirince uyarı, her sabah rakamlarınızın özeti.'],
             ],
-            'steps' => ['2 dakikada kaydolun', 'Google ve WhatsApp’ı bağlayın', 'Platform çalışır, siz onaylarsınız'],
-            'facts' => [['15', 'cevap dili'], ['7/24', 'kesintisiz'], ['30+', 'otomatik görev'], ['%0', 'rezervasyon komisyonu']],
+            'steps' => ['1 dakikada kaydolun', 'Site tarama sonucunuzu görün', 'Neyin düzeltileceğini onaylayın'],
+            'facts' => [['1 dk', 'kayıt'], ['7/24', 'kesintisiz'], ['30+', 'otomatik görev'], ['%0', 'rezervasyon komisyonu']],
             'cta' => 'Tourfecto’yu ücretsiz deneyin',
         ],
     ];
@@ -2462,6 +2465,126 @@ class PlatformOutreachService
         return $res;
     }
 
+    /**
+     * متابعة «واقفين في حاجة؟» لمن فتح التقرير ومسجّلش. موقوفة افتراضيًا (outreach_funnel_followup).
+     * بتمر على نفس بوابات الإرسال: التسويق شغّال، مواعيد العمل، الارتداد، الحد اليومي/الساعة/التبريد لكل صندوق
+     * (reserveSlot)، وفحص الإيميل، والرسالة فيها List-Unsubscribe فبتتحسب bulk في MailPolicy. أقصى $max رسالة في الدورة.
+     * @return array{sent:int,failed:int,deferred:int,skipped:int,reason:?string}
+     */
+    public function runFunnelFollowUps(?callable $send = null, int $max = 3): array
+    {
+        $res = ['sent' => 0, 'failed' => 0, 'deferred' => 0, 'skipped' => 0, 'reason' => null];
+        $set = $this->getSettings();
+        if (($set['funnel_followup'] ?? '0') !== '1') {
+            $res['reason'] = 'disabled';
+            return $res;
+        }
+        if ($set['enabled'] !== '1') {
+            $res['reason'] = 'outreach_disabled'; // إيقاف التسويق بيوقف المتابعة كمان
+            return $res;
+        }
+        if (!$this->inWindow($set)) {
+            $res['reason'] = 'outside_hours';
+            return $res;
+        }
+        if ($this->tooManyBounces()) {
+            $res['reason'] = 'paused_bounces';
+            return $res;
+        }
+        $lock = 'tourfecto_funnel_followup';
+        if (!(int) $this->q('SELECT GET_LOCK(?, 0)', [$lock])->fetchColumn()) {
+            $res['reason'] = 'busy'; // دورة تانية شغالة: مانبعتش مرتين لنفس الشركة
+            return $res;
+        }
+        try {
+            $gaps = FunnelFollowUp::gaps((string) ($set['funnel_followup_gaps'] ?? '1,4'));
+            $blocked = "'" . implode("','", FunnelFollowUp::BLOCKED_STATUSES) . "'";
+            $rows = $this->q("SELECT l.*, (SELECT COUNT(*) FROM platform_lead_messages m WHERE m.lead_id=l.id AND m.step IN (11,12) AND m.status='sent') sent_stuck,
+                    (SELECT MAX(m.sent_at) FROM platform_lead_messages m WHERE m.lead_id=l.id AND m.step IN (11,12) AND m.status='sent') last_stuck_at
+                FROM platform_leads l
+                WHERE l.report_viewed_at IS NOT NULL AND l.report_viewed_at >= DATE_SUB(NOW(), INTERVAL " . FunnelFollowUp::MAX_AGE_DAYS . " DAY)
+                  AND l.email IS NOT NULL AND l.signup_user_id IS NULL AND l.status NOT IN ({$blocked})
+                  AND NOT EXISTS (SELECT 1 FROM platform_lead_messages m WHERE m.lead_id=l.id AND m.step IN (11,12) AND m.status='sending' AND m.sent_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE))
+                ORDER BY l.report_viewed_at ASC LIMIT 60")->fetchAll(PDO::FETCH_ASSOC);
+            $mailers = [];
+            foreach ($rows as $row) {
+                if ($res['sent'] + $res['failed'] + $res['deferred'] >= max(1, $max)) {
+                    break;
+                }
+                $lead = self::tidy($row);
+                $which = FunnelFollowUp::dueStep($lead + ['sent_stuck' => $row['sent_stuck'], 'last_stuck_at' => $row['last_stuck_at']], $gaps);
+                if ($which === null) {
+                    $res['skipped']++;
+                    continue;
+                }
+                // نفس الشركة (نفس الدومين) سجّلت أو ردّت أو ألغت: مانتابعش
+                if ($lead['domain'] && $this->q("SELECT 1 FROM platform_leads WHERE domain=? AND id<>? AND status IN ('replied','signed_up','unsubscribed') LIMIT 1", [$lead['domain'], $lead['id']])->fetchColumn()) {
+                    $res['skipped']++;
+                    continue;
+                }
+                // اتسجّل بنفس الإيميل في المنصة ومحدّثناش حالته لسه
+                if ($this->q('SELECT 1 FROM users WHERE LOWER(email)=LOWER(?) LIMIT 1', [$lead['email']])->fetchColumn()) {
+                    $res['skipped']++;
+                    continue;
+                }
+                if ($this->preSendCheck((string) $lead['email'], false)) {
+                    $res['skipped']++;
+                    continue;
+                }
+                $step = $which === 1 ? FunnelFollowUp::STEP_1 : FunnelFollowUp::STEP_2;
+                $slot = $this->reserveSlot($set, $lead, $step);
+                if (isset($slot['reason'])) {
+                    $res['reason'] = $slot['reason'];
+                    break;
+                }
+                $snd = $slot['snd'];
+                try {
+                    $sset = array_merge($set, ['sender_name' => $snd['name'] !== '' ? $snd['name'] : $set['sender_name'], 'from_email' => $snd['from_email'], 'reply_to' => $snd['reply_to']]);
+                    $msg = FunnelFollowUp::compose($lead, $which, $sset);
+                    $headers = [
+                        'List-Unsubscribe' => '<' . $msg['unsubscribe'] . '>' . ($sset['reply_to'] || $sset['from_email'] ? ', <mailto:' . ($sset['reply_to'] ?: $sset['from_email']) . '?subject=unsubscribe>' : ''),
+                        'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
+                    ];
+                    if ($sset['reply_to'] !== '') {
+                        $headers['Reply-To'] = $sset['reply_to'];
+                    }
+                    if ($send) {
+                        $r = $send((string) $lead['email'], (string) $lead['company'], $msg['subject'], $msg['html'], $headers, $snd);
+                    } else {
+                        $mailers[$snd['id']] ??= $this->mailerFor($snd, $set);
+                        $r = $mailers[$snd['id']]->send((string) $lead['email'], (string) $lead['company'], $msg['subject'], $msg['html'], $headers);
+                    }
+                } catch (Throwable $e) {
+                    $this->releaseSlot($slot['id']);
+                    throw $e;
+                }
+                $ok = !empty($r['success']);
+                $err = $ok ? '' : (string) ($r['error'] ?? '');
+                if (!$ok && OutreachCapacity::classify($err) === OutreachCapacity::DEFERRAL) {
+                    $this->finishSlot($slot['id'], 'deferred', $msg['subject'], $err, null, (string) $lead['email'], $msg['html']);
+                    $this->setCooldown($snd['id'], (int) ($set['cooldown_minutes'] ?? 30));
+                    $res['deferred']++;
+                    $res['reason'] = 'cooldown';
+                    break;
+                }
+                $this->finishSlot($slot['id'], $ok ? 'sent' : 'failed', $msg['subject'], $ok ? null : $err, null, (string) $lead['email'], $msg['html']);
+                if ($ok) {
+                    $res['sent']++;
+                    FunnelEvents::record(FunnelEvents::STUCK_EMAIL, (int) $lead['id'], null, ['n' => $which]);
+                } else {
+                    $res['failed']++;
+                    if (OutreachCapacity::classify($err) === OutreachCapacity::PERMANENT) {
+                        $this->validator()->suppress((string) $lead['email'], 'smtp_rejected');
+                        $this->q("UPDATE platform_leads SET status='bounced' WHERE id=?", [$lead['id']]);
+                    }
+                }
+            }
+        } finally {
+            $this->q('SELECT RELEASE_LOCK(?)', [$lock])->fetchColumn();
+        }
+        return $res;
+    }
+
     private static function domainAcceptsMail(string $email): bool
     {
         $host = substr(strrchr($email, '@') ?: '', 1);
@@ -3211,6 +3334,9 @@ class PlatformOutreachService
                 $this->q('INSERT INTO platform_report_views (lead_id, device, detail, ua, ip, ip_hash, counted) VALUES (?,?,?,?,?,?,?)', [(int) $l['id'], self::deviceLabel($ua), self::deviceDetail($ua), mb_substr($ua, 0, 255), mb_substr($ip, 0, 45), substr(sha1($ip . 'rv'), 0, 12), $upd->rowCount() > 0 ? 1 : 0]);
             } catch (Throwable $e) {
                 // السجل للتشخيص بس: مايوقفش فتح التقرير
+            }
+            if ($upd->rowCount() > 0 && class_exists('FunnelEvents')) {
+                FunnelEvents::record(FunnelEvents::REPORT_VIEW, (int) $l['id']); // أول فتح حقيقي بس (مش فريقنا ولا فحص آلي)
             }
         }
         $lang = in_array($l['language'], OutreachNeeds::LANGS, true) ? $l['language'] : 'en';
@@ -5820,6 +5946,7 @@ class PlatformOutreachService
             'total' => (int) array_sum($by),
             'by_status' => array_map('intval', $by),
             'funnel' => $this->unifiedFunnel(),
+            'funnel_steps' => class_exists('FunnelEvents') ? FunnelEvents::summary(30) : ['enabled' => false, 'steps' => []],
             'messages' => ['sent' => (int) $msgs['sent'], 'opened' => (int) $msgs['opened'], 'clicked' => (int) $msgs['clicked']],
             'today' => ['sent' => $this->sentToday($set), 'limit' => $this->globalLimit($set)],
             'capacity' => $this->capacity($set),

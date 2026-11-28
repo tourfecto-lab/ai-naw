@@ -17,6 +17,8 @@ try {
     // أي طابور متراكم خلال ساعة أو اتنين، وتقلل نسبة الارتداد قبل ما توقف الإرسال لوحدها
     $result = ['queue_cleaned' => $service->proactiveCleanQueue(8)];
     $result += $service->run();
+    // «واقفين في حاجة؟»: متابعة من فتح التقرير ومسجّلش (موقوفة افتراضيًا ومحكومة بنفس حدود الإرسال)
+    $result['funnel_followup'] = $service->runFunnelFollowUps();
     $result['scanned'] = $scanned;
     $result['enriched'] = $service->enrich(6, 60);
     // تذكير يومي لكل موظف بالشركات اللي محتاجة متابعة (بعد الساعة 9 الصبح، مرة في اليوم)

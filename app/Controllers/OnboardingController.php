@@ -1910,6 +1910,10 @@ HTML;
                 $audit = $this->websiteAuditStatus($id);
                 $growth = $this->websiteGrowthPlan($id);
                 $competitorsCount = $this->websiteCompetitorsCount($id);
+                // أول قيمة: العميل شاف نتيجة فحص موقعه هو (مرة واحدة لكل حساب). فشل التسجيل مايأثرش على الرد
+                if ($audit['status'] === 'completed' && $audit['score'] !== null && class_exists('FunnelEvents')) {
+                    FunnelEvents::record(FunnelEvents::FIRST_VALUE, FunnelEvents::leadIdForUser($userId, (string) ($this->user['email'] ?? '')), $userId, ['score' => (int) $audit['score']]);
+                }
 
                 $out[] = [
                     'id' => $id,
