@@ -183,28 +183,20 @@ HTML;
     }
 
     /**
-     * بيانات تواصل الشركة من إعدادات الأدمن (الهوية): الإيميل والتليفون والواتساب والعنوان.
-     * الإيميل الافتراضي info@tourfecto.pro (بريد المنصة)؛ الباقي بيظهر بس لو متسجل.
+     * Public merchant details confirmed by the owner for payment-provider verification.
+     * Support WhatsApp remains configurable independently.
      */
     public static function company(): array
     {
-        static $c = null;
-        if ($c !== null) {
-            return $c;
-        }
-        $get = static function (string $k): string {
-            try {
-                return class_exists('SystemSettingsService') ? trim((string) (new SystemSettingsService())->get($k, '')) : '';
-            } catch (Throwable $e) {
-                return '';
-            }
-        };
         $wa = function_exists('support_whatsapp_number') ? preg_replace('/\D/', '', (string) support_whatsapp_number()) : '';
-        return $c = [
-            'email' => $get('contact_email') ?: 'info@tourfecto.pro',
-            'phone' => $get('contact_phone'),
+        return [
+            'owner_name' => 'Omar Ashraf Tawfik Hassaneen',
+            'tax_id' => '773954716',
+            'email' => 'tourfecto@gmail.com',
+            'phone' => '+201142776030',
             'whatsapp' => $wa,
-            'address' => $get('site_address'),
+            'address' => '58 El Hegaz Street, El Nozha, Cairo, Egypt',
+            'address_ar' => '58 شارع الحجاز، النزهة، القاهرة، مصر',
         ];
     }
 
@@ -217,12 +209,13 @@ HTML;
             'name' => $site, 'url' => $base, 'logo' => $base . '/assets/icons/icon-512.png', 'image' => $base . '/assets/brand/og-image.png',
             'description' => 'Tourfecto is an AI platform for tour operators, travel agencies and hotels: review replies in every traveller’s language, an SEO hub that audits tour pages, a booking website with online payments, 24/7 AI chat on the website and WhatsApp, marketing, competitor monitoring and CRM.',
             'email' => $co['email'],
+            'taxID' => $co['tax_id'],
             'knowsLanguage' => ['ar', 'en'],
             'areaServed' => 'Worldwide',
             'contactPoint' => [array_filter(['@type' => 'ContactPoint', 'contactType' => 'customer support', 'email' => $co['email'], 'telephone' => $co['phone'] ?: ($co['whatsapp'] ? '+' . $co['whatsapp'] : null), 'availableLanguage' => ['Arabic', 'English'], 'url' => $base . '/contact'])],
         ];
         if ($co['phone'] !== '') $org['telephone'] = $co['phone'];
-        if ($co['address'] !== '') $org['address'] = ['@type' => 'PostalAddress', 'streetAddress' => $co['address']];
+        if ($co['address'] !== '') $org['address'] = ['@type' => 'PostalAddress', 'streetAddress' => $co['address'], 'addressCountry' => 'EG'];
         return $org;
     }
 
@@ -249,17 +242,19 @@ HTML;
             . '</div></footer>';
     }
 
-    /** سطور التواصل (إيميل، تليفون، واتساب، عنوان) - في الفوتر وفي الرئيسية */
+    /** بيانات صاحب العمل والتسجيل الضريبي والتواصل - في الفوتر وصفحات الشركة */
     public static function contactLines(): string
     {
         $C = 'MarketingContent';
         $co = self::company();
         $e = fn ($v) => self::e($v);
         $row = static fn (string $icon, string $html) => '<div style="display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-size:14px;line-height:1.6"><span aria-hidden="true">' . $icon . '</span><span>' . $html . '</span></div>';
-        $out = $row('✉️', '<a href="mailto:' . $e($co['email']) . '" dir="ltr">' . $e($co['email']) . '</a>');
+        $out = $row('🏢', $e($C::t(['صاحب العمل', 'Business owner'])) . ': <span dir="ltr" lang="en">' . $e($co['owner_name']) . '</span>');
+        $out .= $row('📄', $e($C::t(['رقم التسجيل الضريبي', 'Tax registration number'])) . ': <span dir="ltr">' . $e($co['tax_id']) . '</span>');
+        $out .= $row('✉️', '<a href="mailto:' . $e($co['email']) . '" dir="ltr">' . $e($co['email']) . '</a>');
         if ($co['phone'] !== '') $out .= $row('📞', '<a href="tel:' . $e(preg_replace('/[^\d+]/', '', $co['phone'])) . '" dir="ltr">' . $e($co['phone']) . '</a>');
         if ($co['whatsapp'] !== '') $out .= $row('💬', '<a href="https://wa.me/' . $e($co['whatsapp']) . '" target="_blank" rel="noopener" dir="ltr">+' . $e($co['whatsapp']) . '</a> · ' . $e($C::t(['واتساب', 'WhatsApp'])));
-        if ($co['address'] !== '') $out .= $row('📍', $e($co['address']));
+        if ($co['address'] !== '') $out .= $row('📍', $e($C::t([$co['address_ar'], $co['address']])));
         return '<div class="footer-contact" style="margin:10px 0 14px">' . $out . '</div>';
     }
 
@@ -290,3 +285,4 @@ HTML;
         return ['@context' => 'https://schema.org', '@type' => 'BreadcrumbList', 'itemListElement' => $list];
     }
 }
+

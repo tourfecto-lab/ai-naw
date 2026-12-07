@@ -1301,15 +1301,8 @@ class MarketingController extends Controller
     public function contact(array $params = []): array
     {
         $wa = function_exists('support_whatsapp_number') ? support_whatsapp_number() : '';
-        $email = '';
-        if (class_exists('SystemSettingsService')) {
-            try {
-                $email = (string) (new SystemSettingsService())->get('contact_email', '');
-            } catch (Throwable $e) {
-            error_log('[MarketingController] ignored error: ' . $e->getMessage());
-            }
-        }
-        $side = '';
+        $email = PublicLayout::company()['email'];
+        $side = '<div class="side-card"><div><b>' . $this->te(['بيانات الشركة', 'Business details']) . '</b>' . PublicLayout::contactLines() . '</div></div>';
         if ($wa) {
             $side .= '<a class="side-card" href="https://wa.me/' . $this->e($wa) . '" target="_blank" rel="noopener"><span class="fi tone-teal">' . $this->icon('message', 18) . '</span><div><b>' . $this->te(['واتساب', 'WhatsApp']) . '</b><span>' . $this->te(['أسرع طريقة توصلنا - بنرد خلال ساعات العمل.', 'The fastest way to reach us - we reply during business hours.']) . '</span></div></a>';
         }
@@ -1752,3 +1745,4 @@ HTML;
         return [];
     }
 }
+
